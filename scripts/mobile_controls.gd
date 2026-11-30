@@ -42,10 +42,6 @@ const ICON_CROUCH := preload("res://assets/ui/crouch_icon.png")
 @onready var btn_size_smallest: Button = $TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnSmallest
 @onready var btn_size_medium: Button = $TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnMedium
 @onready var btn_size_large: Button = $TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnLarge
-@onready var mic_thresh_val: Label = get_node_or_null("TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicThreshRow/MicThreshVal")
-@onready var mic_thresh_slider: HSlider = get_node_or_null("TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicThreshSlider")
-@onready var mic_sens_val: Label = get_node_or_null("TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicSensRow/MicSensVal")
-@onready var mic_sens_slider: HSlider = get_node_or_null("TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicSensSlider")
 
 # --- State ---
 var player_ref: Node = null
@@ -62,6 +58,9 @@ var last_look_pos: Vector2 = Vector2.ZERO
 var crouch_enabled: bool = false
 var is_more_options_expanded: bool = false
 var current_touch_size: String = "Smallest"
+var is_touch_active: bool = false
+var _external_interact_visible: bool = false
+var _external_drop_visible: bool = false
 
 
 func _ready() -> void:
@@ -87,12 +86,38 @@ func _check_platform_visibility() -> void:
 		setting = str(net.local_settings.get("touch_controls", "auto"))
 
 	if setting == "on":
-		visible = true
+		is_touch_active = true
 	elif setting == "off":
-		visible = false
+		is_touch_active = false
 	else:
 		var is_mobile_os := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
-		visible = is_mobile_os
+		is_touch_active = is_mobile_os
+
+	# MobileControls CanvasLayer must ALWAYS remain visible so OptionsModal can render on both PC and mobile!
+	visible = true
+
+	# On-screen touch gameplay controls are only visible when touch controls are active
+	if joystick_area:
+		joystick_area.visible = is_touch_active
+	if look_area:
+		look_area.visible = is_touch_active
+	if crouch_button:
+		crouch_button.visible = is_touch_active
+	if settings_button:
+		settings_button.visible = is_touch_active
+	if interact_button:
+		interact_button.visible = is_touch_active and _external_interact_visible
+	if drop_button:
+		drop_button.visible = is_touch_active and _external_drop_visible
+	if flashlight_button:
+		flashlight_button.visible = is_touch_active
+	if crank_button:
+		var f_mode := str(player_ref.get("flashlight_mode")) if player_ref else ""
+		crank_button.visible = is_touch_active and (f_mode == "crank")
+
+	# Touch Controls Size options are only visible on mobile touch devices
+	if more_options_button:
+		more_options_button.visible = is_touch_active
 
 
 func setup(player: Node) -> void:
@@ -101,7 +126,7 @@ func setup(player: Node) -> void:
 	
 	if crank_button and player:
 		var f_mode := str(player.get("flashlight_mode"))
-		crank_button.visible = (f_mode == "crank")
+		crank_button.visible = is_touch_active and (f_mode == "crank")
 
 
 # --- Touch Size Presets ("Smallest", "Medium", "Large") ---
@@ -370,13 +395,15 @@ func _is_touch_on_interactive_ui(pos: Vector2) -> bool:
 # --- Context-Sensitive Granny USE & DROP Controls ---
 
 func set_interact_visible(can_interact: bool, _unused: String = "") -> void:
+	_external_interact_visible = can_interact
 	if interact_button:
-		interact_button.visible = can_interact
+		interact_button.visible = is_touch_active and can_interact
 
 
 func set_drop_visible(can_drop: bool) -> void:
+	_external_drop_visible = can_drop
 	if drop_button:
-		drop_button.visible = can_drop
+		drop_button.visible = is_touch_active and can_drop
 
 
 # --- Crouch Toggle & Design Change ---
@@ -396,40 +423,73 @@ func update_crouch_ui(active: bool) -> void:
 
 # --- Settings / Options Modal Logic ---
 
+func is_menu_open() -> bool:
+	return options_modal != null and options_modal.visible
+
+
+func open_options_modal() -> void:
+	if not options_modal:
+		return
+	options_modal.visible = true
+	_set_more_options_expanded(false)
+	if more_options_button:
+		more_options_button.visible = is_touch_active
+	if player_ref and player_ref.get("mouse_sens") != null and sens_slider:
+		sens_slider.value = float(player_ref.get("mouse_sens"))
+	if music_checkbox:
+		var bus_idx := AudioServer.get_bus_index("Music")
+		if bus_idx != -1:
+			music_checkbox.button_pressed = not AudioServer.is_bus_mute(bus_idx)
+		else:
+			var m_idx := AudioServer.get_bus_index("Master")
+			if m_idx != -1:
+				music_checkbox.button_pressed = not AudioServer.is_bus_mute(m_idx)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+
+func close_options_modal() -> void:
+	if not options_modal:
+		return
+	options_modal.visible = false
+	if not is_touch_active:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+
+func toggle_options_modal() -> void:
+	if is_menu_open():
+		close_options_modal()
+	else:
+		open_options_modal()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		toggle_options_modal()
+
+
 func _on_settings_button_pressed() -> void:
-	if options_modal:
-		options_modal.visible = not options_modal.visible
-		if options_modal.visible:
-			_set_more_options_expanded(false)
-			if player_ref and player_ref.get("mouse_sens") != null:
-				sens_slider.value = float(player_ref.get("mouse_sens"))
-			if mic_thresh_slider:
-				var th: float = float(player_ref.mic_threshold) if player_ref and "mic_threshold" in player_ref else -36.0
-				if th > 0.0:
-					th = 20.0 * (log(th) / log(10.0))
-				th = clampf(th, -60.0, 0.0)
-				mic_thresh_slider.value = th
-				if mic_thresh_val:
-					mic_thresh_val.text = "%d dB" % int(round(th))
-			if mic_sens_slider:
-				var sens: float = float(player_ref.mic_sensitivity) if player_ref and "mic_sensitivity" in player_ref else 1.0
-				mic_sens_slider.value = sens
-				if mic_sens_val:
-					mic_sens_val.text = "%.1fx" % sens
+	toggle_options_modal()
 
 
 func _on_resume_button_pressed() -> void:
-	if options_modal:
-		options_modal.visible = false
+	close_options_modal()
 
 
 func _on_main_menu_button_pressed() -> void:
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var net: Node = get_node_or_null("/root/NetworkManager")
+	if net and net.has_method("disconnect_game"):
+		net.disconnect_game()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
 func _on_sens_slider_value_changed(value: float) -> void:
 	if player_ref and player_ref.get("mouse_sens") != null:
 		player_ref.set("mouse_sens", value)
+	var net: Node = get_node_or_null("/root/NetworkManager")
+	if net and net.get("local_settings") != null:
+		net.local_settings["mouse_sensitivity"] = value
+		net.save_local_settings()
 
 
 func _on_music_check_box_toggled(pressed: bool) -> void:
@@ -455,45 +515,17 @@ func _set_more_options_expanded(expanded: bool) -> void:
 
 	if options_modal:
 		if expanded:
-			options_modal.offset_top = -225.0
-			options_modal.offset_bottom = 225.0
+			options_modal.offset_top = -180.0
+			options_modal.offset_bottom = 180.0
 			if sens_vbox:
-				sens_vbox.offset_top = -80.0
-				sens_vbox.offset_bottom = -15.0
+				sens_vbox.offset_top = -65.0
+				sens_vbox.offset_bottom = 0.0
 		else:
 			options_modal.offset_top = -145.0
 			options_modal.offset_bottom = 145.0
 			if sens_vbox:
 				sens_vbox.offset_top = -30.0
 				sens_vbox.offset_bottom = 35.0
-
-
-func _on_mic_thresh_slider_value_changed(val: float) -> void:
-	if mic_thresh_val:
-		mic_thresh_val.text = "%d dB" % int(round(val))
-	if player_ref and player_ref.has_method("set_mic_settings"):
-		var s: float = float(player_ref.mic_sensitivity) if "mic_sensitivity" in player_ref else 1.0
-		player_ref.set_mic_settings(val, s)
-	elif player_ref and "mic_threshold" in player_ref:
-		player_ref.mic_threshold = val
-	var net: Node = get_node_or_null("/root/NetworkManager")
-	if net and net.get("local_settings") != null:
-		net.local_settings["mic_threshold"] = val
-		net.save_local_settings()
-
-
-func _on_mic_sens_slider_value_changed(val: float) -> void:
-	if mic_sens_val:
-		mic_sens_val.text = "%.1fx" % val
-	if player_ref and player_ref.has_method("set_mic_settings"):
-		var th: float = float(player_ref.mic_threshold) if "mic_threshold" in player_ref else -36.0
-		player_ref.set_mic_settings(th, val)
-	elif player_ref and "mic_sensitivity" in player_ref:
-		player_ref.mic_sensitivity = val
-	var net: Node = get_node_or_null("/root/NetworkManager")
-	if net and net.get("local_settings") != null:
-		net.local_settings["mic_sensitivity"] = val
-		net.save_local_settings()
 
 
 func _on_btn_size_smallest_pressed() -> void:

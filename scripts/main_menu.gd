@@ -219,8 +219,6 @@ func _ready() -> void:
 
 	if not has_name:
 		_show_first_launch_name_modal()
-	elif not skip_startup:
-		_open_mic_calibration_screen(true)
 	else:
 		_show_main_buttons()
 
@@ -397,14 +395,7 @@ func _on_first_launch_name_confirm_pressed() -> void:
 	if first_launch_name_modal:
 		first_launch_name_modal.visible = false
 	
-	var skip_mic := false
-	if net and net.get("local_settings") != null:
-		skip_mic = bool(net.local_settings.get("skip_startup_mic_calib", false))
-	
-	if not skip_mic:
-		_open_mic_calibration_screen(true)
-	else:
-		_show_main_buttons()
+	_show_main_buttons()
 
 
 func _on_first_launch_name_submitted(_text: String) -> void:
@@ -1673,6 +1664,8 @@ func _open_mic_calibration_screen(is_startup: bool = false) -> void:
 
 	if calib_dont_show_check:
 		calib_dont_show_check.button_pressed = skip_startup
+		if calib_dont_show_check.get_parent():
+			calib_dont_show_check.get_parent().visible = false
 
 	if sliders_vbox:
 		sliders_vbox.visible = false
@@ -1680,7 +1673,7 @@ func _open_mic_calibration_screen(is_startup: bool = false) -> void:
 		manual_adjust_button.text = "Show Manual Adjustments"
 
 	if save_calib_button:
-		save_calib_button.text = "PROCEED" if is_startup else "BACK"
+		save_calib_button.text = "BACK"
 
 	_setup_calib_microphone()
 	is_auto_calibrating = false

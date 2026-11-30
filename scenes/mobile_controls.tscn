@@ -537,70 +537,6 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_opt_btn")
 theme_override_styles/focus = SubResource("StyleBoxEmpty_none")
 text = "Large"
 
-[node name="MicVBox" type="VBoxContainer" parent="TouchRoot/OptionsModal/MoreOptionsContainer"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="MicThreshRow" type="HBoxContainer" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox"]
-layout_mode = 2
-
-[node name="MicThreshLabel" type="Label" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicThreshRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.92, 0.92, 0.92, 1)
-theme_override_font_sizes/font_size = 13
-text = "Mic Gate (Filter Noise):"
-
-[node name="MicThreshVal" type="Label" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicThreshRow"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.5, 0.85, 0.7, 1)
-theme_override_font_sizes/font_size = 13
-text = "-36 dB"
-
-[node name="MicThreshSlider" type="HSlider" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox"]
-custom_minimum_size = Vector2(0, 22)
-layout_mode = 2
-focus_mode = 0
-theme_override_icons/grabber = ExtResource("9_grabber")
-theme_override_icons/grabber_highlight = ExtResource("9_grabber")
-theme_override_styles/slider = SubResource("StyleBoxFlat_slider_bg")
-theme_override_styles/grabber_area = SubResource("StyleBoxFlat_slider_bg")
-theme_override_styles/grabber_area_highlight = SubResource("StyleBoxFlat_slider_bg")
-min_value = -60.0
-max_value = 0.0
-step = 1.0
-value = -36.0
-
-[node name="MicSensRow" type="HBoxContainer" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox"]
-layout_mode = 2
-
-[node name="MicSensLabel" type="Label" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicSensRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.92, 0.92, 0.92, 1)
-theme_override_font_sizes/font_size = 13
-text = "Mic Sensitivity:"
-
-[node name="MicSensVal" type="Label" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicSensRow"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.5, 0.85, 0.7, 1)
-theme_override_font_sizes/font_size = 13
-text = "1.0x"
-
-[node name="MicSensSlider" type="HSlider" parent="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox"]
-custom_minimum_size = Vector2(0, 22)
-layout_mode = 2
-focus_mode = 0
-theme_override_icons/grabber = ExtResource("9_grabber")
-theme_override_icons/grabber_highlight = ExtResource("9_grabber")
-theme_override_styles/slider = SubResource("StyleBoxFlat_slider_bg")
-theme_override_styles/grabber_area = SubResource("StyleBoxFlat_slider_bg")
-theme_override_styles/grabber_area_highlight = SubResource("StyleBoxFlat_slider_bg")
-min_value = 0.2
-max_value = 2.5
-step = 0.1
-value = 1.0
-
 [connection signal="pressed" from="TouchRoot/CrouchButton" to="." method="_on_crouch_button_pressed"]
 [connection signal="pressed" from="TouchRoot/SettingsButton" to="." method="_on_settings_button_pressed"]
 [connection signal="pressed" from="TouchRoot/InteractButton" to="." method="_on_interact_button_pressed"]
@@ -615,5 +551,3 @@ value = 1.0
 [connection signal="pressed" from="TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnSmallest" to="." method="_on_btn_size_smallest_pressed"]
 [connection signal="pressed" from="TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnMedium" to="." method="_on_btn_size_medium_pressed"]
 [connection signal="pressed" from="TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnLarge" to="." method="_on_btn_size_large_pressed"]
-[connection signal="value_changed" from="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicThreshSlider" to="." method="_on_mic_thresh_slider_value_changed"]
-[connection signal="value_changed" from="TouchRoot/OptionsModal/MoreOptionsContainer/MicVBox/MicSensSlider" to="." method="_on_mic_sens_slider_value_changed"]

@@ -257,6 +257,7 @@ func _ready() -> void:
 		if net.get("local_settings") != null:
 			crosshair_enabled = bool(net.local_settings.get("crosshair_enabled", true))
 			v_mode_str = str(net.local_settings.get("voice_mode", "open_mic"))
+			mouse_sens = float(net.local_settings.get("mouse_sensitivity", 0.25))
 			var raw_t: float = float(net.local_settings.get("mic_threshold", -36.0))
 			if raw_t > 0.0:
 				mic_threshold = 20.0 * (log(raw_t) / log(10.0))
@@ -325,7 +326,8 @@ func _ready() -> void:
 
 		if flashlight_hud:
 			flashlight_hud.visible = flashlight_enabled_by_host and (flashlight_mode != "disabled")
-		if mobile_controls and mobile_controls.visible and flashlight_hud_margin:
+		var is_touch_hud: bool = (mobile_controls != null and mobile_controls.get("is_touch_active") == true)
+		if is_touch_hud and flashlight_hud_margin:
 			# On mobile, anchor Flashlight HUD at the top-right below the mic button
 			flashlight_hud_margin.anchor_top = 0.0
 			flashlight_hud_margin.anchor_bottom = 0.0
@@ -875,12 +877,22 @@ func _input(event: InputEvent) -> void:
 	if not is_multiplayer_authority() or is_in_cutscene:
 		return
 
-	# Toggle mouse cursor capture (Escape key)
+	# Toggle in-game options menu / mouse cursor capture (Escape key / Android Back)
 	if event.is_action_pressed("ui_cancel"):
-		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		if mobile_controls and mobile_controls.has_method("toggle_options_modal"):
+			mobile_controls.toggle_options_modal()
+			get_viewport().set_input_as_handled()
+			return
 		else:
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			else:
+				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			return
+
+	# Block gameplay controls while in-game options menu is open
+	if mobile_controls and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open():
+		return
 
 	# Mouse look logic (only active when cursor is captured)
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
@@ -1025,7 +1037,7 @@ func _update_flashlight_hud(delta: float) -> void:
 			flashlight_status_label.text = "OFF"
 			flashlight_status_label.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 
-	var is_touch: bool = (mobile_controls and mobile_controls.visible)
+	var is_touch: bool = (mobile_controls != null and mobile_controls.get("is_touch_active") == true)
 
 	match flashlight_mode:
 		"normal":
@@ -1197,9 +1209,11 @@ func _physics_process(delta: float) -> void:
 					var cur_max: float = mat.get_shader_parameter("max_beam_dist") if mat.get_shader_parameter("max_beam_dist") != null else 8.0
 					mat.set_shader_parameter("max_beam_dist", lerpf(cur_max, target_dist, delta * 12.0))
 	
+	var is_paused: bool = mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open()
+
 	# Hand-crank flashlight 3-stage progression logic (controlling authority only)
 	var wants_to_crank: bool = false
-	if is_multiplayer_authority():
+	if is_multiplayer_authority() and not is_paused:
 		wants_to_crank = (Input.is_action_pressed("crank_flashlight") or touch_crank_held) \
 			and flashlight_enabled_by_host \
 			and flashlight_mode == "crank"
@@ -1237,9 +1251,11 @@ func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
 
-	var input_dir := Input.get_vector("left", "right", "forward", "backward")
-	if touch_move_vector != Vector2.ZERO:
-		input_dir = touch_move_vector
+	var input_dir: Vector2 = Vector2.ZERO
+	if not is_paused:
+		input_dir = Input.get_vector("left", "right", "forward", "backward")
+		if touch_move_vector != Vector2.ZERO:
+			input_dir = touch_move_vector
 
 	# Movement slowdown calculation across all 3 cranking phases
 	var is_crank_active := wants_to_crank or is_cranking or (crank_reach_blend > 0.05)
@@ -1249,7 +1265,7 @@ func _physics_process(delta: float) -> void:
 		current_crank_slowdown = lerpf(1.0, CRANK_SLOWDOWN_FACTOR, decel_progress)
 
 	# --- Crouch & Movement Logic ---
-	var is_crouching_input := Input.is_action_pressed("crouch") or touch_crouch_active
+	var is_crouching_input := (Input.is_action_pressed("crouch") or touch_crouch_active) and not is_paused
 	if is_crouching_input:
 		if not _was_crouching:
 			_play_crouch_sfx()
@@ -1357,7 +1373,7 @@ func _physics_process(delta: float) -> void:
 				or "drawer" in c_name or "cabinet" in c_name or "key" in c_name:
 				can_interact_now = true
 
-	if mobile_controls and mobile_controls.visible:
+	if mobile_controls and mobile_controls.get("is_touch_active") == true:
 		mobile_controls.update_crouch_ui(crouching)
 		mobile_controls.set_drop_visible(external_drop_available)
 		mobile_controls.set_interact_visible(can_interact_now)
