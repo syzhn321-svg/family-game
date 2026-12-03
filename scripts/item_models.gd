@@ -206,32 +206,46 @@ static func build_lantern(is_fp: bool = false) -> Node3D:
 	# The root origin (0,0,0) is placed at the TOP HANDLE GRIP so hand holds it naturally,
 	# and the lantern body hangs down beneath it (-Y).
 
-	# 1. Wire Bail Handle (arch looping down from grip to hood)
-	var grip_bar := _create_cylinder(0.010 * scale_factor, 0.010 * scale_factor, 0.065 * scale_factor, _make_mat(Color(0.45, 0.32, 0.18), 0.8, 0.1)) # Wooden grip
+	# 1. Wooden Handle Grip + Connected Wire Bail Arms
+	var grip_bar := _create_cylinder(0.011 * scale_factor, 0.011 * scale_factor, 0.096 * scale_factor, _make_mat(Color(0.45, 0.32, 0.18), 0.8, 0.1))
 	grip_bar.rotation_degrees.z = 90.0
 	grip_bar.position = Vector3(0.0, 0.0, 0.0)
 	root.add_child(grip_bar)
 
-	# Left & Right wire arms hanging down to the lantern body
+	var cap_y := -0.168 * scale_factor
+	var hinge_y := cap_y - 0.007 * scale_factor
+	var bail_x := 0.062 * scale_factor
+
 	for sx in [-1.0, 1.0]:
-		var wire := _create_cylinder(0.0035 * scale_factor, 0.0035 * scale_factor, 0.14 * scale_factor, mat_wire)
-		wire.position = Vector3(sx * 0.048 * scale_factor, -0.065 * scale_factor, 0.0)
-		wire.rotation_degrees.z = sx * -8.0
+		# Angled top shoulder elbow connecting grip bar end (0.047) out to vertical bail arm (0.062)
+		var elbow := _create_cylinder(0.0045 * scale_factor, 0.0045 * scale_factor, 0.026 * scale_factor, mat_wire)
+		elbow.position = Vector3(sx * 0.0545 * scale_factor, -0.009 * scale_factor, 0.0)
+		elbow.rotation_degrees.z = sx * 38.0
+		root.add_child(elbow)
+
+		# Vertical bail arm running cleanly down to the lantern body hinge lug
+		var bail_h := absf(hinge_y) - 0.017 * scale_factor
+		var wire := _create_cylinder(0.0045 * scale_factor, 0.0045 * scale_factor, bail_h, mat_wire)
+		wire.position = Vector3(sx * bail_x, -0.017 * scale_factor - bail_h * 0.5, 0.0)
 		root.add_child(wire)
 
+		# Side hinge lug clamping the bail arm directly onto the lantern hood/frame
+		var lug := _create_box(Vector3(0.024 * scale_factor, 0.018 * scale_factor, 0.018 * scale_factor), mat_metal)
+		lug.position = Vector3(sx * 0.053 * scale_factor, hinge_y, 0.0)
+		root.add_child(lug)
+
 	# 2. Top Vented Heat Dome Cap
-	var cap_y := -0.13 * scale_factor
-	var cap_hood := _create_cylinder(0.044 * scale_factor, 0.052 * scale_factor, 0.035 * scale_factor, mat_cap)
+	var cap_hood := _create_cylinder(0.044 * scale_factor, 0.054 * scale_factor, 0.036 * scale_factor, mat_cap)
 	cap_hood.position = Vector3(0.0, cap_y, 0.0)
 	root.add_child(cap_hood)
 
-	var chimney_cap := _create_cylinder(0.024 * scale_factor, 0.024 * scale_factor, 0.022 * scale_factor, mat_metal)
-	chimney_cap.position = Vector3(0.0, cap_y + 0.026 * scale_factor, 0.0)
+	var chimney_cap := _create_cylinder(0.024 * scale_factor, 0.024 * scale_factor, 0.024 * scale_factor, mat_metal)
+	chimney_cap.position = Vector3(0.0, cap_y + 0.028 * scale_factor, 0.0)
 	root.add_child(chimney_cap)
 
 	# 3. Cylindrical Glass Chimney / Globe
-	var globe_y := cap_y - 0.055 * scale_factor
-	var globe := _create_cylinder(0.038 * scale_factor, 0.038 * scale_factor, 0.082 * scale_factor, mat_glass)
+	var globe_y := cap_y - 0.056 * scale_factor
+	var globe := _create_cylinder(0.038 * scale_factor, 0.038 * scale_factor, 0.084 * scale_factor, mat_glass)
 	globe.name = "Globe"
 	globe.position = Vector3(0.0, globe_y, 0.0)
 	root.add_child(globe)
@@ -242,11 +256,17 @@ static func build_lantern(is_fp: bool = false) -> Node3D:
 	wick.position = Vector3(0.0, globe_y, 0.0)
 	root.add_child(wick)
 
-	# 5. Base Fuel Reservoir Tank
+	# 5. Base Fuel Reservoir Tank + Side Support Struts connecting hood to tank
 	var base_y := globe_y - 0.062 * scale_factor
-	var tank := _create_cylinder(0.052 * scale_factor, 0.052 * scale_factor, 0.048 * scale_factor, mat_metal)
+	var tank := _create_cylinder(0.054 * scale_factor, 0.054 * scale_factor, 0.050 * scale_factor, mat_metal)
 	tank.position = Vector3(0.0, base_y, 0.0)
 	root.add_child(tank)
+
+	var strut_h := absf(cap_y - base_y)
+	for sx in [-1.0, 1.0]:
+		var strut := _create_cylinder(0.0045 * scale_factor, 0.0045 * scale_factor, strut_h, mat_metal)
+		strut.position = Vector3(sx * 0.048 * scale_factor, (cap_y + base_y) * 0.5, 0.0)
+		root.add_child(strut)
 
 	root.set_meta("globe_mesh", globe)
 	root.set_meta("wick_mesh", wick)

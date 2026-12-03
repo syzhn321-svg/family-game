@@ -1,0 +1,860 @@
+extends CharacterBody3D
+
+## Two-phase Pontianak chaser:
+## - ROAM / IDLE: Floating rigidly with dirty white dress + cloth/hair sway only.
+## - CHASE: Dress shifts to bloody red, flies toward target.
+
+const GHOST_CLOTH_SHADER := preload("res://shaders/ghost_cloth.gdshader")
+var sfx_hum: AudioStream = null
+var sfx_chase: AudioStream = null
+
+const ROAM_SPEED: float = 1.65
+const CHASE_SPEED: float = 2.65
+const SIGHT_RANGE: float = 15.0
+const DARK_CROUCH_SIGHT_RANGE: float = 4.5
+const CLOSE_SENSE_RANGE: float = 1.5
+const FOV_COS_HALF_ANGLE: float = 0.25  # ~151 deg total forward vision cone
+const NOISE_HEAR_RANGE: float = 16.0
+const LOSE_TARGET_TIME: float = 4.0
+const SPOT_TELEGRAPH_TIME: float = 0.65
+const CATCH_DISTANCE: float = 1.35
+
+const WAYPOINTS: Array[Vector3] = [
+	Vector3(37.5, 0.2, 27.0),   # Backyard near barn
+	Vector3(24.0, 0.2, 24.0),   # Backyard center
+	Vector3(16.0, 0.2, 29.0),   # Back gate path
+	Vector3(6.0, 0.2, 18.0),    # Left yard / well side
+	Vector3(12.0, 0.2, 3.5),    # Living area inside house
+	Vector3(22.0, 0.2, -4.0),   # Dining / front hall
+	Vector3(16.0, 0.2, -16.0),  # Front yard inside gate
+	Vector3(38.0, 0.2, -10.0),  # Garage side
+]
+
+@export var is_active: bool = false
+@export var is_chasing: bool = false
+var chase_target_peer_id: int = 0
+
+var visual_root: Node3D = null
+var audio_player: AudioStreamPlayer3D = null
+var _head_group: Node3D = null
+var _hair_root: Node3D = null
+var _jaw_pivot: Node3D = null
+var _mouth_node: MeshInstance3D = null
+var _mouth_rim_node: MeshInstance3D = null
+var _eye_pivots: Array[Node3D] = []
+
+var _dress_mats: Array[ShaderMaterial] = []
+var _static_dress_mat: StandardMaterial3D = null
+var _eye_mat: StandardMaterial3D = null
+var _blood_blend: float = 0.0
+var _hover_time: float = 0.0
+var _head_twitch_timer: float = 0.0
+var _head_twitch_target: Vector3 = Vector3.ZERO
+var _head_twitch_current: Vector3 = Vector3.ZERO
+var _jaw_snap_offset: float = 0.0
+var _eye_dart_timer: float = 0.0
+var _eye_dart_target: Vector2 = Vector2.ZERO
+var _eye_dart_current: Vector2 = Vector2.ZERO
+var _waypoint_idx: int = 0
+var _wait_timer: float = 0.0
+var _lose_timer: float = 0.0
+var _telegraph_timer: float = 0.0
+var _target_player: Node3D = null
+var _investigate_pos: Vector3 = Vector3.ZERO
+var _has_investigate_pos: bool = false
+var _catch_cooldown: float = 0.0
+var _net_sync_accum: float = 0.0
+
+
+func _ready() -> void:
+	add_to_group("pontianak")
+	collision_layer = 0
+	collision_mask = 1  # Collide with walls/ground only, not players
+	_build_visual_model()
+	_setup_audio()
+	set_active(is_active)
+
+
+func set_active(active: bool) -> void:
+	is_active = active
+	visible = active
+	set_physics_process(active)
+	if audio_player:
+		if active and not audio_player.playing:
+			audio_player.play()
+		elif not active and audio_player.playing:
+			audio_player.stop()
+
+
+func reset_to_roam() -> void:
+	_target_player = null
+	chase_target_peer_id = 0
+	_has_investigate_pos = false
+	_catch_cooldown = 2.0
+	_set_chasing(false)
+	if not WAYPOINTS.is_empty():
+		_waypoint_idx = 0
+		global_position = WAYPOINTS[0]
+
+
+func alert_to_noise(world_pos: Vector3, strength: float = 1.0) -> void:
+	if not is_active or not _is_authority():
+		return
+	var dist := global_position.distance_to(world_pos)
+	if dist <= NOISE_HEAR_RANGE * clampf(strength, 0.5, 1.5):
+		_investigate_pos = world_pos
+		_has_investigate_pos = true
+		_wait_timer = 0.0
+
+
+func _is_authority() -> bool:
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		return true
+	return multiplayer.is_server()
+
+
+func _physics_process(delta: float) -> void:
+	_hover_time += delta
+	_update_visual_transition(delta)
+
+	if _catch_cooldown > 0.0:
+		_catch_cooldown = maxf(0.0, _catch_cooldown - delta)
+
+	if _is_authority():
+		_run_ai(delta)
+		_net_sync_accum += delta
+		if _net_sync_accum >= 0.05 and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+			_net_sync_accum = 0.0
+			_sync_state.rpc(global_position, rotation.y, is_chasing, is_active, chase_target_peer_id)
+
+
+func _run_ai(delta: float) -> void:
+	var players := get_tree().get_nodes_in_group("players")
+	if players.is_empty():
+		var p_root := get_tree().current_scene.get_node_or_null("Players")
+		if p_root:
+			for c in p_root.get_children():
+				if c is Node3D:
+					players.append(c)
+
+	var seen_player: Node3D = null
+	var best_dist := INF
+
+	for p in players:
+		if not (p is Node3D) or not is_instance_valid(p):
+			continue
+		if p.get("life_state") != null and int(p.get("life_state")) != 0:
+			continue
+		var d := global_position.distance_to(p.global_position)
+		var p_noise: float = float(p.get("noise_level")) if p.get("noise_level") != null else 0.0
+
+		# Hearing loud players (running, hand-cranking, loud VoIP)
+		if p_noise >= 0.65 and d <= NOISE_HEAR_RANGE * p_noise:
+			_investigate_pos = p.global_position
+			_has_investigate_pos = true
+
+		# Sight / close proximity detection (crouching in the dark shrinks sight range)
+		var is_crouch := bool(p.get("crouching")) if p.get("crouching") != null else false
+		var light_on := bool(p.get("flashlight_is_on")) if p.get("flashlight_is_on") != null else true
+		var eff_sight := DARK_CROUCH_SIGHT_RANGE if (is_crouch and not light_on) else SIGHT_RANGE
+		if d <= eff_sight and d < best_dist:
+			if d <= CLOSE_SENSE_RANGE or (_is_in_fov(p) and _has_line_of_sight(p)):
+				best_dist = d
+				seen_player = p
+
+	if seen_player:
+		_target_player = seen_player
+		chase_target_peer_id = _resolve_player_peer_id(_target_player)
+		_lose_timer = LOSE_TARGET_TIME
+		_set_chasing(true)
+	elif is_chasing:
+		_lose_timer -= delta
+		if _lose_timer <= 0.0 or not is_instance_valid(_target_player):
+			_target_player = null
+			chase_target_peer_id = 0
+			_set_chasing(false)
+
+	var move_target := global_position
+	var speed := ROAM_SPEED
+
+	if is_chasing and is_instance_valid(_target_player):
+		move_target = _target_player.global_position
+		if _telegraph_timer > 0.0:
+			_telegraph_timer -= delta
+			speed = 0.0
+		else:
+			speed = CHASE_SPEED
+		if global_position.distance_to(move_target) <= CATCH_DISTANCE and _catch_cooldown <= 0.0:
+			_catch_cooldown = 2.5
+			var caught := _target_player
+			var target_pid := chase_target_peer_id
+			_target_player = null
+			chase_target_peer_id = 0
+			_set_chasing(false)
+			if caught.has_method("receive_caught_by_pontianak"):
+				if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) and target_pid > 0:
+					caught.receive_caught_by_pontianak.rpc_id(target_pid)
+				else:
+					caught.receive_caught_by_pontianak()
+			elif caught.has_method("apply_jumpscare_shake"):
+				caught.apply_jumpscare_shake(0.65)
+	elif _has_investigate_pos:
+		move_target = _investigate_pos
+		speed = ROAM_SPEED * 1.25
+		if Vector2(global_position.x - move_target.x, global_position.z - move_target.z).length() < 1.2:
+			_has_investigate_pos = false
+			_wait_timer = 1.5
+	else:
+		if _wait_timer > 0.0:
+			_wait_timer -= delta
+			velocity = Vector3.ZERO
+			move_and_slide()
+			return
+		move_target = WAYPOINTS[_waypoint_idx]
+		if Vector2(global_position.x - move_target.x, global_position.z - move_target.z).length() < 1.3:
+			_waypoint_idx = (_waypoint_idx + 1) % WAYPOINTS.size()
+			_wait_timer = randf_range(1.2, 2.8)
+			return
+
+	var to_target := move_target - global_position
+	to_target.y = 0.0
+	if to_target.length_squared() > 0.001:
+		var dir := to_target.normalized()
+		var target_yaw := atan2(-dir.x, -dir.z)
+		rotation.y = lerp_angle(rotation.y, target_yaw, delta * (9.0 if is_chasing else 4.0))
+		velocity = dir * speed
+	else:
+		velocity = Vector3.ZERO
+
+	# Keep floating smoothly at ground/floor level
+	velocity.y = 0.0
+	move_and_slide()
+
+
+func _is_in_fov(target: Node3D) -> bool:
+	var to_target := target.global_position - global_position
+	to_target.y = 0.0
+	if to_target.length_squared() < 0.0001:
+		return true
+	var forward := -global_transform.basis.z
+	forward.y = 0.0
+	if forward.length_squared() < 0.0001:
+		return true
+	return forward.normalized().dot(to_target.normalized()) >= FOV_COS_HALF_ANGLE
+
+
+func _has_line_of_sight(target: Node3D) -> bool:
+	var space := get_world_3d().direct_space_state
+	var from := global_position + Vector3(0.0, 1.45, 0.0)
+	var to := target.global_position + Vector3(0.0, 1.2, 0.0)
+	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
+	query.exclude = [self]
+	var hit := space.intersect_ray(query)
+	return hit.is_empty()
+
+
+func _set_chasing(chasing: bool) -> void:
+	if is_chasing == chasing:
+		return
+	is_chasing = chasing
+	if chasing:
+		_telegraph_timer = SPOT_TELEGRAPH_TIME
+	if audio_player:
+		var target_stream := sfx_chase if chasing else sfx_hum
+		if audio_player.stream != target_stream:
+			audio_player.stream = target_stream
+			if target_stream is AudioStreamWAV:
+				target_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			audio_player.volume_db = -3.0 if chasing else -10.0
+			audio_player.play()
+
+
+func _update_visual_transition(delta: float) -> void:
+	var target_blend := 1.0 if is_chasing else 0.0
+	_blood_blend = move_toward(_blood_blend, target_blend, delta * 2.2)
+
+	for mat in _dress_mats:
+		mat.set_shader_parameter("blood_blend", _blood_blend)
+		mat.set_shader_parameter("sway_strength", lerpf(0.028, 0.052, _blood_blend))
+		mat.set_shader_parameter("sway_speed", lerpf(1.8, 3.4, _blood_blend))
+		mat.set_shader_parameter("stream_back", lerpf(0.02, 0.18, _blood_blend))
+
+	if _hair_root:
+		# Stream long back hair smoothly behind torso during chase so it never clips through the body
+		_hair_root.rotation.x = lerpf(deg_to_rad(10.0), deg_to_rad(22.0), _blood_blend)
+
+	if _static_dress_mat:
+		var dirty := Color(0.95, 0.94, 0.90)
+		var bloody := Color(0.55, 0.04, 0.05)
+		_static_dress_mat.albedo_color = dirty.lerp(bloody, _blood_blend)
+		_static_dress_mat.roughness = lerpf(0.92, 0.45, _blood_blend)
+
+	if _eye_mat:
+		_eye_mat.emission_enabled = true
+		_eye_mat.emission = Color(0.7, 0.75, 0.8).lerp(Color(1.0, 0.08, 0.08), _blood_blend)
+		_eye_mat.emission_energy_multiplier = lerpf(0.35, 3.2, _blood_blend)
+
+	if visual_root:
+		# Pure rigid floating motion — NO limb/body animation at all
+		var hover_amp := 0.11 if is_chasing else 0.075
+		var hover_spd := 3.2 if is_chasing else 1.7
+		visual_root.position.y = 0.22 + sin(_hover_time * hover_spd) * hover_amp
+		# Slight forward flight tilt when chasing
+		var target_lean := deg_to_rad(-16.0) if is_chasing else 0.0
+		visual_root.rotation.x = lerpf(visual_root.rotation.x, target_lean, delta * 5.0)
+
+	# Uncontrollable head twitching (active by default, violently worse when chasing)
+	_head_twitch_timer -= delta
+	if _head_twitch_timer <= 0.0:
+		if is_chasing:
+			_head_twitch_timer = randf_range(0.05, 0.16)
+			_head_twitch_target = Vector3(
+				deg_to_rad(randf_range(-18.0, 20.0)),
+				deg_to_rad(randf_range(-22.0, 22.0)),
+				deg_to_rad(randf_range(-28.0, 28.0))
+			)
+			_jaw_snap_offset = randf_range(0.0, 0.018)
+		else:
+			_head_twitch_timer = randf_range(0.22, 0.90)
+			if randf() < 0.72:
+				_head_twitch_target = Vector3(
+					deg_to_rad(randf_range(-8.0, 10.0)),
+					deg_to_rad(randf_range(-10.0, 10.0)),
+					deg_to_rad(randf_range(-16.0, 16.0))
+				)
+				_jaw_snap_offset = randf_range(0.0, 0.008)
+			else:
+				_head_twitch_target = Vector3.ZERO
+				_jaw_snap_offset = 0.0
+
+	var twitch_lerp := 26.0 if is_chasing else 16.0
+	_head_twitch_current = _head_twitch_current.lerp(_head_twitch_target, clampf(delta * twitch_lerp, 0.0, 1.0))
+	if not is_chasing:
+		_head_twitch_target = _head_twitch_target.lerp(Vector3.ZERO, clampf(delta * 4.5, 0.0, 1.0))
+
+	if _head_group:
+		var tremor_amp := 0.045 if is_chasing else 0.012
+		var tremor_spd := 42.0 if is_chasing else 22.0
+		var tremor := Vector3(
+			sin(_hover_time * tremor_spd) * tremor_amp,
+			cos(_hover_time * (tremor_spd * 1.17)) * tremor_amp,
+			sin(_hover_time * (tremor_spd * 0.89)) * tremor_amp * 1.3
+		)
+		var base_head := Vector3(deg_to_rad(6.0), 0.0, deg_to_rad(6.0))
+		_head_group.rotation = base_head + _head_twitch_current + tremor
+
+	# Mouth & jaw animation: subtle creepy breathing/twitch in roam, unhinged screaming tremble in chase
+	var jaw_breath := sin(_hover_time * (28.0 if is_chasing else 3.4)) * (0.010 if is_chasing else 0.004)
+	var jaw_drop := lerpf(0.0, 0.024, _blood_blend) + _jaw_snap_offset + jaw_breath
+	jaw_drop = maxf(-0.005, jaw_drop)
+	if _jaw_pivot:
+		_jaw_pivot.position.y = -jaw_drop
+		_jaw_pivot.rotation.x = deg_to_rad(-jaw_drop * 180.0)
+	if _mouth_node:
+		_mouth_node.scale.y = 1.10 + jaw_drop * 12.0
+		_mouth_node.position.y = -0.098 - jaw_drop * 0.45
+	if _mouth_rim_node:
+		_mouth_rim_node.scale.y = 1.12 + jaw_drop * 12.0
+		_mouth_rim_node.position.y = -0.098 - jaw_drop * 0.45
+
+	# Erratic bloodshot eyeball darting & frantic jitter
+	_eye_dart_timer -= delta
+	if _eye_dart_timer <= 0.0:
+		if is_chasing:
+			_eye_dart_timer = randf_range(0.07, 0.20)
+			_eye_dart_target = Vector2(
+				deg_to_rad(randf_range(-18.0, 22.0)),
+				deg_to_rad(randf_range(-20.0, 20.0))
+			)
+		else:
+			_eye_dart_timer = randf_range(0.30, 1.25)
+			_eye_dart_target = Vector2(
+				deg_to_rad(randf_range(-14.0, 18.0)),
+				deg_to_rad(randf_range(-22.0, 22.0))
+			)
+	_eye_dart_current = _eye_dart_current.lerp(_eye_dart_target, clampf(delta * (28.0 if is_chasing else 18.0), 0.0, 1.0))
+	var eye_jitter := Vector2(
+		sin(_hover_time * 47.0) * (0.045 if is_chasing else 0.010),
+		cos(_hover_time * 53.0) * (0.045 if is_chasing else 0.010)
+	)
+	for i in range(_eye_pivots.size()):
+		var ep := _eye_pivots[i]
+		if is_instance_valid(ep):
+			# Slight independent drift between left and right eye for uncanny stare
+			var asym := 0.04 if i == 0 else -0.03
+			ep.rotation = Vector3(_eye_dart_current.x + eye_jitter.x, _eye_dart_current.y + eye_jitter.y + asym, 0.0)
+
+
+func _resolve_player_peer_id(p: Node3D) -> int:
+	if not p or not is_instance_valid(p):
+		return 0
+	var n_id := p.name.to_int()
+	if n_id > 0:
+		return n_id
+	return p.get_multiplayer_authority()
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _sync_state(pos: Vector3, yaw: float, chasing: bool, active: bool, target_pid: int = 0) -> void:
+	if active != is_active:
+		set_active(active)
+	global_position = global_position.lerp(pos, 0.35)
+	rotation.y = lerp_angle(rotation.y, yaw, 0.35)
+	chase_target_peer_id = target_pid if chasing else 0
+	_set_chasing(chasing)
+
+
+func _setup_audio() -> void:
+	sfx_hum = load("res://assets/audio/sfx_pontianak_hum.wav") as AudioStream
+	sfx_chase = load("res://assets/audio/sfx_pontianak_chase.wav") as AudioStream
+	audio_player = AudioStreamPlayer3D.new()
+	audio_player.name = "PontianakAudio3D"
+	var s := sfx_hum
+	if s is AudioStreamWAV:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	audio_player.stream = s
+	audio_player.unit_size = 5.5
+	audio_player.max_distance = 26.0
+	audio_player.volume_db = -10.0
+	audio_player.position = Vector3(0.0, 1.5, 0.0)
+	add_child(audio_player)
+
+
+func _make_cloth_mat(base_col: Color, blood_col: Color, sway_str: float, mesh_h: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = GHOST_CLOTH_SHADER
+	mat.set_shader_parameter("base_color", base_col)
+	mat.set_shader_parameter("blood_color", blood_col)
+	mat.set_shader_parameter("blood_blend", 0.0)
+	mat.set_shader_parameter("sway_strength", sway_str)
+	mat.set_shader_parameter("mesh_height", mesh_h)
+	_dress_mats.append(mat)
+	return mat
+
+
+func _load_disk_texture(res_path: String) -> Texture2D:
+	var abs_path := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img := Image.load_from_file(abs_path)
+		if img:
+			return ImageTexture.create_from_image(img)
+	if ResourceLoader.exists(res_path):
+		return ResourceLoader.load(res_path) as Texture2D
+	return null
+
+
+func _build_visual_model() -> void:
+	visual_root = Node3D.new()
+	visual_root.name = "VisualRoot"
+	visual_root.position = Vector3(0.0, 0.22, 0.0)
+	add_child(visual_root)
+
+	var face_tex := _load_disk_texture("res://assets/characters/pontianak_face.png")
+	var face_rough_tex := _load_disk_texture("res://assets/characters/pontianak_face_roughness.png")
+	var eye_tex := _load_disk_texture("res://assets/characters/pontianak_eye.png")
+	var cloth_tex := _load_disk_texture("res://assets/characters/pontianak_cloth.png")
+	var blood_tex := _load_disk_texture("res://assets/characters/pontianak_blood_mask.png")
+
+	var mat_skin := StandardMaterial3D.new()
+	mat_skin.albedo_color = Color(0.92, 0.94, 0.90) if face_tex else Color(0.55, 0.58, 0.52)
+	mat_skin.albedo_texture = face_tex
+	if face_rough_tex:
+		mat_skin.roughness_texture = face_rough_tex
+		mat_skin.roughness = 1.0
+	else:
+		mat_skin.roughness = 0.85
+
+	var mat_gore := StandardMaterial3D.new()
+	mat_gore.albedo_color = Color(0.28, 0.012, 0.018)
+	mat_gore.roughness = 0.16
+	mat_gore.specular = 0.75
+
+	var mat_socket := StandardMaterial3D.new()
+	mat_socket.albedo_color = Color(0.03, 0.02, 0.03)
+	mat_socket.roughness = 1.0
+
+	_eye_mat = StandardMaterial3D.new()
+	_eye_mat.albedo_color = Color(0.9, 0.9, 0.9)
+	_eye_mat.emission_enabled = true
+	_eye_mat.emission = Color(0.7, 0.75, 0.8)
+	_eye_mat.emission_energy_multiplier = 0.35
+
+	_static_dress_mat = StandardMaterial3D.new()
+	_static_dress_mat.albedo_color = Color(0.95, 0.94, 0.90)
+	_static_dress_mat.albedo_texture = cloth_tex
+	_static_dress_mat.roughness = 0.92
+
+	var mat_hair_static := StandardMaterial3D.new()
+	mat_hair_static.albedo_color = Color(0.04, 0.04, 0.05)
+	mat_hair_static.roughness = 0.9
+
+	var mat_dress := _make_cloth_mat(Color(0.95, 0.94, 0.90, 1.0), Color(0.45, 0.02, 0.03, 1.0), 0.032, 1.28)
+	if cloth_tex:
+		mat_dress.set_shader_parameter("cloth_tex", cloth_tex)
+		mat_dress.set_shader_parameter("use_textures", true)
+	if blood_tex:
+		mat_dress.set_shader_parameter("blood_mask", blood_tex)
+
+	# 1. Flowing Dress Skirt (open-ended tapered cylinder so no circular caps sway)
+	var skirt := MeshInstance3D.new()
+	var skirt_m := CylinderMesh.new()
+	skirt_m.top_radius = 0.16
+	skirt_m.bottom_radius = 0.38
+	skirt_m.height = 1.28
+	skirt_m.radial_segments = 18
+	skirt_m.rings = 8
+	skirt_m.cap_top = false
+	skirt_m.cap_bottom = false
+	skirt.mesh = skirt_m
+	skirt.material_override = mat_dress
+	skirt.position = Vector3(0.0, 0.66, 0.0)
+	visual_root.add_child(skirt)
+
+	# Upper torso / chest gown (open-ended, seamlessly tucked into skirt with no waist overlap)
+	var torso := MeshInstance3D.new()
+	var torso_m := CylinderMesh.new()
+	torso_m.top_radius = 0.115
+	torso_m.bottom_radius = 0.158
+	torso_m.height = 0.34
+	torso_m.radial_segments = 18
+	torso_m.cap_top = false
+	torso_m.cap_bottom = false
+	torso.mesh = torso_m
+	torso.material_override = _static_dress_mat
+	torso.position = Vector3(0.0, 1.46, 0.0)
+	visual_root.add_child(torso)
+
+	# Shoulder mantle & sloped collarbone cap (slim, natural human proportions)
+	var collar_cap := MeshInstance3D.new()
+	var cc_m := CylinderMesh.new()
+	cc_m.top_radius = 0.044
+	cc_m.bottom_radius = 0.115
+	cc_m.height = 0.07
+	cc_m.radial_segments = 18
+	collar_cap.mesh = cc_m
+	collar_cap.material_override = _static_dress_mat
+	collar_cap.position = Vector3(0.0, 1.645, 0.0)
+	visual_root.add_child(collar_cap)
+
+	var shoulders := MeshInstance3D.new()
+	var sh_m := CapsuleMesh.new()
+	sh_m.radius = 0.044
+	sh_m.height = 0.33
+	shoulders.mesh = sh_m
+	shoulders.material_override = _static_dress_mat
+	shoulders.position = Vector3(0.0, 1.585, -0.008)
+	shoulders.rotation = Vector3(0.0, 0.0, deg_to_rad(90.0))
+	shoulders.scale = Vector3(0.76, 1.0, 0.88)
+	visual_root.add_child(shoulders)
+
+	# Slender pale neck
+	var neck := MeshInstance3D.new()
+	var nk_m := CylinderMesh.new()
+	nk_m.top_radius = 0.038
+	nk_m.bottom_radius = 0.050
+	nk_m.height = 0.22
+	neck.mesh = nk_m
+	neck.material_override = mat_skin
+	neck.position = Vector3(0.0, 1.68, -0.015)
+	visual_root.add_child(neck)
+
+	# 2. Head (gaunt, narrow, slightly tilted + twitching)
+	var head_group := Node3D.new()
+	head_group.position = Vector3(0.0, 1.82, -0.035)
+	head_group.rotation = Vector3(deg_to_rad(6.0), 0.0, deg_to_rad(6.0))
+	visual_root.add_child(head_group)
+	_head_group = head_group
+
+	var skull := MeshInstance3D.new()
+	var skull_m := SphereMesh.new()
+	skull_m.radius = 0.120
+	skull_m.height = 0.27
+	skull.mesh = skull_m
+	skull.material_override = mat_skin
+	skull.scale = Vector3(0.70, 1.10, 0.88)
+	head_group.add_child(skull)
+
+	_jaw_pivot = Node3D.new()
+	_jaw_pivot.name = "JawPivot"
+	head_group.add_child(_jaw_pivot)
+
+	# Distended dropped lower jaw tucked smoothly under gaunt cheekbones
+	var jaw := MeshInstance3D.new()
+	var jaw_m := SphereMesh.new()
+	jaw_m.radius = 0.074
+	jaw_m.height = 0.21
+	jaw.mesh = jaw_m
+	jaw.material_override = mat_skin
+	jaw.position = Vector3(0.0, -0.100, -0.006)
+	jaw.scale = Vector3(0.64, 1.18, 0.82)
+	_jaw_pivot.add_child(jaw)
+
+	var mat_sclera := StandardMaterial3D.new()
+	mat_sclera.albedo_color = Color(0.95, 0.90, 0.88) if eye_tex else Color(0.86, 0.72, 0.68)
+	mat_sclera.albedo_texture = eye_tex
+	mat_sclera.roughness = 0.16
+	mat_sclera.specular = 0.75
+	mat_sclera.emission_enabled = true
+	mat_sclera.emission = Color(0.22, 0.10, 0.08)
+	mat_sclera.emission_energy_multiplier = 0.30
+
+	var mat_tooth := StandardMaterial3D.new()
+	mat_tooth.albedo_color = Color(0.76, 0.68, 0.52)
+	mat_tooth.roughness = 0.45
+
+	var mat_iris := StandardMaterial3D.new()
+	mat_iris.albedo_color = Color(0.03, 0.02, 0.02)
+	mat_iris.roughness = 0.15
+
+	# Wide-opened downward-stretched bloodshot veined eyeballs inside sunken hollows
+	_eye_pivots.clear()
+	for side in [-1.0, 1.0]:
+		var eye_y := 0.018 + (0.004 if side < 0.0 else -0.003)
+		var sock := MeshInstance3D.new()
+		var sock_m := SphereMesh.new()
+		sock_m.radius = 0.035
+		sock_m.height = 0.088
+		sock.mesh = sock_m
+		sock.material_override = mat_socket
+		sock.position = Vector3(side * 0.034, eye_y, -0.086)
+		head_group.add_child(sock)
+
+		var eye_pivot := Node3D.new()
+		eye_pivot.position = Vector3(side * 0.034, eye_y, -0.101)
+		head_group.add_child(eye_pivot)
+		_eye_pivots.append(eye_pivot)
+
+		var sclera := MeshInstance3D.new()
+		var scl_m := SphereMesh.new()
+		scl_m.radius = 0.0235
+		scl_m.height = 0.072
+		sclera.mesh = scl_m
+		sclera.material_override = mat_sclera
+		sclera.rotation.y = deg_to_rad(90.0)
+		eye_pivot.add_child(sclera)
+
+		var iris := MeshInstance3D.new()
+		var iris_m := SphereMesh.new()
+		iris_m.radius = 0.0095
+		iris_m.height = 0.020
+		iris.mesh = iris_m
+		iris.material_override = mat_iris
+		iris.position = Vector3(0.0, 0.0, -0.018)
+		eye_pivot.add_child(iris)
+
+		var pupil := MeshInstance3D.new()
+		var pupil_m := SphereMesh.new()
+		pupil_m.radius = 0.0042
+		pupil_m.height = 0.009
+		pupil.mesh = pupil_m
+		pupil.material_override = _eye_mat
+		pupil.position = Vector3(0.0, 0.0, -0.026)
+		eye_pivot.add_child(pupil)
+
+	# Raw bloody rim + long vertically stretched gaping mouth downwards
+	var mouth_rim := MeshInstance3D.new()
+	var mr_m := SphereMesh.new()
+	mr_m.radius = 0.035
+	mr_m.height = 0.162
+	mouth_rim.mesh = mr_m
+	mouth_rim.material_override = mat_gore
+	mouth_rim.position = Vector3(0.0, -0.098, -0.056)
+	mouth_rim.scale = Vector3(0.84, 1.12, 0.85)
+	head_group.add_child(mouth_rim)
+	_mouth_rim_node = mouth_rim
+
+	var mouth := MeshInstance3D.new()
+	var mouth_m := SphereMesh.new()
+	mouth_m.radius = 0.028
+	mouth_m.height = 0.145
+	mouth.mesh = mouth_m
+	mouth.material_override = mat_socket
+	mouth.position = Vector3(0.0, -0.098, -0.065)
+	mouth.scale = Vector3(0.76, 1.10, 0.85)
+	head_group.add_child(mouth)
+	_mouth_node = mouth
+
+	# Torn, jagged gore splits extending up from mouth corners + wet facial lesions
+	for side in [-1.0, 1.0]:
+		var tear := MeshInstance3D.new()
+		var tear_m := BoxMesh.new()
+		tear_m.size = Vector3(0.008, 0.055, 0.016)
+		tear.mesh = tear_m
+		tear.material_override = mat_gore
+		tear.position = Vector3(side * 0.028, -0.042, -0.072)
+		tear.rotation = Vector3(deg_to_rad(14.0), side * deg_to_rad(-18.0), side * deg_to_rad(32.0))
+		head_group.add_child(tear)
+
+	# Exposed rotting cheek & forehead gore lesions
+	var lesion_specs := [
+		[Vector3(-0.042, -0.015, -0.068), Vector3(0.024, 0.016, 0.012), Vector3(0.1, 0.4, -0.2)],
+		[Vector3(0.026, 0.062, -0.076),  Vector3(0.020, 0.014, 0.010), Vector3(-0.2, -0.3, 0.3)],
+		[Vector3(0.018, -0.175, -0.048), Vector3(0.016, 0.036, 0.014), Vector3(0.1, 0.0, -0.1)],
+	]
+	for lspec in lesion_specs:
+		var lesion := MeshInstance3D.new()
+		var lm_g := SphereMesh.new()
+		lm_g.radius = 0.5
+		lm_g.height = 1.0
+		lesion.mesh = lm_g
+		lesion.material_override = mat_gore
+		lesion.position = lspec[0]
+		lesion.scale = lspec[1]
+		lesion.rotation = lspec[2]
+		head_group.add_child(lesion)
+
+	# Jagged crooked upper AND lower teeth inside the gaping mouth
+	for t_i in range(-2, 3):
+		var u_tooth := MeshInstance3D.new()
+		var ut_m := CylinderMesh.new()
+		ut_m.top_radius = 0.0042
+		ut_m.bottom_radius = 0.0012
+		ut_m.height = 0.018 if (t_i % 2 == 0) else 0.013
+		u_tooth.mesh = ut_m
+		u_tooth.material_override = mat_tooth
+		u_tooth.position = Vector3(float(t_i) * 0.0068, -0.034, -0.084)
+		u_tooth.rotation = Vector3(deg_to_rad(-12.0), 0.0, float(t_i) * 0.08)
+		head_group.add_child(u_tooth)
+
+		var l_tooth := MeshInstance3D.new()
+		var lt_m := CylinderMesh.new()
+		lt_m.top_radius = 0.0012
+		lt_m.bottom_radius = 0.0040
+		lt_m.height = 0.016 if (t_i % 2 != 0) else 0.011
+		l_tooth.mesh = lt_m
+		l_tooth.material_override = mat_tooth
+		l_tooth.position = Vector3(float(t_i) * 0.0062, -0.158, -0.072)
+		l_tooth.rotation = Vector3(deg_to_rad(14.0), 0.0, float(-t_i) * 0.09)
+		_jaw_pivot.add_child(l_tooth)
+
+	# Multi-mesh layered hair: narrow scalp cap + smooth temple hair + layered back & side locks
+	var hair_cap := MeshInstance3D.new()
+	var hc_m := SphereMesh.new()
+	hc_m.radius = 0.130
+	hc_m.height = 0.26
+	hair_cap.mesh = hc_m
+	hair_cap.material_override = mat_hair_static
+	hair_cap.position = Vector3(0.0, 0.034, 0.020)
+	hair_cap.scale = Vector3(0.73, 1.06, 0.90)
+	head_group.add_child(hair_cap)
+
+	# Soft parted temple locks hugging the narrow skull
+	for side in [-1.0, 1.0]:
+		var bang := MeshInstance3D.new()
+		var bg_m := SphereMesh.new()
+		bg_m.radius = 0.048
+		bg_m.height = 0.16
+		bang.mesh = bg_m
+		bang.material_override = mat_hair_static
+		bang.position = Vector3(side * 0.064, 0.024, -0.032)
+		bang.scale = Vector3(0.68, 1.0, 0.85)
+		bang.rotation = Vector3(deg_to_rad(10.0), 0.0, side * deg_to_rad(-14.0))
+		head_group.add_child(bang)
+
+	# Long layered back hair mounted on _hair_root (behind shoulders/back) so violent
+	# head twitches never whip hair inside the torso or dress during chase.
+	_hair_root = Node3D.new()
+	_hair_root.name = "BackHairRoot"
+	_hair_root.position = Vector3(0.0, 1.80, 0.075)
+	_hair_root.rotation = Vector3(deg_to_rad(10.0), 0.0, 0.0)
+	visual_root.add_child(_hair_root)
+
+	# Upper nape hair mantle tucked neatly behind the neck
+	var nape_veil := MeshInstance3D.new()
+	var nv_m := CylinderMesh.new()
+	nv_m.top_radius = 0.072
+	nv_m.bottom_radius = 0.110
+	nv_m.height = 0.34
+	nv_m.radial_segments = 14
+	nv_m.cap_top = false
+	nv_m.cap_bottom = false
+	nape_veil.mesh = nv_m
+	nape_veil.material_override = mat_hair_static
+	nape_veil.position = Vector3(0.0, -0.15, 0.035)
+	nape_veil.scale = Vector3(1.0, 1.0, 0.65)
+	_hair_root.add_child(nape_veil)
+
+	var back_configs := [
+		[-0.095, 0.01,  0.075, 0.80, -0.32],
+		[-0.080, 0.02,  0.085, 0.94, -0.22],
+		[-0.065, 0.03,  0.095, 1.08, -0.14],
+		[-0.045, 0.04,  0.105, 1.18, -0.07],
+		[-0.018, 0.05,  0.115, 1.24, -0.03],
+		[0.015,  0.05,  0.110, 1.06, 0.03],
+		[0.045,  0.04,  0.105, 1.20, 0.07],
+		[0.068,  0.03,  0.095, 1.04, 0.14],
+		[0.082,  0.02,  0.085, 0.92, 0.22],
+		[0.095,  0.01,  0.075, 0.78, 0.32],
+		[-0.035, 0.06,  0.115, 0.86, -0.05],
+		[0.035,  0.06,  0.115, 0.88, 0.05],
+		[0.0,    0.07,  0.120, 1.12, 0.0],
+	]
+	for cfg in back_configs:
+		var lock_len: float = float(cfg[3])
+		var lock_mat := _make_cloth_mat(Color(0.04, 0.04, 0.05, 1.0), Color(0.02, 0.02, 0.025, 1.0), 0.024, lock_len)
+		lock_mat.set_shader_parameter("is_hair", true)
+		var lock_mesh := MeshInstance3D.new()
+		var lm := QuadMesh.new()
+		lm.size = Vector2(float(cfg[2]), lock_len)
+		lm.subdivide_width = 3
+		lm.subdivide_depth = 16
+		lock_mesh.mesh = lm
+		lock_mesh.material_override = lock_mat
+		var top_y := -0.04 if absf(float(cfg[0])) > 0.075 else 0.02
+		lock_mesh.position = Vector3(float(cfg[0]), -lock_len * 0.5 + top_y, float(cfg[1]))
+		lock_mesh.rotation = Vector3(0.0, float(cfg[4]), 0.0)
+		_hair_root.add_child(lock_mesh)
+
+	# Short face-framing cheek strands on head_group (short enough to never reach chest/torso)
+	for side in [-1.0, 1.0]:
+		var strand_len: float = 0.28
+		var strand_mat := _make_cloth_mat(Color(0.04, 0.04, 0.05, 1.0), Color(0.02, 0.02, 0.025, 1.0), 0.015, strand_len)
+		strand_mat.set_shader_parameter("is_hair", true)
+		var strand := MeshInstance3D.new()
+		var st_m := QuadMesh.new()
+		st_m.size = Vector2(0.058, strand_len)
+		st_m.subdivide_width = 3
+		st_m.subdivide_depth = 10
+		strand.mesh = st_m
+		strand.material_override = strand_mat
+		strand.position = Vector3(side * 0.092, -strand_len * 0.5 + 0.04, 0.005)
+		strand.rotation = Vector3(0.0, side * 0.55, 0.0)
+		head_group.add_child(strand)
+
+	# 3. Rigid Dangling Arms Attached at Shoulders + Clawed Hands (no animation!)
+	for side in [-1.0, 1.0]:
+		var arm_pivot := Node3D.new()
+		arm_pivot.position = Vector3(side * 0.142, 1.575, -0.01)
+		arm_pivot.rotation = Vector3(deg_to_rad(12.0), 0.0, side * deg_to_rad(-4.0))
+		visual_root.add_child(arm_pivot)
+
+		var arm := MeshInstance3D.new()
+		var arm_m := CylinderMesh.new()
+		arm_m.top_radius = 0.042
+		arm_m.bottom_radius = 0.028
+		arm_m.height = 0.60
+		arm.mesh = arm_m
+		arm.material_override = _static_dress_mat
+		arm.position = Vector3(0.0, -0.30, 0.0)
+		arm_pivot.add_child(arm)
+
+		var wrist := MeshInstance3D.new()
+		var wr_m := SphereMesh.new()
+		wr_m.radius = 0.024
+		wr_m.height = 0.06
+		wrist.mesh = wr_m
+		wrist.material_override = mat_skin
+		wrist.position = Vector3(0.0, -0.60, 0.0)
+		arm_pivot.add_child(wrist)
+
+		for f_i in [-1.0, 0.0, 1.0]:
+			var claw := MeshInstance3D.new()
+			var cl_m := CylinderMesh.new()
+			cl_m.top_radius = 0.008
+			cl_m.bottom_radius = 0.002
+			cl_m.height = 0.14
+			claw.mesh = cl_m
+			claw.material_override = mat_skin
+			claw.position = Vector3(f_i * 0.012, -0.68, -0.008 * absf(f_i))
+			claw.rotation = Vector3(deg_to_rad(10.0), 0.0, f_i * deg_to_rad(5.0))
+			arm_pivot.add_child(claw)

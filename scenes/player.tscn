@@ -6,9 +6,12 @@
 [ext_resource type="Texture2D" path="res://assets/ui/crosshair_ring.png" id="4_ring"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_jyhfs"]
+radius = 0.24
+height = 1.76
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_sugp2"]
-height = 1.2
+radius = 0.24
+height = 1.16
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_player"]
 properties/0/path = NodePath(".:position")
@@ -50,6 +53,15 @@ properties/11/replication_mode = 1
 properties/12/path = NodePath(".:crank_reach_blend")
 properties/12/spawn = true
 properties/12/replication_mode = 1
+properties/13/path = NodePath(".:wake_state")
+properties/13/spawn = true
+properties/13/replication_mode = 1
+properties/14/path = NodePath(".:wake_progress")
+properties/14/spawn = true
+properties/14/replication_mode = 1
+properties/15/path = NodePath(".:has_flashlight")
+properties/15/spawn = true
+properties/15/replication_mode = 1
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_meter_panel"]
 bg_color = Color(0.05, 0.07, 0.1, 0.82)
@@ -214,16 +226,16 @@ _data = {
 script = ExtResource("1_3vyb7")
 
 [node name="standing_collision_shape" type="CollisionShape3D" parent="." unique_id=1971555326]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, 0)
 shape = SubResource("CapsuleShape3D_jyhfs")
 
 [node name="crouching_collision_shape" type="CollisionShape3D" parent="." unique_id=1818206567]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.58, 0)
 shape = SubResource("CapsuleShape3D_sugp2")
 disabled = true
 
 [node name="RayCast3D" type="RayCast3D" parent="." unique_id=1283235823]
-target_position = Vector3(0, 2, 0)
+target_position = Vector3(0, 1.78, 0)
 
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=2010941651]
 replication_config = SubResource("SceneReplicationConfig_player")
@@ -288,9 +300,12 @@ visible = false
 light_color = Color(1, 0.82, 0.52, 1)
 light_energy = 2.0
 shadow_enabled = true
-shadow_bias = 0.05
+shadow_bias = 0.02
+shadow_normal_bias = 0.15
+shadow_blur = 2.5
 omni_range = 9.0
 omni_attenuation = 1.25
+omni_shadow_mode = 1
 
 [node name="Flashlight" type="SpotLight3D" parent="nek/head/eyes/Camera3D" unique_id=1550768285]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, -0.2, -0.1)
@@ -425,6 +440,7 @@ text = "MIC"
 horizontal_alignment = 1
 
 [node name="CrosshairLayer" type="CanvasLayer" parent="." unique_id=396589051]
+layer = 3
 
 [node name="CenterContainer" type="CenterContainer" parent="CrosshairLayer" unique_id=185177066]
 anchors_preset = 15
@@ -450,6 +466,7 @@ mouse_filter = 2
 color = Color(1, 1, 1, 0.75)
 
 [node name="FlashlightHUD" type="CanvasLayer" parent="."]
+layer = 4
 
 [node name="MarginContainer" type="MarginContainer" parent="FlashlightHUD"]
 anchors_preset = 3

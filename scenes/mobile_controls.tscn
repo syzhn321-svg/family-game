@@ -513,7 +513,7 @@ theme_override_styles/normal = SubResource("StyleBoxFlat_opt_btn")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_opt_btn")
 theme_override_styles/hover = SubResource("StyleBoxFlat_opt_btn")
 theme_override_styles/focus = SubResource("StyleBoxEmpty_none")
-text = "Smallest"
+text = "Small"
 
 [node name="BtnMedium" type="Button" parent="TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox"]
 custom_minimum_size = Vector2(95, 34)
@@ -524,7 +524,7 @@ theme_override_styles/normal = SubResource("StyleBoxFlat_opt_btn")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_opt_btn")
 theme_override_styles/hover = SubResource("StyleBoxFlat_opt_btn")
 theme_override_styles/focus = SubResource("StyleBoxEmpty_none")
-text = "Medium"
+text = "Normal"
 
 [node name="BtnLarge" type="Button" parent="TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox"]
 custom_minimum_size = Vector2(95, 34)

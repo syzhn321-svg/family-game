@@ -11,6 +11,8 @@ extends Node3D
 
 const TEXTURE_DIR := "res://assets/textures/house/"
 const HOUSE_DECORATIONS_SCRIPT := preload("res://scripts/house_decorations.gd")
+const CELLAR_DOOR_SCRIPT := preload("res://scripts/cellar_door.gd")
+const ATTIC_DOOR_SCRIPT := preload("res://scripts/attic_door.gd")
 
 # Preloaded Textures
 var tex_brick: Texture2D
@@ -21,6 +23,8 @@ var tex_tiles: Texture2D
 var tex_wall: Texture2D
 var tex_roof: Texture2D
 var tex_grass: Texture2D
+var tex_cellar_wall: Texture2D
+var tex_cellar_floor: Texture2D
 
 # Materials
 var mat_brick: StandardMaterial3D
@@ -35,6 +39,8 @@ var mat_grass: StandardMaterial3D
 var mat_metal_dark: StandardMaterial3D
 var mat_wood_trim: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
+var mat_cellar_wall: StandardMaterial3D
+var mat_cellar_floor: StandardMaterial3D
 var mat_lamp_glow: StandardMaterial3D
 
 # Compound Boundary Coordinates (Calculated with 10m setback from house)
@@ -66,6 +72,8 @@ func build(main_node: Node3D) -> void:
 	if home_node:
 		_fix_house_structure(home_node)
 	_build_ground(main_node)
+	_build_basement_cellar(main_node)
+	_build_attic_and_stairs(main_node)
 	_build_perimeter_brick_walls(main_node)
 	_build_path_and_road(main_node)
 	_build_foliage(main_node)
@@ -85,6 +93,8 @@ func _load_textures_and_materials() -> void:
 	tex_wall   = _get_texture("wall_plaster.png")
 	tex_roof   = _get_texture("roof_tiles.png")
 	tex_grass  = _get_texture("grass_ground.png")
+	tex_cellar_wall  = _get_texture("cellar_concrete_mold.png")
+	tex_cellar_floor = _get_texture("cellar_floor_tiles_blood.png")
 
 	mat_brick = StandardMaterial3D.new()
 	mat_brick.albedo_texture = tex_brick
@@ -143,6 +153,20 @@ func _load_textures_and_materials() -> void:
 	mat_concrete.albedo_color = Color(0.68, 0.66, 0.62)
 	mat_concrete.roughness = 0.90
 
+	mat_cellar_wall = StandardMaterial3D.new()
+	mat_cellar_wall.albedo_texture = tex_cellar_wall
+	mat_cellar_wall.uv1_triplanar = true
+	mat_cellar_wall.uv1_world_triplanar = true
+	mat_cellar_wall.uv1_scale = Vector3(0.32, 0.32, 0.32)
+	mat_cellar_wall.roughness = 0.94
+
+	mat_cellar_floor = StandardMaterial3D.new()
+	mat_cellar_floor.albedo_texture = tex_cellar_floor
+	mat_cellar_floor.uv1_triplanar = true
+	mat_cellar_floor.uv1_world_triplanar = true
+	mat_cellar_floor.uv1_scale = Vector3(0.34, 0.34, 0.34)
+	mat_cellar_floor.roughness = 0.62
+
 	mat_lamp_glow = StandardMaterial3D.new()
 	mat_lamp_glow.albedo_color = Color(1.0, 0.92, 0.75)
 	mat_lamp_glow.emission_enabled = true
@@ -173,14 +197,27 @@ func _fix_house_structure(home_node: Node3D) -> void:
 				continue
 			var mi: MeshInstance3D = child
 			if "Plane" in mi.name:
+				if mi.name == "Plane_015":
+					# Replaced by 4 procedural floor slabs around the interior Basement stairwell
+					mi.visible = false
+					var p_col := mi.get_node_or_null("StaticBody3D/CollisionShape3D") as CollisionShape3D
+					if p_col:
+						p_col.disabled = true
 				# Apply tile floor to kitchen/bathrooms/backrooms, wood parquet to living/bedrooms
-				if mi.name in ["Plane_005", "Plane_006", "Plane_010", "Plane_011", "Plane_016", "Plane_017"]:
+				elif mi.name in ["Plane_005", "Plane_006", "Plane_010", "Plane_011", "Plane_016", "Plane_017"]:
 					mi.material_override = mat_tiles
 				else:
 					mi.material_override = mat_wood
 			elif "Cube" in mi.name:
 				# Apply plastered wall material
 				mi.material_override = mat_wall
+
+	# Clean up any stale tool-generated nodes on home_node before rebuilding
+	for old_h_name in ["back_door", "RoofStructure", "HouseLights"]:
+		var old_h := home_node.get_node_or_null(old_h_name)
+		if old_h:
+			home_node.remove_child(old_h)
+			old_h.queue_free()
 
 	# Add Back Door at rear kitchen exit doorway (Room 16)
 	var door_scene := preload("res://scenes/door.tscn")
@@ -191,77 +228,58 @@ func _fix_house_structure(home_node: Node3D) -> void:
 	back_door.rotation_degrees.y = 180.0
 	home_node.add_child(back_door)
 
-	# --- Construct Ceilings and Complete Roof Structure ---
-	# The house top of walls in main global space is Y = 5.55m.
-	# In home local space (scaled by 0.45), Y = 5.55 / 0.45 = 12.33m.
-	# We construct an interior ceiling slab + exterior hipped roof with overhangs.
+	# Note: Interior ceiling/attic floor & stairwell are built in world space by _build_attic_and_stairs().
+	# Raise exterior roof shell above world Y = 7.62m (local Y >= 18.9) so the attic inside is hollow.
 	var roof_node := Node3D.new()
 	roof_node.name = "RoofStructure"
 	home_node.add_child(roof_node)
 
-	# Interior Ceiling Slab (covers all rooms at local Y = 12.18m, underside is warm off-white ceiling)
-	var ceiling_mesh := BoxMesh.new()
-	ceiling_mesh.size = Vector3(126.0, 0.8, 106.0)
-	var mat_ceiling := StandardMaterial3D.new()
-	mat_ceiling.albedo_color = Color(0.88, 0.86, 0.82)
-	mat_ceiling.roughness = 0.90
-	ceiling_mesh.material = mat_ceiling
-	var ceiling_mi := MeshInstance3D.new()
-	ceiling_mi.mesh = ceiling_mesh
-	ceiling_mi.position = Vector3(35.7, 12.18, 8.7)
-	roof_node.add_child(ceiling_mi)
-
 	# Front Car Porch Support Pillars (supports roof overhang over front driveway)
-	# In local space (divided by 0.45): X = 12.0/0.45 = 26.67, 24.0/0.45 = 53.33, Z = -15.5/0.45 = -34.44
 	var porch_pillar_l := _create_box(Vector3(1.2, 12.0, 1.2), mat_concrete, Vector3(26.0, 6.0, -32.0))
 	var porch_pillar_r := _create_box(Vector3(1.2, 12.0, 1.2), mat_concrete, Vector3(48.0, 6.0, -32.0))
 	roof_node.add_child(porch_pillar_l)
 	roof_node.add_child(porch_pillar_r)
 
-	# Exterior Roof Fascia / Eaves Trim (dark timber overhang framing the entire roof perimeter)
-	var fascia_mesh := BoxMesh.new()
-	fascia_mesh.size = Vector3(115.0, 0.8, 95.0)
-	fascia_mesh.material = mat_wood_trim
-	var fascia_mi := MeshInstance3D.new()
-	fascia_mi.mesh = fascia_mesh
-	fascia_mi.position = Vector3(35.7, 12.55, 8.7)
-	roof_node.add_child(fascia_mi)
+	# Hollow 4-beam Exterior Roof Fascia / Eaves Trim (no solid center box blocking the attic!)
+	var f_w := 115.0
+	var f_d := 95.0
+	var f_thick := 4.0
+	roof_node.add_child(_create_box(Vector3(f_w, 0.8, f_thick), mat_wood_trim, Vector3(35.7, 12.55, 8.7 - f_d * 0.5 + f_thick * 0.5)))
+	roof_node.add_child(_create_box(Vector3(f_w, 0.8, f_thick), mat_wood_trim, Vector3(35.7, 12.55, 8.7 + f_d * 0.5 - f_thick * 0.5)))
+	roof_node.add_child(_create_box(Vector3(f_thick, 0.8, f_d), mat_wood_trim, Vector3(35.7 - f_w * 0.5 + f_thick * 0.5, 12.55, 8.7)))
+	roof_node.add_child(_create_box(Vector3(f_thick, 0.8, f_d), mat_wood_trim, Vector3(35.7 + f_w * 0.5 - f_thick * 0.5, 12.55, 8.7)))
 
-	# Exterior Hipped Clay Shingle Roof Structure
-	# Main roof base tier
+	# Exterior Hipped Clay Shingle Roof Structure (raised above attic ceiling at local Y = 19.0+)
 	var r_tier1 := MeshInstance3D.new()
 	var b_tier1 := BoxMesh.new()
 	b_tier1.size = Vector3(110.0, 1.4, 90.0)
 	b_tier1.material = mat_roof
 	r_tier1.mesh = b_tier1
-	r_tier1.position = Vector3(35.7, 13.5, 8.7)
+	r_tier1.position = Vector3(35.7, 19.0, 8.7)
 	roof_node.add_child(r_tier1)
 
-	# Mid hipped roof tier
 	var r_tier2 := MeshInstance3D.new()
 	var b_tier2 := BoxMesh.new()
 	b_tier2.size = Vector3(92.0, 1.8, 72.0)
 	b_tier2.material = mat_roof
 	r_tier2.mesh = b_tier2
-	r_tier2.position = Vector3(35.7, 14.9, 8.7)
+	r_tier2.position = Vector3(35.7, 20.4, 8.7)
 	roof_node.add_child(r_tier2)
 
-	# Roof ridge crown
 	var r_ridge := MeshInstance3D.new()
 	var b_ridge := BoxMesh.new()
 	b_ridge.size = Vector3(70.0, 1.6, 50.0)
 	b_ridge.material = mat_roof
 	r_ridge.mesh = b_ridge
-	r_ridge.position = Vector3(35.7, 16.4, 8.7)
+	r_ridge.position = Vector3(35.7, 21.9, 8.7)
 	roof_node.add_child(r_ridge)
 
-	# Ridge cap peak
 	var r_peak := MeshInstance3D.new()
 	var b_peak := BoxMesh.new()
 	b_peak.size = Vector3(48.0, 0.9, 28.0)
 	b_peak.material = mat_roof
 	r_peak.mesh = b_peak
-	r_peak.position = Vector3(35.7, 17.5, 8.7)
+	r_peak.position = Vector3(35.7, 23.0, 8.7)
 	roof_node.add_child(r_peak)
 
 	# --- Interior Room Lighting ---
@@ -289,6 +307,7 @@ func _fix_house_structure(home_node: Node3D) -> void:
 		{"pos": Vector3(76.5, 6.2, 53.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 14.0},
 	]
 
+	var is_mobile := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
 	for ld in room_lights:
 		var lt := OmniLight3D.new()
 		lt.position = ld["pos"]
@@ -296,7 +315,11 @@ func _fix_house_structure(home_node: Node3D) -> void:
 		lt.light_energy = ld["energy"]
 		lt.omni_range = ld["range"]
 		lt.omni_attenuation = 1.35
-		lt.shadow_enabled = true
+		lt.shadow_enabled = not is_mobile
+		lt.distance_fade_enabled = true
+		lt.distance_fade_begin = 20.0
+		lt.distance_fade_shadow = 16.0
+		lt.distance_fade_length = 6.0
 		lights_group.add_child(lt)
 
 		# Visual ceiling light fixture bulb
@@ -424,21 +447,21 @@ func _build_main_gate(parent: Node3D, z_pos: float, left_x: float, right_x: floa
 	# Right Pillar
 	_create_gate_pillar(gate_root, Vector3(right_x, pillar_h * 0.5, z_pos), Vector3(pillar_w, pillar_h, pillar_d), has_lights)
 
-	# Wrought Iron Gates (left and right leaf, slightly swung open inward into compound)
-	var leaf_w := (right_x - left_x) * 0.48
+	# Wrought Iron Gates (left and right leaf, closed)
+	var leaf_w := ((right_x - left_x) - 0.50) * 0.5
 	var leaf_h := 1.55
 	var leaf_thick := 0.06
 
-	# Left Gate leaf hinged at left pillar, rotated inward -25 degrees
+	# Left Gate leaf hinged at left pillar, extending +X toward center
 	var gate_l := _create_iron_gate_leaf(leaf_w, leaf_h, leaf_thick)
 	gate_l.position = Vector3(left_x + 0.25, 0.05, z_pos)
-	gate_l.rotation_degrees.y = 25.0 if z_pos < 0.0 else -25.0
+	gate_l.rotation_degrees.y = 0.0
 	gate_root.add_child(gate_l)
 
-	# Right Gate leaf hinged at right pillar, rotated inward +25 degrees
+	# Right Gate leaf hinged at right pillar, rotated 180 deg so it extends -X toward center
 	var gate_r := _create_iron_gate_leaf(leaf_w, leaf_h, leaf_thick)
 	gate_r.position = Vector3(right_x - 0.25, 0.05, z_pos)
-	gate_r.rotation_degrees.y = -25.0 if z_pos < 0.0 else 25.0
+	gate_r.rotation_degrees.y = 180.0
 	gate_root.add_child(gate_r)
 
 
@@ -501,7 +524,11 @@ func _create_gate_pillar(parent: Node3D, pos: Vector3, size: Vector3, with_light
 		omni.light_energy = 1.35
 		omni.omni_range = 10.0
 		omni.omni_attenuation = 1.2
-		omni.shadow_enabled = true
+		omni.shadow_enabled = not (OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios"))
+		omni.distance_fade_enabled = true
+		omni.distance_fade_begin = 28.0
+		omni.distance_fade_shadow = 20.0
+		omni.distance_fade_length = 8.0
 		omni.position = Vector3(0.0, size.y * 0.5 + 0.42, 0.0)
 		body.add_child(omni)
 
@@ -631,7 +658,11 @@ func _create_roadside_streetlight(parent: Node3D, pos: Vector3, cast_light: bool
 		spot.light_energy = 2.2
 		spot.spot_range = 14.0
 		spot.spot_angle = 54.0
-		spot.shadow_enabled = true
+		spot.shadow_enabled = not (OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios"))
+		spot.distance_fade_enabled = true
+		spot.distance_fade_begin = 34.0
+		spot.distance_fade_shadow = 24.0
+		spot.distance_fade_length = 10.0
 		pole_root.add_child(spot)
 
 
@@ -690,24 +721,37 @@ func _build_ground(parent: Node3D) -> void:
 	ground_body.name = "GroundTerrain"
 	parent.add_child(ground_body)
 
-	# Massive ground plane (X: -120 to +160, Z: -170 to +80)
-	var g_size := Vector3(280.0, 0.4, 250.0)
-	var g_pos  := Vector3(20.0, -0.2, -45.0)
+	# Ground plane (X: -120 to +160, Z: -170 to +80) split into 4 slabs around the
+	# entire interior BasementCellar footprint (X: 2.0..15.0, Z: 9.0..19.4) so grass never
+	# Z-fights with the basement ceiling or hallway floor slabs.
+	var slabs := [
+		[Vector2(-120.0, 2.0),   Vector2(-170.0, 80.0)],   # West of cellar
+		[Vector2(15.0,  160.0),  Vector2(-170.0, 80.0)],   # East of cellar
+		[Vector2(2.0,   15.0),   Vector2(-170.0, 9.0)],    # North of cellar
+		[Vector2(2.0,   15.0),   Vector2(19.4,   80.0)],   # South of cellar
+	]
+	for slab in slabs:
+		var x0: float = slab[0].x
+		var x1: float = slab[0].y
+		var z0: float = slab[1].x
+		var z1: float = slab[1].y
+		var s_size := Vector3(x1 - x0, 0.4, z1 - z0)
+		var s_pos := Vector3((x0 + x1) * 0.5, -0.2, (z0 + z1) * 0.5)
 
-	var g_mesh := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = g_size
-	bm.material = mat_grass
-	g_mesh.mesh = bm
-	g_mesh.position = g_pos
-	ground_body.add_child(g_mesh)
+		var g_mesh := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = s_size
+		bm.material = mat_grass
+		g_mesh.mesh = bm
+		g_mesh.position = s_pos
+		ground_body.add_child(g_mesh)
 
-	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = g_size
-	cs.shape = bs
-	cs.position = g_pos
-	ground_body.add_child(cs)
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = s_size
+		cs.shape = bs
+		cs.position = s_pos
+		ground_body.add_child(cs)
 
 	# Paved compound walkway inside the front gate to the front porch
 	var walk_front := _create_box(Vector3(3.2, 0.04, 12.0), mat_concrete, Vector3(9.0, 0.02, -18.0))
@@ -725,6 +769,288 @@ func _build_ground(parent: Node3D) -> void:
 	# Paved compound walkway leading directly to back gate
 	var walk_back_gate := _create_box(Vector3(4.0, 0.04, 6.5), mat_concrete, Vector3(16.0, 0.02, 31.5))
 	ground_body.add_child(walk_back_gate)
+
+
+func _add_solid_box(parent: Node3D, size: Vector3, mat: Material, pos: Vector3) -> void:
+	var mi := _create_box(size, mat, pos)
+	parent.add_child(mi)
+	var body := StaticBody3D.new()
+	body.position = pos
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	body.add_child(cs)
+	parent.add_child(body)
+
+
+func _build_stair_flight_x(parent: Node3D, start_pos: Vector3, end_pos: Vector3, width: float, n_steps: int, mat: Material) -> void:
+	var dx := end_pos.x - start_pos.x
+	var dy := end_pos.y - start_pos.y
+	var run_len := absf(dx)
+	var step_w := run_len / float(n_steps)
+	var step_h := dy / float(n_steps)
+	var dir_x := 1.0 if dx >= 0.0 else -1.0
+
+	for i in range(n_steps):
+		var sx := start_pos.x + dir_x * (float(i) + 0.5) * step_w
+		var sy := start_pos.y + (float(i) + 0.5) * step_h
+		var step_vis := _create_box(Vector3(step_w + 0.04, step_h, width), mat, Vector3(sx, sy, start_pos.z))
+		parent.add_child(step_vis)
+
+	var ramp_len := sqrt(run_len * run_len + dy * dy)
+	var slope := atan2(dy, run_len)
+	var rot_z := slope if dx >= 0.0 else -slope
+	var ramp_thick := 0.22
+	var normal := Basis(Vector3.BACK, rot_z) * Vector3.UP
+	var mid := Vector3((start_pos.x + end_pos.x) * 0.5, (start_pos.y + end_pos.y) * 0.5, start_pos.z) - normal * (ramp_thick * 0.5)
+
+	var ramp_body := StaticBody3D.new()
+	ramp_body.position = mid
+	ramp_body.rotation.z = rot_z
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(ramp_len, ramp_thick, width)
+	cs.shape = bs
+	ramp_body.add_child(cs)
+	parent.add_child(ramp_body)
+
+
+func _build_basement_cellar(parent: Node3D) -> void:
+	var cellar := Node3D.new()
+	cellar.name = "BasementCellar"
+	parent.add_child(cellar)
+
+	# 1. Replace Plane_015 ground-floor hallway (X: 3.83..16.91, Z: 9.03..15.60) with 4 slabs
+	# inset slightly (0.03m) from adjacent room planes and stopping outside the brick stairwell collar
+	# (X: 9.46..14.625, Z: 12.86..15.34) around clear stairwell opening (X: 9.6..14.625, Z: 13.0..15.2).
+	var hall_slabs := [
+		[Vector2(3.86, 9.46),   Vector2(9.06, 15.56)],
+		[Vector2(14.625, 16.88), Vector2(9.06, 15.56)],
+		[Vector2(9.46, 14.625), Vector2(9.06, 12.86)],
+		[Vector2(9.46, 14.625), Vector2(15.34, 15.56)],
+	]
+	for hs in hall_slabs:
+		var hx0: float = hs[0].x
+		var hx1: float = hs[0].y
+		var hz0: float = hs[1].x
+		var hz1: float = hs[1].y
+		_add_solid_box(cellar, Vector3(hx1 - hx0, 0.10, hz1 - hz0), mat_wood, Vector3((hx0 + hx1) * 0.5, -0.045, (hz0 + hz1) * 0.5))
+
+	# Full-height molded concrete stairwell side walls (Y=-3.20..+0.005) + West doorway header (Y=-0.72..+0.005)
+	# Encloses both sides of the staircase down to the cellar floor so players cannot slip behind/under stairs.
+	_add_solid_box(cellar, Vector3(5.025, 3.205, 0.14), mat_cellar_wall, Vector3(12.1125, -1.5975, 12.93))
+	_add_solid_box(cellar, Vector3(5.025, 3.205, 0.14), mat_cellar_wall, Vector3(12.1125, -1.5975, 15.27))
+	_add_solid_box(cellar, Vector3(0.14,  0.725, 2.48), mat_cellar_wall, Vector3(9.53,    -0.3575, 14.10))
+
+	# Guard railings seated flush on top of the stairwell collar (open on East X=14.625 to descend)
+	_add_solid_box(cellar, Vector3(0.12,  0.90, 2.46), mat_wood_trim, Vector3(9.53,    0.455, 14.10))
+	_add_solid_box(cellar, Vector3(5.025, 0.90, 0.12), mat_wood_trim, Vector3(12.1125, 0.455, 12.93))
+	_add_solid_box(cellar, Vector3(5.025, 0.90, 0.12), mat_wood_trim, Vector3(12.1125, 0.455, 15.27))
+
+	# 2. Underground Cellar directly beneath the house center: X = 2.0..14.8, Z = 9.2..19.2, Floor Y = -3.20
+	var floor_y := -3.20
+	var ceil_y := -0.72
+	var wall_h := 2.48
+	var wall_cy := floor_y + wall_h * 0.5
+
+	# Cellar Floor (small squared cellar tiles stained with dried blood)
+	_add_solid_box(cellar, Vector3(13.0, 0.30, 10.2), mat_cellar_floor, Vector3(8.4, floor_y - 0.15, 14.2))
+
+	# Cellar Ceiling (molded damp concrete, stops cleanly at collar outer faces X=9.46, Z=12.86, Z=15.34)
+	_add_solid_box(cellar, Vector3(7.46, 0.30, 10.30), mat_cellar_wall, Vector3(5.73, ceil_y + 0.15, 14.20))
+	_add_solid_box(cellar, Vector3(5.49, 0.30, 3.81),  mat_cellar_wall, Vector3(12.205, ceil_y + 0.15, 10.955))
+	_add_solid_box(cellar, Vector3(5.49, 0.30, 4.01),  mat_cellar_wall, Vector3(12.205, ceil_y + 0.15, 17.345))
+
+	# Outer Molded Concrete Cellar Walls
+	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.2), mat_cellar_wall, Vector3(2.0, wall_cy, 14.2))
+	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.2), mat_cellar_wall, Vector3(14.8, wall_cy, 14.2))
+	_add_solid_box(cellar, Vector3(13.0, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 9.2))
+	_add_solid_box(cellar, Vector3(13.0, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 19.2))
+
+	# Basement Stairs: smooth walkable ramp (32.6 deg) descending East (X=14.6, Y=0.0) -> West (X=9.6, Y=-3.20)
+	_build_stair_flight_x(cellar, Vector3(9.6, floor_y, 14.1), Vector3(14.6, 0.0, 14.1), 2.18, 16, mat_cellar_wall)
+	# Solid masonry fill under steps so nothing can crouch or wedge underneath the stairs
+	var b_step_run := 5.0 / 16.0
+	var b_step_rise := 3.20 / 16.0
+	for bi in range(1, 16):
+		var fill_h := float(bi) * b_step_rise
+		var fill_x := 9.6 + (float(bi) + 0.5) * b_step_run
+		_add_solid_box(cellar, Vector3(b_step_run, fill_h, 2.16), mat_cellar_wall, Vector3(fill_x, floor_y + fill_h * 0.5, 14.1))
+
+	# 3. 4 Individual Holding Cells along North (Z=9.4..12.8) and South (Z=15.6..19.0)
+	# Central corridor runs along Z=12.8..15.6 straight from the bottom of the stairs (X=9.6).
+	# East cell walls (X=9.48) meet the outer walls and stairwell side walls cleanly so no empty back room is reachable.
+	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.4),   mat_cellar_wall, Vector3(5.9,  wall_cy, 11.1))
+	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.4),   mat_cellar_wall, Vector3(5.9,  wall_cy, 17.3))
+	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.485), mat_cellar_wall, Vector3(9.48, wall_cy, 11.1175))
+	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.685), mat_cellar_wall, Vector3(9.48, wall_cy, 17.1825))
+
+	# Iron-bar cell fronts with locked hinged cell doors into the shared corridor
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.72, 0.54, 0.20)
+	brass_mat.metallic = 0.75
+	brass_mat.roughness = 0.38
+
+	var door_idx := 1
+	for cell_z in [12.75, 15.65]:
+		var cz := float(cell_z)
+		var swing_sign := 1.0 if cz < 14.2 else -1.0
+		# Solid top transom header above bars/doors so cells seal flush to cellar ceiling (Y=-0.82..-0.72)
+		_add_solid_box(cellar, Vector3(3.605, 0.10, 0.10), mat_cellar_wall, Vector3(3.9775, ceil_y - 0.05, cz))
+		_add_solid_box(cellar, Vector3(3.34,  0.10, 0.10), mat_cellar_wall, Vector3(7.69,   ceil_y - 0.05, cz))
+
+		for cell_def in [
+			{"bar_start": 2.2, "door_x": 4.35, "door_w": 1.42},
+			{"bar_start": 6.0, "door_x": 8.15, "door_w": 1.20},
+		]:
+			var bar_span := 2.10
+			var bar_start := float(cell_def["bar_start"])
+			_add_solid_box(cellar, Vector3(bar_span, 0.08, 0.08), mat_metal_dark, Vector3(bar_start + bar_span * 0.5, floor_y + 2.34, cz))
+			_add_solid_box(cellar, Vector3(bar_span, 0.08, 0.08), mat_metal_dark, Vector3(bar_start + bar_span * 0.5, floor_y + 0.04, cz))
+			for b_i in range(7):
+				var bx := bar_start + 0.14 + float(b_i) * 0.30
+				_add_solid_box(cellar, Vector3(0.035, 2.34, 0.035), mat_metal_dark, Vector3(bx, floor_y + 1.19, cz))
+
+			# Vertical steel hinge jamb post & locked iron-bar door closing each cell
+			var door_x := float(cell_def["door_x"])
+			var door_w := float(cell_def["door_w"])
+			_add_solid_box(cellar, Vector3(0.06, 2.38, 0.08), mat_metal_dark, Vector3(door_x - 0.03, floor_y + 1.19, cz))
+
+			var cell_door := CELLAR_DOOR_SCRIPT.new()
+			cell_door.name = "CellDoor_%d" % door_idx
+			cell_door.position = Vector3(door_x, floor_y, cz)
+			cellar.add_child(cell_door)
+			cell_door.setup(door_w, 2.38, swing_sign, mat_metal_dark, brass_mat)
+			door_idx += 1
+
+	# Dim eerie cellar bulb in the corridor
+	var cellar_light := OmniLight3D.new()
+	cellar_light.name = "CellarCorridorLight"
+	cellar_light.light_color = Color(0.85, 0.65, 0.42)
+	cellar_light.light_energy = 0.60
+	cellar_light.omni_range = 9.0
+	cellar_light.omni_attenuation = 1.6
+	cellar_light.position = Vector3(6.2, floor_y + 2.55, 14.2)
+	cellar.add_child(cellar_light)
+
+
+func _build_attic_and_stairs(parent: Node3D) -> void:
+	var attic := Node3D.new()
+	attic.name = "HouseAttic"
+	parent.add_child(attic)
+
+	# 1. Ground-floor Ceiling / Attic Wooden Floor (Y = 4.90, top surface at Y = 5.02)
+	# Covers the house (-11..41, -13..25) around the Dining Room Attic Stairwell Opening (X: 24.6..30.5, Z: 6.2..9.2)
+	var attic_y := 5.02
+	var ceil_slabs := [
+		[Vector2(-11.0, 24.6), Vector2(-13.0, 25.0)],  # West of stairwell
+		[Vector2(30.5,  41.0), Vector2(-13.0, 25.0)],  # East of stairwell
+		[Vector2(24.6,  30.5), Vector2(-13.0, 6.2)],   # North of stairwell
+		[Vector2(24.6,  30.5), Vector2(9.2,   25.0)],  # South of stairwell
+	]
+	for cs in ceil_slabs:
+		var x0: float = cs[0].x
+		var x1: float = cs[0].y
+		var z0: float = cs[1].x
+		var z1: float = cs[1].y
+		_add_solid_box(attic, Vector3(x1 - x0, 0.24, z1 - z0), mat_wood, Vector3((x0 + x1) * 0.5, attic_y - 0.12, (z0 + z1) * 0.5))
+
+	# 2. 2-Flight Switchback Attic Staircase in the open Dining Room space (X: 24.8..30.4, Z: 6.25..9.15)
+	# Clear of CenterWallTabletop (X<=23.53), CircularDiningTable (X>=34.0), and Cube_011 wall (Z>=9.42).
+	# Flight 1: X=24.8 (Y=0.0) -> X=28.8 (Y=2.51) along Z=6.95 (North side, facing Dining Room)
+	_build_stair_flight_x(attic, Vector3(24.8, 0.0, 6.95), Vector3(28.8, 2.51, 6.95), 1.25, 14, mat_wood_trim)
+	# Mid-Landing at X=28.8..30.4, Z=6.25..9.15, top Y=2.51
+	_add_solid_box(attic, Vector3(1.6, 0.22, 2.9), mat_wood_trim, Vector3(29.6, 2.40, 7.70))
+	# Flight 2: X=28.8 (Y=2.51) -> X=24.8 (Y=5.02) along Z=8.45 (South side along wall)
+	_build_stair_flight_x(attic, Vector3(28.8, 2.51, 8.45), Vector3(24.8, attic_y, 8.45), 1.25, 14, mat_wood_trim)
+
+	# Cleanly seal off the staircase interior (no exposed poles or clunky frames):
+	# 1. Solid center partition wall separating Flight 1 (North) and Flight 2 (South)
+	_add_solid_box(attic, Vector3(4.14, attic_y, 0.18), mat_wall, Vector3(26.73, attic_y * 0.5, 7.70))
+	# 2. Seal off the hollow void underneath the Mid-Landing (X >= 28.80, Y = 0.0..2.30)
+	_add_solid_box(attic, Vector3(0.16, 2.30, 2.96), mat_wall, Vector3(28.80, 1.15, 7.70))
+	# 3. Sloped under-stair soffits sealing the undersides of Flight 1 and Flight 2
+	var soffit_len := sqrt(4.0 * 4.0 + 2.51 * 2.51)
+	var soffit_ang := atan2(2.51, 4.0)
+	var soffit_1 := _create_box(Vector3(soffit_len, 0.24, 1.38), mat_wall, Vector3(26.80, 1.14, 6.91))
+	soffit_1.rotation.z = soffit_ang
+	attic.add_child(soffit_1)
+	var soffit_2 := _create_box(Vector3(soffit_len, 0.24, 1.38), mat_wall, Vector3(26.80, 3.65, 8.49))
+	soffit_2.rotation.z = -soffit_ang
+	attic.add_child(soffit_2)
+
+	# 2b. Full-height Enclosed Attic Stairwell Walls (Y=0.0..4.78, meeting ceiling slab bottom)
+	# Hides the switchback staircase from the Dining Room behind a proper one-way attic entrance & door.
+	var sw_h := attic_y - 0.24  # 4.78m
+	var sw_cy := sw_h * 0.5
+	# North, South, and East enclosing walls
+	_add_solid_box(attic, Vector3(6.12, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 6.14))
+	_add_solid_box(attic, Vector3(6.12, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 9.26))
+	_add_solid_box(attic, Vector3(0.16, sw_h, 2.96), mat_wall, Vector3(30.54, sw_cy, 7.70))
+	# West entrance wall (X=24.58): South wall seals under Flight 2, header + jamb frame a 1.18m x 2.22m doorway at Z=6.33..7.51
+	_add_solid_box(attic, Vector3(0.16, sw_h,        1.62), mat_wall, Vector3(24.58, sw_cy,       8.37))
+	_add_solid_box(attic, Vector3(0.16, sw_h - 2.24, 1.34), mat_wall, Vector3(24.58, 2.24 + (sw_h - 2.24) * 0.5, 6.89))
+	_add_solid_box(attic, Vector3(0.16, 2.24,        0.11), mat_wall, Vector3(24.58, 1.12,        6.275))
+
+	# Dark wood doorframe trim around the Attic entrance
+	_add_solid_box(attic, Vector3(0.20, 2.24, 0.06), mat_wood_trim, Vector3(24.58, 1.12, 6.31))
+	_add_solid_box(attic, Vector3(0.20, 2.24, 0.06), mat_wood_trim, Vector3(24.58, 1.12, 7.53))
+	_add_solid_box(attic, Vector3(0.20, 0.08, 1.28), mat_wood_trim, Vector3(24.58, 2.26, 6.92))
+
+	# Interactable hinged wooden Attic Door
+	var attic_brass := StandardMaterial3D.new()
+	attic_brass.albedo_color = Color(0.76, 0.60, 0.24)
+	attic_brass.metallic = 0.78
+	attic_brass.roughness = 0.35
+	var attic_door := ATTIC_DOOR_SCRIPT.new()
+	attic_door.name = "AtticDoor"
+	attic_door.position = Vector3(24.58, 0.0, 6.33)
+	attic.add_child(attic_door)
+	attic_door.setup(1.18, 2.22, -1.0, mat_wood_trim, mat_wood, attic_brass)
+
+	# Warm stairwell sconce light inside the enclosed alcove so stairs are visible when opened
+	var stair_light := OmniLight3D.new()
+	stair_light.name = "AtticStairwellLight"
+	stair_light.light_color = Color(0.95, 0.78, 0.52)
+	stair_light.light_energy = 0.42
+	stair_light.omni_range = 7.5
+	stair_light.omni_attenuation = 1.5
+	stair_light.position = Vector3(29.5, 4.2, 7.7)
+	attic.add_child(stair_light)
+
+	# 3. Walkable Attic Room above the house (X: 1.0..33.0, Z: -3.0..18.0, Floor Y=5.02, Ceiling Y=7.62)
+	var attic_h := 2.60
+	var attic_cy := attic_y + attic_h * 0.5
+	_add_solid_box(attic, Vector3(0.30, attic_h, 21.0), mat_wood_trim, Vector3(1.0, attic_cy, 7.5))
+	_add_solid_box(attic, Vector3(0.30, attic_h, 21.0), mat_wood_trim, Vector3(33.0, attic_cy, 7.5))
+	_add_solid_box(attic, Vector3(32.0, attic_h, 0.30), mat_wood_trim, Vector3(17.0, attic_cy, -3.0))
+	_add_solid_box(attic, Vector3(32.0, attic_h, 0.30), mat_wood_trim, Vector3(17.0, attic_cy, 18.0))
+	# Attic ceiling / underside of roof
+	_add_solid_box(attic, Vector3(32.4, 0.25, 21.4), mat_wood, Vector3(17.0, attic_y + attic_h + 0.125, 7.5))
+
+	# Guard railings around the Attic Stairwell Opening at Y=5.02 (West X=24.6 is open exit onto Attic floor)
+	_add_solid_box(attic, Vector3(5.9, 0.90, 0.12), mat_wood_trim, Vector3(27.55, attic_y + 0.45, 6.20))
+	_add_solid_box(attic, Vector3(5.9, 0.90, 0.12), mat_wood_trim, Vector3(27.55, attic_y + 0.45, 9.20))
+	_add_solid_box(attic, Vector3(0.12, 0.90, 3.0), mat_wood_trim, Vector3(30.50, attic_y + 0.45, 7.70))
+
+	# Timber attic rafters & dusty storage crates
+	for rx in [4.5, 9.0, 13.5, 18.0, 22.5, 27.0, 31.0]:
+		var beam := _create_box(Vector3(0.22, 0.28, 21.0), mat_wood_trim, Vector3(float(rx), attic_y + attic_h - 0.14, 7.5))
+		attic.add_child(beam)
+	_add_solid_box(attic, Vector3(1.1, 0.95, 1.1), mat_wood_trim, Vector3(3.2, attic_y + 0.475, 2.5))
+	_add_solid_box(attic, Vector3(0.9, 0.75, 1.4), mat_wood_trim, Vector3(20.0, attic_y + 0.375, 14.5))
+	_add_solid_box(attic, Vector3(1.3, 1.10, 0.9), mat_wood_trim, Vector3(16.0, attic_y + 0.55, 1.5))
+
+	# Dim eerie Attic bulb
+	var attic_light := OmniLight3D.new()
+	attic_light.name = "AtticBulbLight"
+	attic_light.light_color = Color(0.90, 0.72, 0.48)
+	attic_light.light_energy = 0.45
+	attic_light.omni_range = 10.0
+	attic_light.omni_attenuation = 1.6
+	attic_light.position = Vector3(21.0, attic_y + 2.25, 7.7)
+	attic.add_child(attic_light)
 
 
 func _build_foliage(parent: Node3D) -> void:

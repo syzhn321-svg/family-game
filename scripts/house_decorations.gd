@@ -1094,7 +1094,11 @@ func _create_hanging_lantern(parent: Node3D, pos: Vector3) -> Node3D:
 	lt.light_color = Color(1.0, 0.82, 0.55)
 	lt.light_energy = 1.6
 	lt.omni_range = 14.0
-	lt.shadow_enabled = true
+	lt.shadow_enabled = not (OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios"))
+	lt.distance_fade_enabled = true
+	lt.distance_fade_begin = 22.0
+	lt.distance_fade_shadow = 16.0
+	lt.distance_fade_length = 6.0
 	l.add_child(lt)
 
 	return l

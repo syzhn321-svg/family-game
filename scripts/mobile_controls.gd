@@ -57,7 +57,7 @@ var last_look_pos: Vector2 = Vector2.ZERO
 
 var crouch_enabled: bool = false
 var is_more_options_expanded: bool = false
-var current_touch_size: String = "Smallest"
+var current_touch_size: String = "Normal"
 var is_touch_active: bool = false
 var _external_interact_visible: bool = false
 var _external_drop_visible: bool = false
@@ -70,8 +70,11 @@ func _ready() -> void:
 	
 	# Load Touch Size Preset from persistent settings
 	var net: Node = get_node_or_null("/root/NetworkManager")
-	if net and net.get("local_settings") != null:
-		current_touch_size = str(net.local_settings.get("touch_size", "Smallest"))
+	if net:
+		if net.get("local_settings") != null:
+			current_touch_size = str(net.local_settings.get("touch_size", "Normal"))
+		if net.has_signal("ui_profile_changed") and not net.ui_profile_changed.is_connected(_on_ui_profile_changed):
+			net.ui_profile_changed.connect(_on_ui_profile_changed)
 	apply_touch_size_preset(current_touch_size)
 
 	if crank_button:
@@ -79,19 +82,16 @@ func _ready() -> void:
 		crank_button.button_up.connect(_on_crank_button_up)
 
 
+func _on_ui_profile_changed(_is_mobile: bool) -> void:
+	_check_platform_visibility()
+
+
 func _check_platform_visibility() -> void:
 	var net: Node = get_node_or_null("/root/NetworkManager")
-	var setting: String = "auto"
-	if net and net.get("local_settings") != null:
-		setting = str(net.local_settings.get("touch_controls", "auto"))
-
-	if setting == "on":
-		is_touch_active = true
-	elif setting == "off":
-		is_touch_active = false
+	if net and net.has_method("is_mobile_ui"):
+		is_touch_active = bool(net.is_mobile_ui())
 	else:
-		var is_mobile_os := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
-		is_touch_active = is_mobile_os
+		is_touch_active = OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 
 	# MobileControls CanvasLayer must ALWAYS remain visible so OptionsModal can render on both PC and mobile!
 	visible = true
@@ -109,11 +109,13 @@ func _check_platform_visibility() -> void:
 		interact_button.visible = is_touch_active and _external_interact_visible
 	if drop_button:
 		drop_button.visible = is_touch_active and _external_drop_visible
+	var has_light: bool = (player_ref != null and player_ref.get("has_flashlight") == true)
+	var f_mode: String = str(player_ref.get("flashlight_mode")) if player_ref else ""
+	var light_enabled: bool = (player_ref == null) or (player_ref.get("flashlight_enabled_by_host") != false)
 	if flashlight_button:
-		flashlight_button.visible = is_touch_active
+		flashlight_button.visible = is_touch_active and has_light and light_enabled and (f_mode != "disabled")
 	if crank_button:
-		var f_mode := str(player_ref.get("flashlight_mode")) if player_ref else ""
-		crank_button.visible = is_touch_active and (f_mode == "crank")
+		crank_button.visible = is_touch_active and has_light and light_enabled and (f_mode == "crank")
 
 	# Touch Controls Size options are only visible on mobile touch devices
 	if more_options_button:
@@ -123,15 +125,13 @@ func _check_platform_visibility() -> void:
 func setup(player: Node) -> void:
 	player_ref = player
 	_check_platform_visibility()
-	
-	if crank_button and player:
-		var f_mode := str(player.get("flashlight_mode"))
-		crank_button.visible = is_touch_active and (f_mode == "crank")
 
 
-# --- Touch Size Presets ("Smallest", "Medium", "Large") ---
+# --- Touch Size Presets ("Small", "Normal", "Large") ---
 
 func apply_touch_size_preset(preset: String) -> void:
+	if preset not in ["Small", "Normal", "Large"]:
+		preset = "Normal"
 	current_touch_size = preset
 	var net: Node = get_node_or_null("/root/NetworkManager")
 	if net and net.get("local_settings") != null:
@@ -139,49 +139,34 @@ func apply_touch_size_preset(preset: String) -> void:
 		net.save_local_settings()
 	
 	match preset:
-		"Medium":
-			_apply_size_medium()
+		"Small":
+			_apply_size_small()
 		"Large":
 			_apply_size_large()
 		_:
-			_apply_size_smallest()
+			_apply_size_normal()
 	
 	_update_size_buttons_ui(preset)
 
 
-func _apply_size_smallest() -> void:
-	max_joystick_radius = 80.0
-	_set_joystick_size(170.0, 72.0, 85, 36, 60.0, 60.0)
-	_set_control_rect(crouch_button, Vector2(96, 136), 40.0, 26.0, 136.0, 162.0)
-	_set_control_rect(settings_button, Vector2(64, 64), 155.0, 38.0, 219.0, 102.0)
-	_set_control_rect(interact_button, Vector2(100, 100), -160.0, -50.0, -60.0, 50.0)
+func _apply_size_small() -> void:
+	max_joystick_radius = 100.0
+	_set_joystick_size(210.0, 88.0, 105, 44, 52.0, 52.0)
+	_set_control_rect(crouch_button, Vector2(116, 162), 38.0, 22.0, 154.0, 184.0)
+	_set_control_rect(settings_button, Vector2(76, 76), 178.0, 38.0, 254.0, 114.0)
+	_set_control_rect(interact_button, Vector2(120, 120), -184.0, -60.0, -64.0, 60.0)
 	if interact_button:
 		interact_button.anchor_top = 0.30
 		interact_button.anchor_bottom = 0.30
-	_set_control_rect(drop_button, Vector2(160, 50), -80.0, -80.0, 80.0, -30.0)
+	_set_control_rect(drop_button, Vector2(185, 58), -92.0, -92.0, 93.0, -34.0)
 	if drop_button:
-		drop_button.add_theme_font_size_override("font_size", 28)
-	_set_flashlight_size(96.0, 14, 48, -180.0, -180.0, -84.0, -84.0)
-	_set_crank_size(96.0, 48, -260.0, -230.0, -164.0, -134.0)
+		drop_button.add_theme_font_size_override("font_size", 30)
+	_set_flashlight_size(118.0, 16, 59, -210.0, -210.0, -92.0, -92.0)
+	_set_crank_size(118.0, 59, -304.0, -270.0, -186.0, -152.0)
 
 
-func _apply_size_medium() -> void:
-	max_joystick_radius = 105.0
-	_set_joystick_size(220.0, 92.0, 110, 46, 50.0, 50.0)
-	_set_control_rect(crouch_button, Vector2(120, 168), 38.0, 22.0, 158.0, 190.0)
-	_set_control_rect(settings_button, Vector2(78, 78), 180.0, 38.0, 258.0, 116.0)
-	_set_control_rect(interact_button, Vector2(128, 128), -190.0, -64.0, -62.0, 64.0)
-	if interact_button:
-		interact_button.anchor_top = 0.30
-		interact_button.anchor_bottom = 0.30
-	_set_control_rect(drop_button, Vector2(190, 60), -95.0, -95.0, 95.0, -35.0)
-	if drop_button:
-		drop_button.add_theme_font_size_override("font_size", 32)
-	_set_flashlight_size(122.0, 17, 61, -215.0, -215.0, -93.0, -93.0)
-	_set_crank_size(122.0, 61, -310.0, -275.0, -188.0, -153.0)
-
-
-func _apply_size_large() -> void:
+func _apply_size_normal() -> void:
+	# Previously the "Large" preset; now the default "Normal" mobile size
 	max_joystick_radius = 130.0
 	_set_joystick_size(270.0, 112.0, 135, 56, 40.0, 40.0)
 	_set_control_rect(crouch_button, Vector2(144, 202), 35.0, 20.0, 179.0, 222.0)
@@ -195,6 +180,22 @@ func _apply_size_large() -> void:
 		drop_button.add_theme_font_size_override("font_size", 38)
 	_set_flashlight_size(148.0, 20, 74, -250.0, -250.0, -102.0, -102.0)
 	_set_crank_size(148.0, 74, -360.0, -320.0, -212.0, -172.0)
+
+
+func _apply_size_large() -> void:
+	max_joystick_radius = 150.0
+	_set_joystick_size(310.0, 128.0, 155, 64, 34.0, 34.0)
+	_set_control_rect(crouch_button, Vector2(164, 230), 32.0, 18.0, 196.0, 248.0)
+	_set_control_rect(settings_button, Vector2(104, 104), 225.0, 34.0, 329.0, 138.0)
+	_set_control_rect(interact_button, Vector2(176, 176), -248.0, -88.0, -72.0, 88.0)
+	if interact_button:
+		interact_button.anchor_top = 0.30
+		interact_button.anchor_bottom = 0.30
+	_set_control_rect(drop_button, Vector2(256, 80), -128.0, -124.0, 128.0, -44.0)
+	if drop_button:
+		drop_button.add_theme_font_size_override("font_size", 42)
+	_set_flashlight_size(168.0, 22, 84, -276.0, -276.0, -108.0, -108.0)
+	_set_crank_size(168.0, 84, -396.0, -352.0, -228.0, -184.0)
 
 
 func _set_control_rect(ctrl: Control, min_sz: Vector2, l: float, t: float, r: float, b: float) -> void:
@@ -281,8 +282,8 @@ func _set_crank_size(sz: float, radius: int, l: float, t: float, r: float, b: fl
 
 func _update_size_buttons_ui(active_preset: String) -> void:
 	var btns := {
-		"Smallest": btn_size_smallest,
-		"Medium": btn_size_medium,
+		"Small": btn_size_smallest,
+		"Normal": btn_size_medium,
 		"Large": btn_size_large
 	}
 	for k in btns.keys():
@@ -477,9 +478,13 @@ func _on_resume_button_pressed() -> void:
 
 func _on_main_menu_button_pressed() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	get_tree().paused = false
 	var net: Node = get_node_or_null("/root/NetworkManager")
-	if net and net.has_method("disconnect_game"):
-		net.disconnect_game()
+	if net:
+		if net.has_method("leave_game_gracefully"):
+			net.leave_game_gracefully("Left the game.")
+		elif net.has_method("disconnect_game"):
+			net.disconnect_game()
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
@@ -529,11 +534,11 @@ func _set_more_options_expanded(expanded: bool) -> void:
 
 
 func _on_btn_size_smallest_pressed() -> void:
-	apply_touch_size_preset("Smallest")
+	apply_touch_size_preset("Small")
 
 
 func _on_btn_size_medium_pressed() -> void:
-	apply_touch_size_preset("Medium")
+	apply_touch_size_preset("Normal")
 
 
 func _on_btn_size_large_pressed() -> void:

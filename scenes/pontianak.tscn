@@ -1,0 +1,14 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/pontianak.gd" id="1_pontianak"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_pontianak"]
+radius = 0.32
+height = 1.85
+
+[node name="Pontianak" type="CharacterBody3D"]
+script = ExtResource("1_pontianak")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
+shape = SubResource("CapsuleShape3D_pontianak")

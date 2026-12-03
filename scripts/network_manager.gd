@@ -3,6 +3,7 @@ extends Node
 # --- Signals ---
 signal player_connected(peer_id: int, player_info: Dictionary)
 signal player_disconnected(peer_id: int)
+signal player_left(peer_id: int, player_name: String)
 signal server_disconnected()
 signal connection_failed()
 signal connection_succeeded()
@@ -12,6 +13,10 @@ signal game_started()
 signal upnp_completed(success: bool, external_ip: String, message: String)
 signal room_code_ready(code: String)
 signal signaling_status_changed(message: String)
+signal ui_profile_changed(is_mobile: bool)
+signal visual_presets_changed()
+
+enum UIProfile { DESKTOP, MOBILE }
 
 # --- Network Constants & Config ---
 const DEFAULT_PORT: int = 8910
@@ -31,6 +36,11 @@ var host_settings: Dictionary = {
 	"flashlight_mode": "normal",  # "normal", "crank", "battery", "disabled"
 	"flashlight_enabled": true,
 	"atmosphere": "Midnight",
+	"enemy_reveal": "triggered",  # "triggered", "immediate", "delayed"
+	"revive_enabled": true,       # derived from revives_per_day != 0
+	"revives_per_day": 1,         # 0 = disabled, 1/2 = per day limit, -1 = unlimited
+	"three_day_cycle": true,      # derived from max_days > 1
+	"max_days": 3,                # 1, 3, or 5
 	"max_players": 4
 }
 
@@ -44,6 +54,12 @@ var pending_join_code: String = ""
 var players: Dictionary = {}  # peer_id -> Dictionary { "name": String, "ready": bool }
 var local_player_name: String = "Player"
 var is_singleplayer: bool = false
+var last_disconnect_reason: String = ""
+var _is_disconnecting: bool = false
+var _loading_scene_path: String = ""
+var _loading_layer: CanvasLayer = null
+var _loading_label: Label = null
+var _loading_bar: ProgressBar = null
 
 # --- UPnP Auto-Port Forwarding State ---
 var upnp_thread: Thread = null
@@ -56,7 +72,9 @@ var local_settings: Dictionary = {
 	"voice_mode": "open_mic",       # "open_mic" (Voice Detection), "always_on", "ptt"
 	"crosshair_enabled": true,      # true / false
 	"touch_controls": "auto",       # "auto" (Mobile/Touch only), "on" (Always), "off"
-	"touch_size": "Smallest",       # "Smallest", "Medium", "Large"
+	"touch_size": "Normal",         # "Small", "Normal", "Large"
+	"render_scale_preset": "Normal",# "Native", "High", "Normal", "Low"
+	"vhs_preset": "Normal",         # "Off", "Light", "Normal", "Heavy"
 	"signaling_url": "wss://family-server-srkg.onrender.com",
 	"mic_threshold": -36.0,         # VAD activation threshold in dB (-60.0 to 0.0)
 	"mic_sensitivity": 1.0,         # Speech volume boost factor (0.4 to 2.5)
@@ -71,7 +89,9 @@ func save_local_settings() -> void:
 	cfg.set_value("gameplay", "voice_mode", local_settings.get("voice_mode", "open_mic"))
 	cfg.set_value("gameplay", "crosshair_enabled", local_settings.get("crosshair_enabled", true))
 	cfg.set_value("gameplay", "touch_controls", local_settings.get("touch_controls", "auto"))
-	cfg.set_value("gameplay", "touch_size", local_settings.get("touch_size", "Smallest"))
+	cfg.set_value("gameplay", "touch_size", local_settings.get("touch_size", "Normal"))
+	cfg.set_value("gameplay", "render_scale_preset", local_settings.get("render_scale_preset", "Normal"))
+	cfg.set_value("gameplay", "vhs_preset", local_settings.get("vhs_preset", "Normal"))
 	cfg.set_value("gameplay", "mic_threshold", float(local_settings.get("mic_threshold", -36.0)))
 	cfg.set_value("gameplay", "mic_sensitivity", float(local_settings.get("mic_sensitivity", 1.0)))
 	cfg.set_value("gameplay", "mic_calibrated", bool(local_settings.get("mic_calibrated", false)))
@@ -86,7 +106,12 @@ func load_local_settings() -> void:
 		local_settings["voice_mode"] = str(cfg.get_value("gameplay", "voice_mode", "open_mic"))
 		local_settings["crosshair_enabled"] = bool(cfg.get_value("gameplay", "crosshair_enabled", true))
 		local_settings["touch_controls"] = str(cfg.get_value("gameplay", "touch_controls", "auto"))
-		local_settings["touch_size"] = str(cfg.get_value("gameplay", "touch_size", "Smallest"))
+		var loaded_sz: String = str(cfg.get_value("gameplay", "touch_size", "Normal"))
+		local_settings["touch_size"] = loaded_sz if loaded_sz in ["Small", "Normal", "Large"] else "Normal"
+		var loaded_scale: String = str(cfg.get_value("gameplay", "render_scale_preset", "Normal"))
+		local_settings["render_scale_preset"] = loaded_scale if loaded_scale in ["Native", "High", "Normal", "Low"] else "Normal"
+		var loaded_vhs: String = str(cfg.get_value("gameplay", "vhs_preset", "Normal"))
+		local_settings["vhs_preset"] = loaded_vhs if loaded_vhs in ["Off", "Light", "Normal", "Heavy"] else "Normal"
 		var raw_t: float = float(cfg.get_value("gameplay", "mic_threshold", -36.0))
 		if raw_t > 0.0:
 			raw_t = 20.0 * (log(raw_t) / log(10.0))
@@ -95,6 +120,58 @@ func load_local_settings() -> void:
 		local_settings["mic_calibrated"] = bool(cfg.get_value("gameplay", "mic_calibrated", false))
 		local_settings["skip_startup_mic_calib"] = bool(cfg.get_value("gameplay", "skip_startup_mic_calib", false))
 		local_settings["signaling_url"] = str(cfg.get_value("network", "signaling_url", ""))
+	ui_profile_changed.emit(is_mobile_ui())
+
+
+func is_mobile_os() -> bool:
+	return OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
+
+
+func is_mobile_ui() -> bool:
+	var setting: String = str(local_settings.get("touch_controls", "auto"))
+	if setting == "on":
+		return true
+	if setting == "off":
+		return false
+	return is_mobile_os()
+
+
+func get_ui_profile() -> UIProfile:
+	return UIProfile.MOBILE if is_mobile_ui() else UIProfile.DESKTOP
+
+
+func set_touch_controls_mode(mode: String) -> void:
+	if mode not in ["auto", "on", "off"]:
+		mode = "auto"
+	local_settings["touch_controls"] = mode
+	save_local_settings()
+	ui_profile_changed.emit(is_mobile_ui())
+
+
+func get_render_scale_preset() -> String:
+	var p := str(local_settings.get("render_scale_preset", "Normal"))
+	return p if p in ["Native", "High", "Normal", "Low"] else "Normal"
+
+
+func set_render_scale_preset(preset: String) -> void:
+	if preset not in ["Native", "High", "Normal", "Low"]:
+		preset = "Normal"
+	local_settings["render_scale_preset"] = preset
+	save_local_settings()
+	visual_presets_changed.emit()
+
+
+func get_vhs_preset() -> String:
+	var p := str(local_settings.get("vhs_preset", "Normal"))
+	return p if p in ["Off", "Light", "Normal", "Heavy"] else "Normal"
+
+
+func set_vhs_preset(preset: String) -> void:
+	if preset not in ["Off", "Light", "Normal", "Heavy"]:
+		preset = "Normal"
+	local_settings["vhs_preset"] = preset
+	save_local_settings()
+	visual_presets_changed.emit()
 
 # --- LAN Discovery State ---
 var broadcaster: PacketPeerUDP = null
@@ -109,12 +186,19 @@ func _ready() -> void:
 	load_local_settings()
 	if OS.get_name() == "Android":
 		OS.request_permissions()
+	get_tree().set_auto_accept_quit(false)
 
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		leave_game_gracefully("Window closed.")
+		get_tree().quit()
 
 
 func _process(delta: float) -> void:
@@ -146,6 +230,10 @@ func _process(delta: float) -> void:
 			var pc: WebRTCPeerConnection = peer_connections[pid]
 			if pc:
 				pc.poll()
+
+	# Poll threaded scene loading
+	if not _loading_scene_path.is_empty():
+		_poll_async_scene_load()
 
 
 # --- Host Game (Direct / LAN) ---
@@ -376,11 +464,18 @@ func _create_peer_connection(target_id: int) -> WebRTCPeerConnection:
 	return pc
 
 
+func _is_active_host() -> bool:
+	return multiplayer != null \
+		and multiplayer.multiplayer_peer != null \
+		and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) \
+		and multiplayer.is_server()
+
+
 func _on_signaling_connected() -> void:
-	if multiplayer.is_server() and is_webrtc_mode:
+	if _is_active_host() and is_webrtc_mode:
 		signaling_status_changed.emit("Online Cloud Connected. Creating Room...")
 		signaling_client.create_room("", local_player_name)
-	elif not multiplayer.is_server() and not pending_join_code.is_empty():
+	elif not pending_join_code.is_empty():
 		signaling_status_changed.emit("Joining Room %s..." % pending_join_code)
 		signaling_client.join_room(pending_join_code, local_player_name)
 		pending_join_code = ""
@@ -389,7 +484,8 @@ func _on_signaling_connected() -> void:
 func _on_signaling_error(err_msg: String) -> void:
 	print("NetworkManager Signaling Error: %s" % err_msg)
 	signaling_status_changed.emit("Cloud: %s" % err_msg)
-	if not multiplayer.is_server():
+	if not _is_active_host():
+		pending_join_code = ""
 		connection_failed.emit()
 
 
@@ -461,13 +557,54 @@ func _on_signaling_candidate_received(from_id: int, media: String, index: int, c
 func _on_signaling_room_closed(reason: String) -> void:
 	print("NetworkManager: Signaling room closed: %s" % reason)
 	signaling_status_changed.emit(reason)
-	if not multiplayer.is_server():
+	if not _is_active_host():
+		var was_joining := not pending_join_code.is_empty()
+		var was_connected := is_webrtc_mode
 		disconnect_game()
-		server_disconnected.emit()
+		if was_joining and not was_connected:
+			connection_failed.emit()
+		elif was_connected:
+			server_disconnected.emit()
 
 
 # --- Disconnect / Reset ---
+func leave_game_gracefully(reason: String = "") -> void:
+	if _is_disconnecting:
+		return
+	var has_active_peer := multiplayer != null \
+		and multiplayer.multiplayer_peer != null \
+		and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if has_active_peer and not is_singleplayer:
+		var status := multiplayer.multiplayer_peer.get_connection_status()
+		if status == MultiplayerPeer.CONNECTION_CONNECTED:
+			if multiplayer.is_server():
+				notify_host_closing.rpc("Host left the game." if reason.is_empty() else reason)
+			else:
+				notify_player_leaving.rpc_id(1)
+	disconnect_game()
+
+
+@rpc("any_peer", "reliable")
+func notify_player_leaving() -> void:
+	if not multiplayer.is_server():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id <= 1:
+		return
+	_handle_peer_left(sender_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func notify_host_closing(reason: String = "Host left the game.") -> void:
+	last_disconnect_reason = reason
+	disconnect_game()
+	server_disconnected.emit()
+
+
 func disconnect_game() -> void:
+	if _is_disconnecting:
+		return
+	_is_disconnecting = true
 	stop_broadcasting()
 	stop_listening()
 	if active_upnp:
@@ -488,13 +625,17 @@ func disconnect_game() -> void:
 			pc.close()
 	peer_connections.clear()
 
-	if multiplayer and multiplayer.multiplayer_peer:
-		multiplayer.multiplayer_peer.close()
-		multiplayer.multiplayer_peer = null
+	if multiplayer:
+		if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+			multiplayer.multiplayer_peer.close()
+		# Keep a valid OfflineMultiplayerPeer instead of null so nodes tearing down
+		# never crash on is_multiplayer_authority() / MultiplayerSynchronizer checks.
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	peer = null
 	webrtc_mp = null
 	is_webrtc_mode = false
 	players.clear()
+	_is_disconnecting = false
 
 
 # --- Direct Room Code (IP Encoding) Helpers ---
@@ -860,9 +1001,89 @@ func start_game(synced_players: Dictionary = {}) -> void:
 	game_started.emit()
 	var g_mode: String = str(host_settings.get("game_mode", "arcade"))
 	if g_mode == "story":
-		get_tree().change_scene_to_file("res://scenes/story_drive.tscn")
+		_begin_async_scene_load("res://scenes/story_drive.tscn")
 	else:
-		get_tree().change_scene_to_file("res://scenes/main.tscn")
+		_begin_async_scene_load("res://scenes/main.tscn")
+
+
+func _begin_async_scene_load(scene_path: String) -> void:
+	if _loading_scene_path == scene_path:
+		return
+	_cleanup_loading_overlay()
+	_loading_scene_path = scene_path
+	_create_loading_overlay()
+	var err := ResourceLoader.load_threaded_request(scene_path)
+	if err != OK:
+		_loading_scene_path = ""
+		_cleanup_loading_overlay()
+		get_tree().change_scene_to_file(scene_path)
+
+
+func _poll_async_scene_load() -> void:
+	var progress: Array = []
+	var status := ResourceLoader.load_threaded_get_status(_loading_scene_path, progress)
+	var pct: float = (progress[0] * 100.0) if progress.size() > 0 else 0.0
+	if _loading_bar:
+		_loading_bar.value = pct
+	if _loading_label:
+		_loading_label.text = "LOADING... %d%%" % int(pct)
+	if status == ResourceLoader.THREAD_LOAD_LOADED:
+		var packed := ResourceLoader.load_threaded_get(_loading_scene_path) as PackedScene
+		var fallback_path := _loading_scene_path
+		_loading_scene_path = ""
+		_cleanup_loading_overlay()
+		if packed:
+			get_tree().change_scene_to_packed(packed)
+		else:
+			get_tree().change_scene_to_file(fallback_path)
+	elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		var fallback_path := _loading_scene_path
+		_loading_scene_path = ""
+		_cleanup_loading_overlay()
+		get_tree().change_scene_to_file(fallback_path)
+
+
+func _create_loading_overlay() -> void:
+	_loading_layer = CanvasLayer.new()
+	_loading_layer.name = "AsyncLoadingOverlay"
+	_loading_layer.layer = 120
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.03, 0.03, 0.04, 0.96)
+	_loading_layer.add_child(bg)
+
+	var vbox := VBoxContainer.new()
+	vbox.set_anchors_preset(Control.PRESET_CENTER)
+	vbox.custom_minimum_size = Vector2(360, 72)
+	vbox.position = Vector2(-180, -36)
+	vbox.add_theme_constant_override("separation", 12)
+	_loading_layer.add_child(vbox)
+
+	_loading_label = Label.new()
+	_loading_label.text = "LOADING... 0%"
+	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_label.add_theme_font_size_override("font_size", 20)
+	_loading_label.add_theme_color_override("font_color", Color(0.92, 0.90, 0.86))
+	vbox.add_child(_loading_label)
+
+	_loading_bar = ProgressBar.new()
+	_loading_bar.min_value = 0.0
+	_loading_bar.max_value = 100.0
+	_loading_bar.value = 0.0
+	_loading_bar.show_percentage = false
+	_loading_bar.custom_minimum_size = Vector2(360, 14)
+	vbox.add_child(_loading_bar)
+
+	get_tree().root.add_child(_loading_layer)
+
+
+func _cleanup_loading_overlay() -> void:
+	if _loading_layer and is_instance_valid(_loading_layer):
+		_loading_layer.queue_free()
+	_loading_layer = null
+	_loading_label = null
+	_loading_bar = null
 
 
 func _resolve_roles_before_start() -> void:
@@ -969,10 +1190,27 @@ func _on_peer_connected(id: int) -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	print("NetworkManager: Peer disconnected: %d" % id)
-	if players.has(id):
+	if id == 1 and multiplayer and not multiplayer.is_server():
+		_on_server_disconnected()
+		return
+	_handle_peer_left(id)
+
+
+func _handle_peer_left(id: int) -> void:
+	var left_name := "Player %d" % id
+	var had_player := players.has(id)
+	if had_player:
+		left_name = str(players[id].get("name", left_name))
 		players.erase(id)
-	if multiplayer.is_server():
+	if peer_connections.has(id):
+		var pc: WebRTCPeerConnection = peer_connections[id]
+		if pc:
+			pc.close()
+		peer_connections.erase(id)
+	if multiplayer and multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) and multiplayer.is_server():
 		sync_players.rpc(players)
+	if had_player:
+		player_left.emit(id, left_name)
 	player_disconnected.emit(id)
 	lobby_updated.emit()
 
@@ -992,6 +1230,10 @@ func _on_connection_failed() -> void:
 
 
 func _on_server_disconnected() -> void:
+	if _is_disconnecting:
+		return
 	print("NetworkManager: Server closed the connection.")
+	if last_disconnect_reason.is_empty():
+		last_disconnect_reason = "Host closed the connection or left the game."
 	disconnect_game()
 	server_disconnected.emit()

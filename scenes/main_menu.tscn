@@ -187,22 +187,20 @@ corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mobile_back"]
-content_margin_left = 24.0
-content_margin_top = 14.0
-content_margin_right = 24.0
-content_margin_bottom = 14.0
-bg_color = Color(0.12, 0.16, 0.24, 0.98)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(0.88, 0.28, 0.28, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
-shadow_color = Color(0, 0, 0, 0.5)
-shadow_size = 4
+content_margin_left = 18.0
+content_margin_top = 10.0
+content_margin_right = 18.0
+content_margin_bottom = 10.0
+bg_color = Color(0.06, 0.07, 0.09, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.85, 0.88, 0.92, 0.65)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_calib_transmitting"]
@@ -256,10 +254,10 @@ layout_mode = 2
 
 [node name="MobileBackButton" type="Button" parent="MobileHeader/HeaderHBox" unique_id=987110002]
 visible = false
-custom_minimum_size = Vector2(220, 84)
+custom_minimum_size = Vector2(150, 56)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 26
+theme_override_colors/font_color = Color(0.92, 0.94, 0.96, 1)
+theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_mobile_back")
 text = "< BACK"
 
@@ -1342,6 +1340,20 @@ theme_override_font_sizes/font_size = 13
 text = "Flashlights:"
 
 [node name="ModalFlashlightOption" type="OptionButton" parent="MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalFlashlightBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ModalEnemyRevealBox" type="HBoxContainer" parent="MatchSettingsModal/ModalCenter/ModalCard/ModalVBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="EnemyRevealLabel" type="Label" parent="MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalEnemyRevealBox"]
+custom_minimum_size = Vector2(100, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Enemy Start:"
+
+[node name="ModalEnemyRevealOption" type="OptionButton" parent="MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalEnemyRevealBox"]
 layout_mode = 2
 size_flags_horizontal = 3
 

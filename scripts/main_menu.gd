@@ -84,6 +84,11 @@ var force_mobile_layout: bool = false
 @onready var windows_section: Control = get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/WindowsSection") if get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/WindowsSection") != null else get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/WindowsSection")
 @onready var display_mode_option: OptionButton = get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/WindowsSection/DisplayModeBox/DisplayModeOption") if get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/WindowsSection/DisplayModeBox/DisplayModeOption") != null else get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/WindowsSection/DisplayModeBox/DisplayModeOption")
 @onready var vsync_check: CheckBox = get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/WindowsSection/VsyncBox/VsyncCheck") if get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/WindowsSection/VsyncBox/VsyncCheck") != null else get_node_or_null("CenterContainer/VBoxContainer/OptionsPanel/WindowsSection/VsyncBox/VsyncCheck")
+var render_scale_option: OptionButton = null
+var vhs_preset_option: OptionButton = null
+var _options_tab_bar: HBoxContainer = null
+var _options_tab_buttons: Dictionary = {}
+var _active_options_tab: String = "GENERAL"
 
 # Lobby UI nodes
 @onready var lobby_title: Label = $CenterContainer/VBoxContainer/LobbyPanel/LobbyHeader/LobbyTitle
@@ -113,8 +118,18 @@ var force_mobile_layout: bool = false
 @onready var modal_atmosphere_option: OptionButton = get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalAtmosphereBox/ModalAtmosphereOption")
 @onready var modal_flashlight_box: HBoxContainer = get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalFlashlightBox")
 @onready var modal_flashlight_option: OptionButton = get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalFlashlightBox/ModalFlashlightOption")
+@onready var modal_enemy_reveal_box: HBoxContainer = get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalEnemyRevealBox")
+@onready var modal_enemy_reveal_option: OptionButton = get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalEnemyRevealBox/ModalEnemyRevealOption")
 @onready var modal_name_tags_check: CheckBox = get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalNameTagsBox/ModalNameTagsCheck")
 @onready var modal_done_button: Button = get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalDoneButton")
+var modal_days_box: HBoxContainer = null
+var modal_days_option: OptionButton = null
+var modal_revives_box: HBoxContainer = null
+var modal_revives_option: OptionButton = null
+var _modal_tab_bar: HBoxContainer = null
+var _modal_tab_buttons: Dictionary = {}
+var _active_modal_tab: String = "WORLD"
+var _modal_is_story: bool = false
 
 # Mic Calibration Fullscreen Slide nodes
 @onready var mic_calib_panel: VBoxContainer = get_node_or_null("CenterContainer/VBoxContainer/MicCalibrationPanel")
@@ -261,10 +276,21 @@ func _setup_default_values() -> void:
 		if not modal_flashlight_option.item_selected.is_connected(_on_modal_flashlight_selected):
 			modal_flashlight_option.item_selected.connect(_on_modal_flashlight_selected)
 
+	if modal_enemy_reveal_option:
+		modal_enemy_reveal_option.clear()
+		modal_enemy_reveal_option.add_item("Triggered (Explore First)", 0)
+		modal_enemy_reveal_option.add_item("Immediate (Granny-Style)", 1)
+		modal_enemy_reveal_option.add_item("Delayed (60s Grace)", 2)
+		modal_enemy_reveal_option.select(0)
+		if not modal_enemy_reveal_option.item_selected.is_connected(_on_modal_enemy_reveal_selected):
+			modal_enemy_reveal_option.item_selected.connect(_on_modal_enemy_reveal_selected)
+
 	if modal_name_tags_check:
 		modal_name_tags_check.button_pressed = true
 		if not modal_name_tags_check.toggled.is_connected(_on_modal_name_tags_toggled):
 			modal_name_tags_check.toggled.connect(_on_modal_name_tags_toggled)
+
+	_setup_survival_modal_toggles()
 
 	if match_settings_button and not match_settings_button.pressed.is_connected(_on_match_settings_button_pressed):
 		match_settings_button.pressed.connect(_on_match_settings_button_pressed)
@@ -305,17 +331,21 @@ func _setup_default_values() -> void:
 			voice_mode_option.select(0)
 
 		crosshair_check.button_pressed = bool(net.local_settings.get("crosshair_enabled", true))
+		_setup_visual_preset_options(
+			net.get_render_scale_preset() if net.has_method("get_render_scale_preset") else "Normal",
+			net.get_vhs_preset() if net.has_method("get_vhs_preset") else "Normal"
+		)
 
 		if touch_size_option:
 			touch_size_option.clear()
-			touch_size_option.add_item("Smallest", 0)
-			touch_size_option.add_item("Medium", 1)
+			touch_size_option.add_item("Small", 0)
+			touch_size_option.add_item("Normal", 1)
 			touch_size_option.add_item("Large", 2)
-			var current_size: String = str(net.local_settings.get("touch_size", "Smallest"))
+			var current_size: String = str(net.local_settings.get("touch_size", "Normal"))
 			match current_size:
-				"Medium": touch_size_option.select(1)
+				"Small": touch_size_option.select(0)
 				"Large": touch_size_option.select(2)
-				_: touch_size_option.select(0)
+				_: touch_size_option.select(1)
 
 		if display_mode_option:
 			display_mode_option.clear()
@@ -334,6 +364,11 @@ func _setup_default_values() -> void:
 				_apply_vsync(vsync_enabled)
 
 		_update_platform_options_visibility()
+
+		if not str(net.last_disconnect_reason).is_empty():
+			if main_subtitle:
+				main_subtitle.text = str(net.last_disconnect_reason).to_upper()
+			net.last_disconnect_reason = ""
 
 
 func _on_options_player_name_changed(new_text: String) -> void:
@@ -571,6 +606,9 @@ func _on_mobile_back_pressed() -> void:
 func _is_mobile_platform() -> bool:
 	if force_mobile_layout:
 		return true
+	var net := get_node_or_null("/root/NetworkManager")
+	if net and net.has_method("is_mobile_ui"):
+		return bool(net.is_mobile_ui())
 	return OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 
 
@@ -805,10 +843,128 @@ func _show_lobby_panel() -> void:
 	_hide_all_panels()
 	_update_subpanel_layout()
 	_set_player_name_visible(false)
+	var is_mobile := _is_mobile_platform()
+	if is_mobile:
+		if mobile_back_button:
+			mobile_back_button.visible = false
+		if vbox_container:
+			vbox_container.custom_minimum_size = Vector2(1140, 500)
+	else:
+		if vbox_container:
+			vbox_container.custom_minimum_size = Vector2(680, 0)
+	_apply_lobby_profile_layout(is_mobile)
 	lobby_panel.visible = true
 	var is_host := multiplayer.is_server()
 	is_local_ready = is_host
 	_update_lobby_ui()
+
+
+func _apply_lobby_profile_layout(is_mobile: bool) -> void:
+	if not lobby_panel:
+		return
+	var cols := lobby_panel.get_node_or_null("MobileLobbyColumns") as HBoxContainer
+	var desk_scroll := lobby_panel.get_node_or_null("DesktopLobbyScroll") as ScrollContainer
+	var desk_vbox := desk_scroll.get_node_or_null("DesktopLobbyVBox") as VBoxContainer if desk_scroll else null
+
+	var lobby_header := _find_lobby_child("LobbyHeader", cols, desk_vbox)
+	var roster_card := _find_lobby_child("RosterCard", cols, desk_vbox)
+	var lobby_buttons := _find_lobby_child("LobbyButtonsBox", cols, desk_vbox)
+
+	if is_mobile:
+		if desk_scroll:
+			desk_scroll.visible = false
+		if cols == null:
+			cols = HBoxContainer.new()
+			cols.name = "MobileLobbyColumns"
+			cols.custom_minimum_size = Vector2(1140, 500)
+			cols.add_theme_constant_override("separation", 40)
+			lobby_panel.add_child(cols)
+
+			var left_col := VBoxContainer.new()
+			left_col.name = "LeftCol"
+			left_col.custom_minimum_size = Vector2(560, 0)
+			left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			left_col.alignment = BoxContainer.ALIGNMENT_CENTER
+			left_col.add_theme_constant_override("separation", 12)
+			cols.add_child(left_col)
+
+			var right_col := VBoxContainer.new()
+			right_col.name = "RightCol"
+			right_col.custom_minimum_size = Vector2(520, 0)
+			right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			right_col.alignment = BoxContainer.ALIGNMENT_CENTER
+			right_col.add_theme_constant_override("separation", 14)
+			cols.add_child(right_col)
+
+		cols.visible = true
+		var l_col := cols.get_node("LeftCol") as VBoxContainer
+		var r_col := cols.get_node("RightCol") as VBoxContainer
+		for node in [lobby_header, room_code_card, lobby_online_label, lobby_ip_row, roster_card]:
+			if node and node.get_parent() != l_col:
+				node.reparent(l_col, false)
+		if roster_card:
+			roster_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			roster_card.custom_minimum_size = Vector2(0, 220)
+		for node in [role_brief_card, lobby_status_label, lobby_buttons]:
+			if node and node.get_parent() != r_col:
+				node.reparent(r_col, false)
+		if lobby_buttons:
+			lobby_buttons.add_theme_constant_override("separation", 12)
+	else:
+		if cols:
+			cols.visible = false
+		if desk_scroll == null:
+			desk_scroll = ScrollContainer.new()
+			desk_scroll.name = "DesktopLobbyScroll"
+			desk_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+			desk_scroll.custom_minimum_size = Vector2(660, 390)
+			desk_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lobby_panel.add_child(desk_scroll)
+
+			desk_vbox = VBoxContainer.new()
+			desk_vbox.name = "DesktopLobbyVBox"
+			desk_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			desk_vbox.add_theme_constant_override("separation", 10)
+			desk_scroll.add_child(desk_vbox)
+
+		desk_scroll.visible = true
+		if lobby_header and lobby_header.get_parent() != lobby_panel:
+			lobby_header.reparent(lobby_panel, false)
+		if lobby_header:
+			lobby_panel.move_child(lobby_header, 0)
+		lobby_panel.move_child(desk_scroll, 1)
+
+		for node in [room_code_card, lobby_online_label, lobby_ip_row, roster_card, role_brief_card, lobby_status_label]:
+			if node and node.get_parent() != desk_vbox:
+				node.reparent(desk_vbox, false)
+		if roster_card:
+			roster_card.size_flags_vertical = Control.SIZE_FILL
+			roster_card.custom_minimum_size = Vector2.ZERO
+		if lobby_buttons:
+			if lobby_buttons.get_parent() != lobby_panel:
+				lobby_buttons.reparent(lobby_panel, false)
+			lobby_panel.move_child(lobby_buttons, lobby_panel.get_child_count() - 1)
+			lobby_buttons.add_theme_constant_override("separation", 8)
+
+
+func _find_lobby_child(node_name: String, cols: HBoxContainer, desk_vbox: VBoxContainer) -> Control:
+	var n := lobby_panel.get_node_or_null(node_name) as Control
+	if n:
+		return n
+	if cols:
+		n = cols.get_node_or_null("LeftCol/" + node_name) as Control
+		if n:
+			return n
+		n = cols.get_node_or_null("RightCol/" + node_name) as Control
+		if n:
+			return n
+	if desk_vbox:
+		n = desk_vbox.get_node_or_null(node_name) as Control
+		if n:
+			return n
+	return null
 
 
 func _show_options_panel() -> void:
@@ -819,7 +975,372 @@ func _show_options_panel() -> void:
 	_update_platform_options_visibility()
 	if options_player_name_input:
 		options_player_name_input.text = _get_player_name()
+	var is_mobile := _is_mobile_platform()
+	if is_mobile and vbox_container:
+		vbox_container.custom_minimum_size = Vector2(1020, 0)
+	_setup_options_tabs(is_mobile)
+	_apply_options_profile_styling(is_mobile)
+	_sync_all_segmented_options(is_mobile)
+	_select_options_tab(_active_options_tab)
 	options_panel.visible = true
+
+
+func _sync_all_segmented_options(is_mobile: bool) -> void:
+	var voice_labels := ["Auto-Detect", "Always On"] if is_mobile else ["Auto-Detect", "Always On", "Push-to-Talk [V]"]
+	if voice_mode_option and voice_mode_option.get_parent() is HBoxContainer:
+		_sync_segmented_row(voice_mode_option.get_parent() as HBoxContainer, voice_mode_option, voice_labels, is_mobile)
+	if render_scale_option and render_scale_option.get_parent() is HBoxContainer:
+		var scale_labels := ["Native", "High", "Normal", "Low"] if is_mobile else ["Native (100%)", "High (75%)", "Normal (50%)", "Low (35%)"]
+		_sync_segmented_row(render_scale_option.get_parent() as HBoxContainer, render_scale_option, scale_labels, is_mobile)
+	if vhs_preset_option and vhs_preset_option.get_parent() is HBoxContainer:
+		_sync_segmented_row(vhs_preset_option.get_parent() as HBoxContainer, vhs_preset_option, ["Off", "Light", "Normal", "Heavy"], is_mobile)
+	if display_mode_option and display_mode_option.get_parent() is HBoxContainer and not is_mobile:
+		_sync_segmented_row(display_mode_option.get_parent() as HBoxContainer, display_mode_option, ["Windowed", "Fullscreen", "Exclusive"], false)
+	if touch_size_option and touch_size_option.get_parent() is HBoxContainer and is_mobile:
+		_sync_segmented_row(touch_size_option.get_parent() as HBoxContainer, touch_size_option, ["Small", "Normal", "Large"], true)
+	if crosshair_check and crosshair_check.get_parent() is HBoxContainer:
+		_sync_bool_toggle_row(crosshair_check.get_parent() as HBoxContainer, crosshair_check, is_mobile)
+	if vsync_check and vsync_check.get_parent() is HBoxContainer and not is_mobile:
+		_sync_bool_toggle_row(vsync_check.get_parent() as HBoxContainer, vsync_check, false)
+
+
+func _sync_bool_toggle_row(row: HBoxContainer, chk: CheckBox, is_mobile: bool) -> void:
+	chk.visible = false
+	var grp := row.get_node_or_null("BoolToggleGroup") as HBoxContainer
+	if grp == null:
+		grp = HBoxContainer.new()
+		grp.name = "BoolToggleGroup"
+		grp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(grp)
+
+		var enable_btn := Button.new()
+		enable_btn.text = "Enabled"
+		enable_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		enable_btn.focus_mode = Control.FOCUS_NONE
+		enable_btn.pressed.connect(func() -> void:
+			chk.button_pressed = true
+			_refresh_segmented_highlights(grp, 0)
+		)
+		grp.add_child(enable_btn)
+
+		var disable_btn := Button.new()
+		disable_btn.text = "Disabled"
+		disable_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		disable_btn.focus_mode = Control.FOCUS_NONE
+		disable_btn.pressed.connect(func() -> void:
+			chk.button_pressed = false
+			_refresh_segmented_highlights(grp, 1)
+		)
+		grp.add_child(disable_btn)
+
+	grp.add_theme_constant_override("separation", 10 if is_mobile else 6)
+	var btn_h := 54 if is_mobile else 36
+	var font_sz := 18 if is_mobile else 13
+	for c in grp.get_children():
+		var b := c as Button
+		if b:
+			b.custom_minimum_size = Vector2(0, btn_h)
+			b.add_theme_font_size_override("font_size", font_sz)
+	grp.visible = true
+	_refresh_segmented_highlights(grp, 0 if chk.button_pressed else 1)
+
+
+func _sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Array, is_mobile: bool) -> void:
+	opt_btn.visible = false
+	var seg := row.get_node_or_null("SegmentedGroup") as HBoxContainer
+	var stepper := row.get_node_or_null("PCStepperGroup") as HBoxContainer
+
+	if not is_mobile:
+		if seg:
+			seg.visible = false
+		var rebuild_pc: bool = (stepper == null) or (int(stepper.get_meta("count", -1)) != labels.size())
+		if rebuild_pc:
+			if stepper:
+				stepper.queue_free()
+			stepper = HBoxContainer.new()
+			stepper.name = "PCStepperGroup"
+			stepper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			stepper.add_theme_constant_override("separation", 6)
+			stepper.set_meta("count", labels.size())
+			row.add_child(stepper)
+
+			var btn_sb := StyleBoxFlat.new()
+			btn_sb.bg_color = Color(0.06, 0.07, 0.09, 0.92)
+			btn_sb.border_color = Color(0.45, 0.50, 0.58, 0.50)
+			btn_sb.set_border_width_all(1)
+			btn_sb.set_corner_radius_all(5)
+
+			var btn_hover := btn_sb.duplicate() as StyleBoxFlat
+			btn_hover.bg_color = Color(0.14, 0.17, 0.22, 0.96)
+			btn_hover.border_color = Color(0.88, 0.90, 0.96, 0.90)
+
+			var prev_btn := Button.new()
+			prev_btn.name = "PrevButton"
+			prev_btn.text = "◀"
+			prev_btn.custom_minimum_size = Vector2(38, 36)
+			prev_btn.focus_mode = Control.FOCUS_NONE
+			prev_btn.add_theme_font_size_override("font_size", 12)
+			prev_btn.add_theme_stylebox_override("normal", btn_sb)
+			prev_btn.add_theme_stylebox_override("hover", btn_hover)
+			prev_btn.add_theme_stylebox_override("pressed", btn_hover)
+			stepper.add_child(prev_btn)
+
+			var val_panel := PanelContainer.new()
+			val_panel.name = "ValuePanel"
+			val_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			val_panel.custom_minimum_size = Vector2(0, 36)
+			val_panel.add_theme_stylebox_override("panel", btn_sb)
+			stepper.add_child(val_panel)
+
+			var val_lbl := Label.new()
+			val_lbl.name = "ValueLabel"
+			val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			val_lbl.add_theme_font_size_override("font_size", 13)
+			val_lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+			val_panel.add_child(val_lbl)
+
+			var next_btn := Button.new()
+			next_btn.name = "NextButton"
+			next_btn.text = "▶"
+			next_btn.custom_minimum_size = Vector2(38, 36)
+			next_btn.focus_mode = Control.FOCUS_NONE
+			next_btn.add_theme_font_size_override("font_size", 12)
+			next_btn.add_theme_stylebox_override("normal", btn_sb)
+			next_btn.add_theme_stylebox_override("hover", btn_hover)
+			next_btn.add_theme_stylebox_override("pressed", btn_hover)
+			stepper.add_child(next_btn)
+
+			var step_count := labels.size()
+			prev_btn.pressed.connect(func() -> void:
+				var cur := maxi(0, opt_btn.selected)
+				var nxt := posmod(cur - 1, step_count)
+				opt_btn.select(nxt)
+				opt_btn.item_selected.emit(nxt)
+				val_lbl.text = str(labels[nxt])
+			)
+			next_btn.pressed.connect(func() -> void:
+				var cur := maxi(0, opt_btn.selected)
+				var nxt := posmod(cur + 1, step_count)
+				opt_btn.select(nxt)
+				opt_btn.item_selected.emit(nxt)
+				val_lbl.text = str(labels[nxt])
+			)
+
+		stepper.visible = true
+		var cur_lbl := stepper.get_node_or_null("ValuePanel/ValueLabel") as Label
+		if cur_lbl:
+			var sel_i := clampi(opt_btn.selected, 0, labels.size() - 1)
+			cur_lbl.text = str(labels[sel_i])
+		return
+
+	if stepper:
+		stepper.visible = false
+
+	var rebuild := (seg == null) or (seg.get_child_count() != labels.size())
+	if rebuild:
+		if seg:
+			seg.queue_free()
+		seg = HBoxContainer.new()
+		seg.name = "SegmentedGroup"
+		seg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(seg)
+		for idx in range(labels.size()):
+			var pill := Button.new()
+			pill.text = str(labels[idx])
+			pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pill.focus_mode = Control.FOCUS_NONE
+			var chosen_idx := idx
+			pill.pressed.connect(func() -> void:
+				opt_btn.select(chosen_idx)
+				opt_btn.item_selected.emit(chosen_idx)
+				_refresh_segmented_highlights(seg, chosen_idx)
+			)
+			seg.add_child(pill)
+
+	seg.add_theme_constant_override("separation", 10)
+	for idx in range(seg.get_child_count()):
+		var pill := seg.get_child(idx) as Button
+		if pill:
+			pill.text = str(labels[idx])
+			pill.custom_minimum_size = Vector2(0, 54)
+			pill.add_theme_font_size_override("font_size", 18)
+	seg.visible = true
+	_refresh_segmented_highlights(seg, opt_btn.selected)
+
+
+func _refresh_segmented_highlights(seg: HBoxContainer, active_idx: int) -> void:
+	if not seg:
+		return
+	for i in range(seg.get_child_count()):
+		var pill := seg.get_child(i) as Button
+		if not pill:
+			continue
+		var is_sel := (i == active_idx)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.16, 0.19, 0.24, 0.96) if is_sel else Color(0.06, 0.07, 0.09, 0.90)
+		sb.border_color = Color(0.92, 0.94, 0.98, 0.95) if is_sel else Color(0.45, 0.50, 0.58, 0.45)
+		sb.set_border_width_all(2 if is_sel else 1)
+		sb.set_corner_radius_all(6)
+		pill.add_theme_stylebox_override("normal", sb)
+		pill.add_theme_stylebox_override("hover", sb)
+		pill.add_theme_stylebox_override("pressed", sb)
+		pill.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0) if is_sel else Color(0.68, 0.72, 0.78))
+
+
+func _setup_options_tabs(is_mobile: bool) -> void:
+	if not options_panel:
+		return
+	if _options_tab_bar == null or not is_instance_valid(_options_tab_bar):
+		_options_tab_bar = HBoxContainer.new()
+		_options_tab_bar.name = "OptionsTabBar"
+		_options_tab_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+		_options_tab_bar.add_theme_constant_override("separation", 10)
+		options_panel.add_child(_options_tab_bar)
+		var title_node := options_panel.get_node_or_null("OptionsTitle")
+		var insert_idx := title_node.get_index() + 1 if title_node else 0
+		options_panel.move_child(_options_tab_bar, insert_idx)
+
+		for tab_key in ["GENERAL", "AUDIO", "VISUALS", "CONTROLS"]:
+			var btn := Button.new()
+			btn.text = tab_key
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.pressed.connect(func() -> void: _select_options_tab(tab_key))
+			_options_tab_bar.add_child(btn)
+			_options_tab_buttons[tab_key] = btn
+
+	if _options_tab_buttons.has("CONTROLS"):
+		var ctrl_btn: Button = _options_tab_buttons["CONTROLS"]
+		ctrl_btn.visible = is_mobile
+		if not is_mobile and _active_options_tab == "CONTROLS":
+			_active_options_tab = "GENERAL"
+
+
+func _select_options_tab(tab_key: String) -> void:
+	_active_options_tab = tab_key
+	var is_mobile := _is_mobile_platform()
+	var opts_vbox := options_panel.get_node_or_null("OptionsScroll/OptionsVBox")
+	if not opts_vbox:
+		return
+
+	var tab_groups := {
+		"GENERAL": ["IdentityLabel", "IdentityBox", "GameplayLabel", "CrosshairBox", "InfoLabel", "UpdateBox"],
+		"AUDIO": ["AudioLabel", "VoiceBox", "MicBox"],
+		"VISUALS": ["RenderScaleBox", "VhsPresetBox", "WindowsSection"],
+		"CONTROLS": ["MobileSection"],
+	}
+	var active_nodes: Array = tab_groups.get(tab_key, [])
+	for child in opts_vbox.get_children():
+		if child.name == "WindowsSection":
+			child.visible = (child.name in active_nodes) and (not is_mobile)
+		elif child.name == "MobileSection":
+			child.visible = (child.name in active_nodes) and is_mobile
+		else:
+			child.visible = (child.name in active_nodes)
+
+	for k in _options_tab_buttons.keys():
+		var btn: Button = _options_tab_buttons[k]
+		if not btn:
+			continue
+		var is_sel: bool = (k == tab_key)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.16, 0.19, 0.24, 0.96) if is_sel else Color(0.06, 0.07, 0.09, 0.90)
+		sb.border_color = Color(0.92, 0.94, 0.98, 0.95) if is_sel else Color(0.45, 0.50, 0.58, 0.45)
+		sb.set_border_width_all(2 if is_sel else 1)
+		sb.set_corner_radius_all(6)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", sb)
+		btn.add_theme_stylebox_override("pressed", sb)
+		btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0) if is_sel else Color(0.68, 0.72, 0.78))
+
+
+func _apply_options_profile_styling(is_mobile: bool) -> void:
+	if not options_panel:
+		return
+	var title_lbl := options_panel.get_node_or_null("OptionsTitle") as Label
+	if title_lbl:
+		title_lbl.add_theme_font_size_override("font_size", 30 if is_mobile else 20)
+	var scroll := options_panel.get_node_or_null("OptionsScroll") as ScrollContainer
+	if scroll:
+		scroll.custom_minimum_size = Vector2(0, 340 if is_mobile else 330)
+	var opts_vbox := options_panel.get_node_or_null("OptionsScroll/OptionsVBox") as VBoxContainer
+	if opts_vbox:
+		opts_vbox.add_theme_constant_override("separation", 18 if is_mobile else 12)
+	if _options_tab_bar:
+		_options_tab_bar.add_theme_constant_override("separation", 14 if is_mobile else 8)
+		for k in _options_tab_buttons.keys():
+			var btn: Button = _options_tab_buttons[k]
+			if btn:
+				btn.custom_minimum_size = Vector2(0, 52 if is_mobile else 38)
+				btn.add_theme_font_size_override("font_size", 18 if is_mobile else 13)
+
+	var back_btn := options_panel.get_node_or_null("BackFromOptionsButton") as Button
+	if back_btn:
+		back_btn.visible = not is_mobile
+		back_btn.custom_minimum_size = Vector2(0, 52 if is_mobile else 42)
+		back_btn.add_theme_font_size_override("font_size", 18 if is_mobile else 14)
+
+	if not opts_vbox:
+		return
+	var is_mobile_w := is_mobile
+	if vbox_container and not is_mobile_w:
+		vbox_container.custom_minimum_size = Vector2(620, 0)
+	var row_h := 54 if is_mobile else 36
+	var lbl_w := 220 if is_mobile else 125
+	var header_sz := 14 if is_mobile else 11
+	var text_sz := 19 if is_mobile else 13
+
+	for child in opts_vbox.get_children():
+		if child is Label:
+			child.add_theme_font_size_override("font_size", header_sz)
+		elif child is HBoxContainer:
+			_style_options_row(child, lbl_w, row_h, text_sz)
+		elif child is VBoxContainer:
+			for sub in child.get_children():
+				if sub is Label:
+					sub.add_theme_font_size_override("font_size", header_sz)
+				elif sub is HBoxContainer:
+					_style_options_row(sub, lbl_w, row_h, text_sz)
+
+
+func _style_options_row(row: HBoxContainer, lbl_w: int, row_h: int, text_sz: int) -> void:
+	row.add_theme_constant_override("separation", 16 if text_sz >= 18 else 10)
+	var ctrl_sb := StyleBoxFlat.new()
+	ctrl_sb.bg_color = Color(0.06, 0.07, 0.09, 0.92)
+	ctrl_sb.border_color = Color(0.45, 0.50, 0.58, 0.50)
+	ctrl_sb.set_border_width_all(1)
+	ctrl_sb.set_corner_radius_all(5)
+	ctrl_sb.set_content_margin_all(8)
+
+	var hover_sb := ctrl_sb.duplicate() as StyleBoxFlat
+	hover_sb.bg_color = Color(0.12, 0.14, 0.18, 0.96)
+	hover_sb.border_color = Color(0.85, 0.88, 0.94, 0.85)
+
+	for ctrl in row.get_children():
+		if ctrl is Label:
+			ctrl.custom_minimum_size.x = lbl_w
+			ctrl.add_theme_font_size_override("font_size", text_sz)
+		elif ctrl is OptionButton:
+			ctrl.custom_minimum_size.y = row_h
+			ctrl.add_theme_font_size_override("font_size", text_sz)
+			var pop: PopupMenu = ctrl.get_popup() as PopupMenu
+			if pop:
+				pop.add_theme_font_size_override("font_size", text_sz)
+		elif ctrl is LineEdit:
+			ctrl.custom_minimum_size.y = row_h
+			ctrl.add_theme_font_size_override("font_size", text_sz)
+			ctrl.add_theme_stylebox_override("normal", ctrl_sb)
+			ctrl.add_theme_stylebox_override("focus", hover_sb)
+		elif ctrl is CheckBox:
+			ctrl.custom_minimum_size.y = row_h
+			ctrl.add_theme_font_size_override("font_size", text_sz)
+		elif ctrl is Button:
+			ctrl.custom_minimum_size.y = row_h
+			ctrl.add_theme_font_size_override("font_size", text_sz)
+			ctrl.add_theme_stylebox_override("normal", ctrl_sb)
+			ctrl.add_theme_stylebox_override("hover", hover_sb)
+			ctrl.add_theme_stylebox_override("pressed", hover_sb)
 
 
 func _get_player_name() -> String:
@@ -846,7 +1367,7 @@ func _on_server_found(ip: String, port: int, server_name: String, room_code: Str
 	searching_label.visible = false
 	
 	var btn := Button.new()
-	btn.text = "%s - Join" % server_name
+	btn.text = "%s, Join" % server_name
 	btn.custom_minimum_size = Vector2(0, 48)
 	btn.pressed.connect(func() -> void:
 		for child in lobby_list.get_children():
@@ -894,7 +1415,7 @@ func _join_target(ip: String, port: int, room_code: String = "") -> void:
 		for child in lobby_list.get_children():
 			if child is Button:
 				child.disabled = false
-				child.text = "%s - Join" % ip
+				child.text = "%s, Join" % ip
 
 
 func _refresh_lan_search() -> void:
@@ -1013,6 +1534,7 @@ func _on_start_host_session_pressed() -> void:
 		"atmosphere": "Midnight",
 		"flashlight_mode": "roles",
 		"flashlight_enabled": true,
+		"enemy_reveal": "triggered",
 		"show_name_tags": true,
 		"max_players": max_players_option.get_item_id(max_players_option.selected)
 	}
@@ -1059,14 +1581,99 @@ func _on_crosshair_toggled(button_pressed: bool) -> void:
 		net.save_local_settings()
 
 
+func _setup_visual_preset_options(scale_preset: String, vhs_preset: String) -> void:
+	if not crosshair_check:
+		return
+	var ch_box := crosshair_check.get_parent()
+	if not ch_box:
+		return
+	var opts_vbox := ch_box.get_parent()
+	if not opts_vbox:
+		return
+
+	if render_scale_option == null or not is_instance_valid(render_scale_option):
+		var scale_box := HBoxContainer.new()
+		scale_box.name = "RenderScaleBox"
+		scale_box.add_theme_constant_override("separation", 10)
+
+		var lbl := Label.new()
+		lbl.custom_minimum_size = Vector2(110, 0)
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.text = "3D Resolution:"
+		scale_box.add_child(lbl)
+
+		render_scale_option = OptionButton.new()
+		render_scale_option.name = "RenderScaleOption"
+		render_scale_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		render_scale_option.add_item("Native (Sharp)", 0)
+		render_scale_option.add_item("High (75%)", 1)
+		render_scale_option.add_item("Normal (50%)", 2)
+		render_scale_option.add_item("Low (35%)", 3)
+		render_scale_option.item_selected.connect(_on_render_scale_selected)
+		scale_box.add_child(render_scale_option)
+
+		opts_vbox.add_child(scale_box)
+		opts_vbox.move_child(scale_box, ch_box.get_index() + 1)
+
+	if vhs_preset_option == null or not is_instance_valid(vhs_preset_option):
+		var vhs_box := HBoxContainer.new()
+		vhs_box.name = "VhsPresetBox"
+		vhs_box.add_theme_constant_override("separation", 10)
+
+		var lbl_v := Label.new()
+		lbl_v.custom_minimum_size = Vector2(110, 0)
+		lbl_v.add_theme_font_size_override("font_size", 13)
+		lbl_v.text = "VHS Filter:"
+		vhs_box.add_child(lbl_v)
+
+		vhs_preset_option = OptionButton.new()
+		vhs_preset_option.name = "VhsPresetOption"
+		vhs_preset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vhs_preset_option.add_item("Off", 0)
+		vhs_preset_option.add_item("Light", 1)
+		vhs_preset_option.add_item("Normal", 2)
+		vhs_preset_option.add_item("Heavy", 3)
+		vhs_preset_option.item_selected.connect(_on_vhs_preset_selected)
+		vhs_box.add_child(vhs_preset_option)
+
+		opts_vbox.add_child(vhs_box)
+		opts_vbox.move_child(vhs_box, ch_box.get_index() + 2)
+
+	match scale_preset:
+		"Native": render_scale_option.select(0)
+		"High": render_scale_option.select(1)
+		"Low": render_scale_option.select(3)
+		_: render_scale_option.select(2)
+
+	match vhs_preset:
+		"Off": vhs_preset_option.select(0)
+		"Light": vhs_preset_option.select(1)
+		"Heavy": vhs_preset_option.select(3)
+		_: vhs_preset_option.select(2)
+
+
+func _on_render_scale_selected(index: int) -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	if net and net.has_method("set_render_scale_preset"):
+		var presets := ["Native", "High", "Normal", "Low"]
+		net.set_render_scale_preset(presets[clampi(index, 0, presets.size() - 1)])
+
+
+func _on_vhs_preset_selected(index: int) -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	if net and net.has_method("set_vhs_preset"):
+		var presets := ["Off", "Light", "Normal", "Heavy"]
+		net.set_vhs_preset(presets[clampi(index, 0, presets.size() - 1)])
+
+
 func _on_touch_size_selected(index: int) -> void:
 	var net := get_node_or_null("/root/NetworkManager")
 	if net:
-		var size_str := "Smallest"
+		var size_str := "Normal"
 		match index:
-			1: size_str = "Medium"
+			0: size_str = "Small"
 			2: size_str = "Large"
-			_: size_str = "Smallest"
+			_: size_str = "Normal"
 		net.local_settings["touch_size"] = size_str
 		net.save_local_settings()
 
@@ -1203,9 +1810,6 @@ func _on_quit_pressed() -> void:
 	get_tree().quit()
 
 
-# --- Lobby UI & Callbacks ---
-func _on_lobby_game_mode_option_selected(idx: int) -> void:
-	var net := get_node_or_null("/root/NetworkManager")
 # --- Match Settings Modal Callbacks ---
 func _on_match_settings_button_pressed() -> void:
 	var net := get_node_or_null("/root/NetworkManager")
@@ -1216,15 +1820,23 @@ func _on_match_settings_button_pressed() -> void:
 	var is_story := (g_mode == "story")
 	var atmos: String = str(net.host_settings.get("atmosphere", "Midnight"))
 	var raw_f_mode: String = str(net.host_settings.get("flashlight_mode", "roles"))
+	var raw_enemy_reveal: String = str(net.host_settings.get("enemy_reveal", "triggered"))
 	var show_tags: bool = bool(net.host_settings.get("show_name_tags", true))
 
 	if modal_subtitle:
 		modal_subtitle.text = "Story Mode Convoy Rules" if is_story else "Escape Survival Rules"
+	_modal_is_story = is_story
 
 	if modal_atmosphere_box:
 		modal_atmosphere_box.visible = not is_story
 	if modal_flashlight_box:
 		modal_flashlight_box.visible = not is_story
+	if modal_enemy_reveal_box:
+		modal_enemy_reveal_box.visible = not is_story
+	if modal_days_box:
+		modal_days_box.visible = not is_story
+	if modal_revives_box:
+		modal_revives_box.visible = not is_story
 
 	if modal_atmosphere_option:
 		modal_atmosphere_option.select(0 if atmos == "Midnight" else 1)
@@ -1240,9 +1852,30 @@ func _on_match_settings_button_pressed() -> void:
 			"disabled": f_idx = 5
 		modal_flashlight_option.select(f_idx)
 
+	if modal_enemy_reveal_option:
+		var e_idx := 0
+		match raw_enemy_reveal:
+			"triggered": e_idx = 0
+			"immediate": e_idx = 1
+			"delayed": e_idx = 2
+		modal_enemy_reveal_option.select(e_idx)
+
 	if modal_name_tags_check:
 		modal_name_tags_check.button_pressed = show_tags
+	if modal_days_option:
+		var m_days: int = int(net.host_settings.get("max_days", 3))
+		modal_days_option.select(0 if m_days <= 1 else (2 if m_days >= 5 else 1))
+	if modal_revives_option:
+		var r_day: int = int(net.host_settings.get("revives_per_day", 1))
+		var r_idx := 1
+		match r_day:
+			0: r_idx = 0
+			1: r_idx = 1
+			2: r_idx = 2
+			_: r_idx = 3
+		modal_revives_option.select(r_idx)
 
+	_style_match_settings_modal(_is_mobile_platform())
 	match_settings_modal.visible = true
 
 
@@ -1278,6 +1911,20 @@ func _on_modal_flashlight_selected(idx: int) -> void:
 	})
 
 
+func _on_modal_enemy_reveal_selected(idx: int) -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	if not net or not multiplayer.is_server():
+		return
+	var new_reveal := "triggered"
+	match idx:
+		0: new_reveal = "triggered"
+		1: new_reveal = "immediate"
+		2: new_reveal = "delayed"
+	net.update_host_match_settings({
+		"enemy_reveal": new_reveal
+	})
+
+
 func _on_modal_name_tags_toggled(button_pressed: bool) -> void:
 	var net := get_node_or_null("/root/NetworkManager")
 	if not net or not multiplayer.is_server():
@@ -1285,6 +1932,210 @@ func _on_modal_name_tags_toggled(button_pressed: bool) -> void:
 	net.update_host_match_settings({
 		"show_name_tags": button_pressed
 	})
+
+
+func _setup_survival_modal_toggles() -> void:
+	var vbox := get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox") as VBoxContainer
+	if not vbox:
+		return
+	var done_idx := modal_done_button.get_index() if modal_done_button else vbox.get_child_count()
+
+	modal_days_box = HBoxContainer.new()
+	modal_days_box.name = "ModalDaysBox"
+	var days_lbl := Label.new()
+	days_lbl.text = "Survival Days:"
+	modal_days_box.add_child(days_lbl)
+	modal_days_option = OptionButton.new()
+	modal_days_option.name = "ModalDaysOption"
+	modal_days_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	modal_days_option.add_item("1 Day (Sudden Death)", 0)
+	modal_days_option.add_item("3 Days (Classic)", 1)
+	modal_days_option.add_item("5 Days (Extended)", 2)
+	modal_days_option.select(1)
+	modal_days_option.item_selected.connect(_on_modal_days_selected)
+	modal_days_box.add_child(modal_days_option)
+	vbox.add_child(modal_days_box)
+	vbox.move_child(modal_days_box, done_idx)
+
+	modal_revives_box = HBoxContainer.new()
+	modal_revives_box.name = "ModalRevivesBox"
+	var rev_lbl := Label.new()
+	rev_lbl.text = "Team Revive:"
+	modal_revives_box.add_child(rev_lbl)
+	modal_revives_option = OptionButton.new()
+	modal_revives_option.name = "ModalRevivesOption"
+	modal_revives_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	modal_revives_option.add_item("Disabled (Instant Death)", 0)
+	modal_revives_option.add_item("1 Revive / Day", 1)
+	modal_revives_option.add_item("2 Revives / Day", 2)
+	modal_revives_option.add_item("Unlimited Revives", 3)
+	modal_revives_option.select(1)
+	modal_revives_option.item_selected.connect(_on_modal_revives_selected)
+	modal_revives_box.add_child(modal_revives_option)
+	vbox.add_child(modal_revives_box)
+	vbox.move_child(modal_revives_box, done_idx + 1)
+
+	_style_match_settings_modal(_is_mobile_platform())
+
+
+func _on_modal_days_selected(idx: int) -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	if not net or not multiplayer.is_server():
+		return
+	var days := 3
+	match idx:
+		0: days = 1
+		1: days = 3
+		2: days = 5
+	net.update_host_match_settings({
+		"max_days": days,
+		"three_day_cycle": (days > 1)
+	})
+
+
+func _on_modal_revives_selected(idx: int) -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	if not net or not multiplayer.is_server():
+		return
+	var rev := 1
+	match idx:
+		0: rev = 0
+		1: rev = 1
+		2: rev = 2
+		3: rev = -1
+	net.update_host_match_settings({
+		"revives_per_day": rev,
+		"revive_enabled": (rev != 0)
+	})
+
+
+func _style_match_settings_modal(is_mobile: bool) -> void:
+	var card := get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard") as PanelContainer
+	var vbox := get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox") as VBoxContainer
+	if not card or not vbox:
+		return
+
+	var card_w := 900 if is_mobile else 560
+	var lbl_w := 200 if is_mobile else 135
+	var row_h := 54 if is_mobile else 36
+	var text_sz := 18 if is_mobile else 13
+
+	card.custom_minimum_size = Vector2(card_w, 0)
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = Color(0.05, 0.06, 0.08, 0.96)
+	card_sb.border_color = Color(0.35, 0.40, 0.48, 0.60)
+	card_sb.set_border_width_all(1)
+	card_sb.set_corner_radius_all(8)
+	card_sb.set_content_margin_all(22)
+	card.add_theme_stylebox_override("panel", card_sb)
+	vbox.add_theme_constant_override("separation", 14 if is_mobile else 10)
+
+	var title_lbl := vbox.get_node_or_null("ModalTitle") as Label
+	if title_lbl:
+		title_lbl.add_theme_font_size_override("font_size", 26 if is_mobile else 19)
+	var sub_lbl := vbox.get_node_or_null("ModalSubtitle") as Label
+	if sub_lbl:
+		sub_lbl.add_theme_font_size_override("font_size", 15 if is_mobile else 12)
+
+	var name_tags_box := vbox.get_node_or_null("ModalNameTagsBox") as HBoxContainer
+	if name_tags_box and name_tags_box.get_node_or_null("NameTagsLabel") == null:
+		var nt_lbl := Label.new()
+		nt_lbl.name = "NameTagsLabel"
+		nt_lbl.text = "3D Name Tags:"
+		name_tags_box.add_child(nt_lbl)
+		name_tags_box.move_child(nt_lbl, 0)
+
+	# Build WORLD / SURVIVAL tab bar right after ModalSep so there is zero scrolling on mobile or PC
+	if _modal_tab_bar == null or not is_instance_valid(_modal_tab_bar):
+		_modal_tab_bar = HBoxContainer.new()
+		_modal_tab_bar.name = "ModalTabBar"
+		_modal_tab_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbox.add_child(_modal_tab_bar)
+		var sep_node := vbox.get_node_or_null("ModalSep")
+		var insert_idx := sep_node.get_index() + 1 if sep_node else 2
+		vbox.move_child(_modal_tab_bar, insert_idx)
+		for tab_key in ["WORLD", "SURVIVAL"]:
+			var t_btn := Button.new()
+			t_btn.text = tab_key
+			t_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			t_btn.focus_mode = Control.FOCUS_NONE
+			t_btn.pressed.connect(func() -> void: _select_modal_tab(tab_key))
+			_modal_tab_bar.add_child(t_btn)
+			_modal_tab_buttons[tab_key] = t_btn
+
+	_modal_tab_bar.visible = not _modal_is_story
+	_modal_tab_bar.add_theme_constant_override("separation", 12 if is_mobile else 8)
+	for k in _modal_tab_buttons.keys():
+		var t_btn: Button = _modal_tab_buttons[k]
+		if t_btn:
+			t_btn.custom_minimum_size = Vector2(0, 50 if is_mobile else 36)
+			t_btn.add_theme_font_size_override("font_size", 18 if is_mobile else 13)
+
+	# Convert all dropdowns & checkbox into OptionsPanel's adaptive PC Stepper / Mobile Segmented Pills
+	if modal_atmosphere_box and modal_atmosphere_option:
+		_sync_segmented_row(modal_atmosphere_box, modal_atmosphere_option, ["Midnight", "Dusk"], is_mobile)
+	if modal_flashlight_box and modal_flashlight_option:
+		_sync_segmented_row(modal_flashlight_box, modal_flashlight_option, ["Squad Roles", "Roulette", "Hand-Crank", "Battery", "Classic", "Disabled"], is_mobile)
+	if modal_enemy_reveal_box and modal_enemy_reveal_option:
+		_sync_segmented_row(modal_enemy_reveal_box, modal_enemy_reveal_option, ["Triggered", "Immediate", "60s Grace"], is_mobile)
+	if modal_days_box and modal_days_option:
+		_sync_segmented_row(modal_days_box, modal_days_option, ["1 Day", "3 Days", "5 Days"], is_mobile)
+	if modal_revives_box and modal_revives_option:
+		_sync_segmented_row(modal_revives_box, modal_revives_option, ["Disabled", "1 / Day", "2 / Day", "Unlimited"], is_mobile)
+	if name_tags_box and modal_name_tags_check:
+		_sync_bool_toggle_row(name_tags_box, modal_name_tags_check, is_mobile)
+
+	for child in vbox.get_children():
+		if child is HBoxContainer and child != _modal_tab_bar:
+			_style_options_row(child, lbl_w, row_h, text_sz)
+
+	_select_modal_tab("SURVIVAL" if _modal_is_story else _active_modal_tab)
+
+	var ctrl_sb := StyleBoxFlat.new()
+	ctrl_sb.bg_color = Color(0.08, 0.09, 0.12, 0.96)
+	ctrl_sb.border_color = Color(0.45, 0.50, 0.58, 0.55)
+	ctrl_sb.set_border_width_all(1)
+	ctrl_sb.set_corner_radius_all(5)
+	ctrl_sb.set_content_margin_all(8)
+
+	var hover_sb := ctrl_sb.duplicate() as StyleBoxFlat
+	hover_sb.bg_color = Color(0.14, 0.16, 0.21, 0.98)
+	hover_sb.border_color = Color(0.85, 0.88, 0.94, 0.85)
+
+	if modal_done_button:
+		modal_done_button.custom_minimum_size.y = 52 if is_mobile else 40
+		modal_done_button.add_theme_font_size_override("font_size", text_sz)
+		modal_done_button.add_theme_stylebox_override("normal", ctrl_sb)
+		modal_done_button.add_theme_stylebox_override("hover", hover_sb)
+		modal_done_button.add_theme_stylebox_override("pressed", hover_sb)
+
+
+func _select_modal_tab(tab_key: String) -> void:
+	_active_modal_tab = tab_key
+	var is_world := (tab_key == "WORLD") and (not _modal_is_story)
+	var is_survival := (tab_key == "SURVIVAL") or _modal_is_story
+	if modal_atmosphere_box: modal_atmosphere_box.visible = is_world
+	if modal_flashlight_box: modal_flashlight_box.visible = is_world
+	if modal_enemy_reveal_box: modal_enemy_reveal_box.visible = is_world
+	if modal_days_box: modal_days_box.visible = is_survival and (not _modal_is_story)
+	if modal_revives_box: modal_revives_box.visible = is_survival and (not _modal_is_story)
+	var name_tags_box := get_node_or_null("MatchSettingsModal/ModalCenter/ModalCard/ModalVBox/ModalNameTagsBox") as HBoxContainer
+	if name_tags_box: name_tags_box.visible = is_survival
+
+	for k in _modal_tab_buttons.keys():
+		var btn: Button = _modal_tab_buttons[k]
+		if not btn:
+			continue
+		var is_sel: bool = (str(k) == tab_key)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.18, 0.22, 0.28, 0.98) if is_sel else Color(0.06, 0.07, 0.09, 0.85)
+		sb.border_color = Color(0.92, 0.94, 0.98, 0.95) if is_sel else Color(0.45, 0.50, 0.58, 0.45)
+		sb.set_border_width_all(2 if is_sel else 1)
+		sb.set_corner_radius_all(6)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", sb)
+		btn.add_theme_stylebox_override("pressed", sb)
+		btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0) if is_sel else Color(0.68, 0.72, 0.78))
 
 
 func _get_role_display_name(role_key: String) -> String:
@@ -1312,6 +2163,41 @@ func _update_lobby_ui() -> void:
 	
 	var is_host := multiplayer.is_server()
 	var my_id := multiplayer.get_unique_id()
+	var is_mobile := _is_mobile_platform()
+
+	# Profile-specific lobby scaling & layout (mirrors MobileMainLayout proportions on mobile)
+	_apply_lobby_profile_layout(is_mobile)
+	lobby_panel.add_theme_constant_override("separation", 18 if is_mobile else 8)
+	if lobby_title:
+		lobby_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if is_mobile else HORIZONTAL_ALIGNMENT_CENTER
+		lobby_title.add_theme_font_size_override("font_size", 42 if is_mobile else 18)
+	if lobby_settings_label:
+		lobby_settings_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if is_mobile else HORIZONTAL_ALIGNMENT_CENTER
+		lobby_settings_label.add_theme_font_size_override("font_size", 20 if is_mobile else 12)
+	if player_count_label:
+		player_count_label.add_theme_font_size_override("font_size", 20 if is_mobile else 13)
+	if lobby_code_label:
+		lobby_code_label.add_theme_font_size_override("font_size", 24 if is_mobile else 18)
+	if copy_code_button:
+		copy_code_button.custom_minimum_size = Vector2(130, 54) if is_mobile else Vector2(86, 32)
+		copy_code_button.add_theme_font_size_override("font_size", 18 if is_mobile else 13)
+	if lobby_ip_label:
+		lobby_ip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if is_mobile else HORIZONTAL_ALIGNMENT_CENTER
+		lobby_ip_label.add_theme_font_size_override("font_size", 18 if is_mobile else 11)
+	if copy_ip_button:
+		copy_ip_button.custom_minimum_size = Vector2(124, 50) if is_mobile else Vector2(60, 24)
+		copy_ip_button.add_theme_font_size_override("font_size", 16 if is_mobile else 10)
+	if lobby_status_label:
+		lobby_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lobby_status_label.add_theme_font_size_override("font_size", 20 if is_mobile else 13)
+	for btn in [ready_button, start_game_button]:
+		if btn:
+			btn.custom_minimum_size.y = 92 if is_mobile else 42
+			btn.add_theme_font_size_override("font_size", 23 if is_mobile else 14)
+	for btn in [match_settings_button, leave_lobby_button]:
+		if btn:
+			btn.custom_minimum_size.y = 76 if is_mobile else 36
+			btn.add_theme_font_size_override("font_size", 20 if is_mobile else 14)
 	
 	# Settings overview
 	var l_name: String = str(net.host_settings.get("lobby_name", "Family House"))
@@ -1322,15 +2208,17 @@ func _update_lobby_ui() -> void:
 	var is_story := (g_mode == "story")
 	var mode_title := "Story Mode" if is_story else "Escape"
 	
-	lobby_title.text = "[ %s ] %s" % [mode_title.to_upper(), l_name.to_upper()]
+	lobby_title.text = l_name.to_upper() if is_mobile else ("[ %s ] %s" % [mode_title.to_upper(), l_name.to_upper()])
 	player_count_label.text = "%d / %d" % [net.players.size(), max_p]
 
-	# Clean Unified Rules Label
+	# Clean Unified Rules Label (concise subtitle on mobile, full rules on desktop)
 	if lobby_settings_label:
 		lobby_settings_label.visible = true
 		var show_tags: bool = bool(net.host_settings.get("show_name_tags", true))
 		var tags_str := "3D Names: ON" if show_tags else "3D Names: OFF"
-		if is_story:
+		if is_mobile:
+			lobby_settings_label.text = mode_title.to_upper() if is_story else ("%s  •  %s" % [mode_title.to_upper(), atmos.to_upper()])
+		elif is_story:
 			lobby_settings_label.text = "%s" % tags_str
 		else:
 			var rule_title := "Squad Roles"
@@ -1341,7 +2229,17 @@ func _update_lobby_ui() -> void:
 				"battery": rule_title = "All Battery"
 				"normal": rule_title = "All Classic"
 				"disabled": rule_title = "Pitch Black"
-			lobby_settings_label.text = "Atmosphere: %s  •  Flashlights: %s  •  %s" % [atmos, rule_title, tags_str]
+			var raw_enemy_reveal: String = str(net.host_settings.get("enemy_reveal", "triggered"))
+			var enemy_title := "Triggered"
+			match raw_enemy_reveal:
+				"immediate": enemy_title = "Immediate"
+				"delayed": enemy_title = "60s Grace"
+				_: enemy_title = "Triggered"
+			var r_day: int = int(net.host_settings.get("revives_per_day", 1))
+			var rev_str := "Revive: OFF" if r_day == 0 else ("Revive: Unlimited" if r_day < 0 else ("Revive: %d/Day" % r_day))
+			var m_days: int = int(net.host_settings.get("max_days", 3))
+			var days_str := "%d-Day Cycle" % m_days if m_days > 1 else "1-Life"
+			lobby_settings_label.text = "Atmosphere: %s  •  Flashlights: %s  •  Enemy: %s  •  %s  •  %s  •  %s" % [atmos, rule_title, enemy_title, rev_str, days_str, tags_str]
 
 	if match_settings_button:
 		match_settings_button.visible = is_host
@@ -1352,7 +2250,7 @@ func _update_lobby_ui() -> void:
 		lobby_code_row.visible = true
 		lobby_code_label.text = str(net.current_room_code)
 		lobby_ip_row.visible = false
-		lobby_online_label.visible = true
+		lobby_online_label.visible = not is_mobile
 		if net.is_webrtc_mode:
 			lobby_online_label.text = "Online (Ready for squad)"
 			lobby_online_label.add_theme_color_override("font_color", Color(0.4, 0.85, 0.6))
@@ -1405,8 +2303,8 @@ func _update_lobby_ui() -> void:
 			all_ready = false
 
 		var row := HBoxContainer.new()
-		row.custom_minimum_size = Vector2(0, 32)
-		row.add_theme_constant_override("separation", 10)
+		row.custom_minimum_size = Vector2(0, 50 if is_mobile else 32)
+		row.add_theme_constant_override("separation", 14 if is_mobile else 10)
 
 		# 1. Player Name
 		var name_lbl := Label.new()
@@ -1415,7 +2313,7 @@ func _update_lobby_ui() -> void:
 		name_lbl.text = "%s%s%s" % [role_icon, p_name, you_tag]
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98) if is_peer_ready else Color(0.75, 0.78, 0.85))
-		name_lbl.add_theme_font_size_override("font_size", 13)
+		name_lbl.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
 		row.add_child(name_lbl)
 
 		# 2. Character Selector (Both Story and Escape modes)
@@ -1423,7 +2321,8 @@ func _update_lobby_ui() -> void:
 		# In Escape mode: any player can pick any character (duplicates allowed!)
 		if peer_id == my_id:
 			var char_picker := OptionButton.new()
-			char_picker.custom_minimum_size = Vector2(120, 28)
+			char_picker.custom_minimum_size = Vector2(160, 44) if is_mobile else Vector2(120, 28)
+			char_picker.add_theme_font_size_override("font_size", 16 if is_mobile else 13)
 			var char_keys: Array[String] = ["random", "Syazril", "Aleysa", "Syahirul", "Amelya"]
 			char_picker.add_item("Random", 0)
 			for c_i in range(1, char_keys.size()):
@@ -1449,7 +2348,7 @@ func _update_lobby_ui() -> void:
 			var disp_char := "Random" if p_char == "random" or p_char.is_empty() else p_char
 			char_badge.text = disp_char
 			char_badge.add_theme_color_override("font_color", Color(0.65, 0.9, 0.75) if is_peer_ready else Color(0.8, 0.85, 0.92))
-			char_badge.add_theme_font_size_override("font_size", 12)
+			char_badge.add_theme_font_size_override("font_size", 15 if is_mobile else 12)
 			row.add_child(char_badge)
 
 		# 3. Flashlight Role (Escape mode only)
@@ -1457,7 +2356,8 @@ func _update_lobby_ui() -> void:
 			if raw_f_mode == "roles":
 				if peer_id == my_id or is_host:
 					var role_picker := OptionButton.new()
-					role_picker.custom_minimum_size = Vector2(115, 28)
+					role_picker.custom_minimum_size = Vector2(160, 44) if is_mobile else Vector2(115, 28)
+					role_picker.add_theme_font_size_override("font_size", 16 if is_mobile else 13)
 					role_picker.add_item("Battery Torch", 0)
 					role_picker.add_item("Hand-Crank", 1)
 					role_picker.add_item("Lantern", 2)
@@ -1507,22 +2407,22 @@ func _update_lobby_ui() -> void:
 
 		# 4. Status Badge
 		var status_badge := Label.new()
-		status_badge.custom_minimum_size = Vector2(75, 0)
+		status_badge.custom_minimum_size = Vector2(85 if is_mobile else 75, 0)
 		status_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		if is_peer_ready:
-			status_badge.text = "[ READY ]"
+			status_badge.text = "READY" if is_mobile else "[ READY ]"
 			status_badge.add_theme_color_override("font_color", Color(0.35, 0.9, 0.5))
 		else:
-			status_badge.text = "[ WAITING ]"
+			status_badge.text = "WAIT" if is_mobile else "[ WAITING ]"
 			status_badge.add_theme_color_override("font_color", Color(0.95, 0.7, 0.3))
-		status_badge.add_theme_font_size_override("font_size", 11)
+		status_badge.add_theme_font_size_override("font_size", 14 if is_mobile else 11)
 		row.add_child(status_badge)
 
 		player_list_container.add_child(row)
 
-	# Update Role / Character Description at bottom of Lobby
+	# Update Role / Character Description at bottom of Lobby (desktop only — kept minimal on mobile)
 	if role_brief_card:
-		role_brief_card.visible = true
+		role_brief_card.visible = not is_mobile
 	if role_desc_label:
 		var my_info: Dictionary = net.players.get(my_id, {})
 		var my_char := str(my_info.get("character", "random"))
@@ -1530,11 +2430,11 @@ func _update_lobby_ui() -> void:
 		if is_story:
 			var my_ready := bool(my_info.get("ready", false))
 			if my_char == "random" or my_char.is_empty():
-				role_desc_label.text = "Character: Random — Press READY to lock in, or pick Syazril, Aleysa, Syahirul, or Amelya."
+				role_desc_label.text = "Character: Random. Press READY to lock in, or pick Syazril, Aleysa, Syahirul, or Amelya."
 			elif my_ready:
-				role_desc_label.text = "Character Locked: %s — Press UNREADY if you want to swap character." % my_char
+				role_desc_label.text = "Character Locked: %s. Press UNREADY if you want to swap character." % my_char
 			else:
-				role_desc_label.text = "Selected: %s — Press READY to lock this character for yourself." % my_char
+				role_desc_label.text = "Selected: %s. Press READY to lock this character for yourself." % my_char
 		else:
 			var my_role := str(my_info.get("role", "random"))
 			var role_part := ""
@@ -1626,8 +2526,15 @@ func _on_connection_failed() -> void:
 
 func _on_server_disconnected() -> void:
 	_show_main_buttons()
+	var net := get_node_or_null("/root/NetworkManager")
+	var msg := "Host closed the lobby or game ended."
+	if net and net.get("last_disconnect_reason") != null and not str(net.last_disconnect_reason).is_empty():
+		msg = str(net.last_disconnect_reason)
+		net.last_disconnect_reason = ""
 	if room_code_status_label:
-		room_code_status_label.text = "Host closed the lobby or game ended."
+		room_code_status_label.text = msg
+	if main_subtitle:
+		main_subtitle.text = msg.to_upper()
 
 
 # --- Microphone Calibration Fullscreen Slide ---
@@ -1688,10 +2595,6 @@ func _open_mic_calibration_screen(is_startup: bool = false) -> void:
 		mic_calib_screen.visible = true
 
 
-func _open_mic_calibration_modal() -> void:
-	_open_mic_calibration_screen(false)
-
-
 func _close_mic_calibration_screen() -> void:
 	if mic_calib_screen:
 		mic_calib_screen.visible = false
@@ -1703,10 +2606,6 @@ func _close_mic_calibration_screen() -> void:
 		calib_voip_transmitter.stop_capture()
 		calib_voip_transmitter.queue_free()
 		calib_voip_transmitter = null
-
-
-func _close_mic_calibration_modal() -> void:
-	_close_mic_calibration_screen()
 
 
 func _setup_calib_microphone() -> void:
@@ -1741,10 +2640,6 @@ func _linear_to_db(lin: float) -> float:
 	if lin <= 0.00001:
 		return -80.0
 	return 20.0 * (log(lin) / log(10.0))
-
-
-func _db_to_linear(db: float) -> float:
-	return pow(10.0, db / 20.0)
 
 
 func _process_mic_calibration(delta: float) -> void:
@@ -1877,20 +2772,6 @@ func _on_auto_calib_button_pressed() -> void:
 		calib_auto_button.disabled = true
 
 
-func _on_skip_calib_button_pressed() -> void:
-	var net := get_node_or_null("/root/NetworkManager")
-	if net and net.get("local_settings") != null:
-		var skip_again: bool = calib_dont_show_check.button_pressed if calib_dont_show_check else false
-		net.local_settings["mic_calibrated"] = true
-		net.local_settings["skip_startup_mic_calib"] = skip_again
-		net.save_local_settings()
-	_close_mic_calibration_screen()
-	if is_calib_opened_from_options:
-		_on_options_pressed()
-	else:
-		_show_main_buttons()
-
-
 func _on_save_calib_button_pressed() -> void:
 	var net := get_node_or_null("/root/NetworkManager")
 	if net and net.get("local_settings") != null:
@@ -1971,8 +2852,8 @@ func _on_update_checker_request_completed(result: int, response_code: int, _head
 		else:
 			for asset in assets:
 				if asset is Dictionary:
-					var a_name: String = asset.get("name", "")
-					if a_name.ends_with(".apk") or a_name.ends_with(".zip") or a_name.ends_with(".exe"):
+					var a_name: String = str(asset.get("name", "")).to_lower()
+					if a_name.ends_with(".zip") or a_name.ends_with(".exe"):
 						target_url = asset.get("browser_download_url", target_url)
 						break
 		

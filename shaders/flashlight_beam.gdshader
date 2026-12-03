@@ -18,8 +18,8 @@ void vertex() {
 }
 
 void fragment() {
-	// Softly fade to zero right before hitting any solid wall or obstacle
-	float wall_fade = clamp((max_beam_dist - v_dist_meters) / 0.35, 0.0, 1.0);
+	// Softly fade to zero right before hitting any solid wall, obstacle, or player
+	float wall_fade = smoothstep(0.0, 0.18, max_beam_dist - v_dist_meters);
 	
 	// Longitudinal falloff: bright near the source, smoothly fades to 0 at tip
 	float dist_fade = pow(1.0 - v_dist_ratio, 2.0);

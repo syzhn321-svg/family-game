@@ -795,7 +795,7 @@ func update_held_item(mode: String, is_light_on: bool = false) -> void:
 		crank_arm_ref = held_item_model.get_meta("crank_arm") if held_item_model.has_meta("crank_arm") else null
 
 
-func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0) -> void:
+func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0, wake_state: int = 2, wake_progress: float = 1.0) -> void:
 	anim_timer += delta
 
 	var has_item: bool = not (held_mode.is_empty() or held_mode == "disabled")
@@ -807,6 +807,10 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 		update_held_item(held_mode, is_light_on)
 	elif held_item_model and is_instance_valid(held_item_model):
 		ITEM_MODELS_SCRIPT.set_item_light_state(held_item_model, is_light_on, held_mode)
+
+	if wake_state != 2:
+		_update_laying_or_waking_pose(delta, wake_state, wake_progress)
+		return
 
 	# Rotate mechanical crank arm on dynamo model when cranking
 	if is_cranking and crank_arm_ref and is_instance_valid(crank_arm_ref):
@@ -822,11 +826,21 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 	var neck_pitch: float = pitch_clamped * 0.18
 	var head_sub_pitch: float = pitch_clamped * 0.44
 
-	# Head and Neck actively follow player aim pitch
+	# Head and Neck actively follow player aim pitch (and smoothly reset any roll/yaw from waking up)
+	if pelvis_node:
+		pelvis_node.rotation.y = lerpf(pelvis_node.rotation.y, 0.0, delta * 8.0)
 	if neck_node:
 		neck_node.rotation.x = lerpf(neck_node.rotation.x, neck_pitch, delta * 12.0)
+		neck_node.rotation.y = lerpf(neck_node.rotation.y, 0.0, delta * 10.0)
+		neck_node.rotation.z = lerpf(neck_node.rotation.z, 0.0, delta * 10.0)
 	if head_node:
 		head_node.rotation.x = lerpf(head_node.rotation.x, head_sub_pitch, delta * 12.0)
+		head_node.rotation.y = lerpf(head_node.rotation.y, 0.0, delta * 10.0)
+		head_node.rotation.z = lerpf(head_node.rotation.z, 0.0, delta * 10.0)
+	if left_hip:
+		left_hip.rotation.z = lerpf(left_hip.rotation.z, 0.0, delta * 8.0)
+	if right_hip:
+		right_hip.rotation.z = lerpf(right_hip.rotation.z, 0.0, delta * 8.0)
 
 	# === CROUCHING / STANDING KINEMATICS ===
 	if is_crouching:
@@ -1098,6 +1112,103 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 				left_hand.rotation.x = lerpf(left_hand.rotation.x, 0.0, delta * 8.0)
 			if right_hand:
 				right_hand.rotation.x = lerpf(right_hand.rotation.x, 0.0, delta * 8.0)
+
+
+func _update_laying_or_waking_pose(delta: float, wake_state: int, wake_progress: float) -> void:
+	## Poses the 3rd-person skeleton laying flat on its back while in cutscene (`wake_state == 0`),
+	## or smoothly sitting up and standing off the cellar floor (`wake_state == 1`, progress 0..1).
+	var p := 0.0 if wake_state == 0 else clampf(wake_progress, 0.0, 1.0)
+	var breath := sin(anim_timer * 1.65) * 0.045
+	var stir := sin(anim_timer * 0.85) * 0.075
+	var hand_twitch := sin(anim_timer * 1.2 + 0.9) * 0.06
+
+	var pelvis_pos := Vector3(0.0, 0.14 + absf(breath) * 0.12, 0.0)
+	var pelvis_rot := Vector3(deg_to_rad(85.0), 0.0, 0.0)
+	var chest_rot := Vector3(deg_to_rad(-4.0) + breath, 0.0, 0.0)
+	var neck_rot := Vector3(deg_to_rad(-16.0) + breath * 0.6, deg_to_rad(8.0) + stir, 0.0)
+	var head_rot := Vector3(deg_to_rad(-10.0), deg_to_rad(10.0) + stir * 1.4, deg_to_rad(12.0) + stir * 0.5)
+	var l_hip_rot := Vector3(deg_to_rad(8.0), 0.0, deg_to_rad(-4.0))
+	var r_hip_rot := Vector3(deg_to_rad(4.0), 0.0, deg_to_rad(4.0))
+	var l_knee_x := deg_to_rad(-16.0)
+	var r_knee_x := deg_to_rad(-8.0)
+	var l_foot_x := deg_to_rad(14.0)
+	var r_foot_x := deg_to_rad(10.0)
+	var l_sh_rot := Vector3(deg_to_rad(-6.0) + hand_twitch, 0.0, deg_to_rad(-22.0))
+	var r_sh_rot := Vector3(deg_to_rad(4.0) - hand_twitch, 0.0, deg_to_rad(20.0))
+	var l_el_x := deg_to_rad(16.0) + hand_twitch * 0.8
+	var r_el_x := deg_to_rad(24.0) - hand_twitch * 0.8
+
+	if p > 0.0:
+		var mid_pelvis_pos := Vector3(0.0, base_pelvis_y - 0.34, 0.04)
+		var mid_pelvis_rot := Vector3(deg_to_rad(10.0), deg_to_rad(-6.0), 0.0)
+		var mid_chest_rot := Vector3(deg_to_rad(-24.0), deg_to_rad(8.0), 0.0)
+		var mid_neck_rot := Vector3(deg_to_rad(10.0), deg_to_rad(-6.0), 0.0)
+		var mid_head_rot := Vector3(deg_to_rad(14.0), 0.0, deg_to_rad(-5.0))
+		var mid_l_hip := Vector3(deg_to_rad(58.0), 0.0, deg_to_rad(-3.0))
+		var mid_r_hip := Vector3(deg_to_rad(48.0), 0.0, deg_to_rad(3.0))
+		var mid_l_sh := Vector3(deg_to_rad(42.0), deg_to_rad(-10.0), deg_to_rad(-14.0))
+		var mid_r_sh := Vector3(deg_to_rad(48.0), deg_to_rad(10.0), deg_to_rad(14.0))
+
+		if p < 0.45:
+			var u := clampf(p / 0.45, 0.0, 1.0)
+			var s := u * u * (3.0 - 2.0 * u)
+			pelvis_pos = pelvis_pos.lerp(mid_pelvis_pos, s)
+			pelvis_rot = pelvis_rot.lerp(mid_pelvis_rot, s)
+			chest_rot = chest_rot.lerp(mid_chest_rot, s)
+			neck_rot = neck_rot.lerp(mid_neck_rot, s)
+			head_rot = head_rot.lerp(mid_head_rot, s)
+			l_hip_rot = l_hip_rot.lerp(mid_l_hip, s)
+			r_hip_rot = r_hip_rot.lerp(mid_r_hip, s)
+			l_knee_x = lerpf(l_knee_x, deg_to_rad(-96.0), s)
+			r_knee_x = lerpf(r_knee_x, deg_to_rad(-82.0), s)
+			l_foot_x = lerpf(l_foot_x, deg_to_rad(28.0), s)
+			r_foot_x = lerpf(r_foot_x, deg_to_rad(24.0), s)
+			l_sh_rot = l_sh_rot.lerp(mid_l_sh, s)
+			r_sh_rot = r_sh_rot.lerp(mid_r_sh, s)
+			l_el_x = lerpf(l_el_x, deg_to_rad(36.0), s)
+			r_el_x = lerpf(r_el_x, deg_to_rad(42.0), s)
+		else:
+			var u := clampf((p - 0.45) / 0.55, 0.0, 1.0)
+			var s := u * u * (3.0 - 2.0 * u)
+			pelvis_pos = mid_pelvis_pos.lerp(Vector3(0.0, base_pelvis_y, 0.0), s)
+			pelvis_rot = mid_pelvis_rot.lerp(Vector3.ZERO, s)
+			chest_rot = mid_chest_rot.lerp(Vector3.ZERO, s)
+			neck_rot = mid_neck_rot.lerp(Vector3.ZERO, s)
+			head_rot = mid_head_rot.lerp(Vector3.ZERO, s)
+			l_hip_rot = mid_l_hip.lerp(Vector3.ZERO, s)
+			r_hip_rot = mid_r_hip.lerp(Vector3.ZERO, s)
+			l_knee_x = lerpf(deg_to_rad(-96.0), 0.0, s)
+			r_knee_x = lerpf(deg_to_rad(-82.0), 0.0, s)
+			l_foot_x = lerpf(deg_to_rad(28.0), 0.0, s)
+			r_foot_x = lerpf(deg_to_rad(24.0), 0.0, s)
+			l_sh_rot = mid_l_sh.lerp(Vector3(0.0, 0.0, deg_to_rad(-7.0)), s)
+			r_sh_rot = mid_r_sh.lerp(Vector3(0.0, 0.0, deg_to_rad(7.0)), s)
+			l_el_x = lerpf(deg_to_rad(36.0), 0.0, s)
+			r_el_x = lerpf(deg_to_rad(42.0), 0.0, s)
+
+	var blend := 1.0 if wake_state == 0 else minf(delta * 14.0, 1.0)
+	if pelvis_node:
+		pelvis_node.position = pelvis_node.position.lerp(pelvis_pos, blend)
+		pelvis_node.rotation = pelvis_node.rotation.lerp(pelvis_rot, blend)
+	if chest_node:
+		chest_node.rotation = chest_node.rotation.lerp(chest_rot, blend)
+		chest_node.scale = Vector3(1.0 + breath * 0.5, 1.0, 1.0 + breath * 0.5)
+	if neck_node:
+		neck_node.rotation = neck_node.rotation.lerp(neck_rot, blend)
+	if head_node:
+		head_node.rotation = head_node.rotation.lerp(head_rot, blend)
+	if left_hip: left_hip.rotation = left_hip.rotation.lerp(l_hip_rot, blend)
+	if right_hip: right_hip.rotation = right_hip.rotation.lerp(r_hip_rot, blend)
+	if left_knee: left_knee.rotation.x = lerpf(left_knee.rotation.x, l_knee_x, blend)
+	if right_knee: right_knee.rotation.x = lerpf(right_knee.rotation.x, r_knee_x, blend)
+	if left_foot: left_foot.rotation.x = lerpf(left_foot.rotation.x, l_foot_x, blend)
+	if right_foot: right_foot.rotation.x = lerpf(right_foot.rotation.x, r_foot_x, blend)
+	if left_shoulder: left_shoulder.rotation = left_shoulder.rotation.lerp(l_sh_rot, blend)
+	if right_shoulder: right_shoulder.rotation = right_shoulder.rotation.lerp(r_sh_rot, blend)
+	if left_elbow: left_elbow.rotation.x = lerpf(left_elbow.rotation.x, l_el_x, blend)
+	if right_elbow: right_elbow.rotation.x = lerpf(right_elbow.rotation.x, r_el_x, blend)
+	if left_hand: left_hand.rotation = left_hand.rotation.lerp(Vector3.ZERO, blend)
+	if right_hand: right_hand.rotation = right_hand.rotation.lerp(Vector3.ZERO, blend)
 
 
 func set_first_person(first_person: bool) -> void:

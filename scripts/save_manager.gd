@@ -35,7 +35,26 @@ var profile_data: Dictionary = {}
 func _ready() -> void:
 	_ensure_save_directory()
 	_load_profile()
+	_apply_cli_player_name()
 	_load_campaign_data_silent()
+
+
+func _apply_cli_player_name() -> void:
+	var all_args: PackedStringArray = OS.get_cmdline_user_args()
+	all_args.append_array(OS.get_cmdline_args())
+	for arg in all_args:
+		if arg.begins_with("--name="):
+			var raw_name := arg.substr(7).strip_edges()
+			if raw_name.length() > 24:
+				raw_name = raw_name.substr(0, 24)
+			if not raw_name.is_empty():
+				profile_data["player_name"] = raw_name
+				_save_profile()
+				var net := get_node_or_null("/root/NetworkManager")
+				if net:
+					net.local_player_name = raw_name
+				print("SaveManager: Applied launcher player name '%s'" % raw_name)
+			break
 
 
 func _ensure_save_directory() -> void:
