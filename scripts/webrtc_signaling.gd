@@ -17,9 +17,11 @@ var ws_peer: WebSocketPeer = null
 var current_url: String = ""
 var is_connected_to_ws: bool = false
 var pending_action: Dictionary = {}
+const PING_INTERVAL: float = 20.0
+var _ping_accum: float = 0.0
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not ws_peer:
 		return
 
@@ -29,10 +31,16 @@ func _process(_delta: float) -> void:
 	if state == WebSocketPeer.STATE_OPEN:
 		if not is_connected_to_ws:
 			is_connected_to_ws = true
+			_ping_accum = 0.0
 			connected_to_server.emit()
 			if not pending_action.is_empty():
 				_send_json(pending_action)
 				pending_action.clear()
+
+		_ping_accum += delta
+		if _ping_accum >= PING_INTERVAL:
+			_ping_accum = 0.0
+			_send_json({"type": "ping"})
 
 		while ws_peer.get_available_packet_count() > 0:
 			var packet := ws_peer.get_packet()
@@ -65,6 +73,7 @@ func connect_to_server(url: String) -> Error:
 
 func disconnect_from_server() -> void:
 	is_connected_to_ws = false
+	_ping_accum = 0.0
 	pending_action.clear()
 	if ws_peer:
 		if ws_peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
@@ -170,6 +179,9 @@ func _handle_signaling_message(msg: Dictionary) -> void:
 		"room_closed":
 			var reason: String = str(msg.get("message", "Room closed by host."))
 			room_closed.emit(reason)
+
+		"pong":
+			pass
 
 		"error":
 			var err_msg: String = str(msg.get("message", "Signaling error"))

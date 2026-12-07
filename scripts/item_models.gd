@@ -7,6 +7,12 @@ extends RefCounted
 static func create_item(mode: String, is_fp: bool = false, is_active: bool = false) -> Node3D:
 	var item: Node3D = null
 	match mode.to_lower():
+		"sanity_pills":
+			item = build_sanity_pills()
+			if item:
+				var sc := 1.15 if is_fp else 0.95
+				item.scale = Vector3(sc, sc, sc)
+				item.position = Vector3(0.0, -0.04, -0.02)
 		"crank":
 			item = build_crank_flashlight(is_fp)
 		"uv":
@@ -16,7 +22,7 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 		_:
 			# "normal", "battery", and default
 			item = build_normal_flashlight(is_fp)
-	if item:
+	if item and mode.to_lower() not in ["sanity_pills"]:
 		set_item_light_state(item, is_active, mode)
 	return item
 
@@ -284,6 +290,8 @@ static func set_item_light_state(item_root: Node3D, is_active: bool, mode: Strin
 	var item_mode: String = mode.to_lower()
 	if item_mode.is_empty() and item_root.has_meta("item_mode"):
 		item_mode = str(item_root.get_meta("item_mode"))
+	if item_mode not in ["normal", "battery", "crank", "uv", "lantern", ""]:
+		return
 
 	if item_mode == "lantern":
 		var globe: MeshInstance3D = item_root.get_meta("globe_mesh", null) if item_root.has_meta("globe_mesh") else null
@@ -391,6 +399,46 @@ static func build_fp_arm(skin_col: Color, sleeve_col: Color, is_left: bool = fal
 	arm_root.add_child(thumb)
 
 	return arm_root
+
+
+static func build_sanity_pills() -> Node3D:
+	var root := Node3D.new()
+	root.name = "SanityPillsModel"
+
+	var mat_amber := _make_mat(Color(0.76, 0.34, 0.08), 0.25, 0.05)
+	var mat_cap := _make_mat(Color(0.92, 0.90, 0.86), 0.45, 0.0)
+	var mat_label := _make_mat(Color(0.95, 0.94, 0.90), 0.65, 0.0)
+	var mat_cross := _make_mat(Color(0.86, 0.14, 0.14), 0.40, 0.0)
+
+	# Amber bottle body
+	var body := _create_cylinder(0.032, 0.032, 0.088, mat_amber)
+	body.position = Vector3(0.0, 0.044, 0.0)
+	root.add_child(body)
+
+	# White prescription label wrap
+	var label := _create_cylinder(0.0332, 0.0332, 0.052, mat_label)
+	label.position = Vector3(0.0, 0.044, 0.0)
+	root.add_child(label)
+
+	# Red medical cross on front of label
+	var cross_v := _create_box(Vector3(0.009, 0.024, 0.004), mat_cross)
+	cross_v.position = Vector3(0.0, 0.045, 0.033)
+	root.add_child(cross_v)
+
+	var cross_h := _create_box(Vector3(0.022, 0.009, 0.004), mat_cross)
+	cross_h.position = Vector3(0.0, 0.045, 0.033)
+	root.add_child(cross_h)
+
+	# Bottle neck + white ribbed cap
+	var neck := _create_cylinder(0.025, 0.028, 0.014, mat_amber)
+	neck.position = Vector3(0.0, 0.095, 0.0)
+	root.add_child(neck)
+
+	var cap := _create_cylinder(0.030, 0.030, 0.022, mat_cap)
+	cap.position = Vector3(0.0, 0.112, 0.0)
+	root.add_child(cap)
+
+	return root
 
 
 # --- Internal Mesh Helpers ---

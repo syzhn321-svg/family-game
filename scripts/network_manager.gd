@@ -56,6 +56,7 @@ var local_player_name: String = "Player"
 var is_singleplayer: bool = false
 var last_disconnect_reason: String = ""
 var _is_disconnecting: bool = false
+var _match_started: bool = false
 var _loading_scene_path: String = ""
 var _loading_layer: CanvasLayer = null
 var _loading_label: Label = null
@@ -70,7 +71,7 @@ var upnp_status_message: String = ""
 # --- Client Local Settings (Options) ---
 var local_settings: Dictionary = {
 	"voice_mode": "open_mic",       # "open_mic" (Voice Detection), "always_on", "ptt"
-	"crosshair_enabled": true,      # true / false
+	"crosshair_enabled": false,     # true / false
 	"touch_controls": "auto",       # "auto" (Mobile/Touch only), "on" (Always), "off"
 	"touch_size": "Normal",         # "Small", "Normal", "Large"
 	"render_scale_preset": "Normal",# "Native", "High", "Normal", "Low"
@@ -104,7 +105,7 @@ func load_local_settings() -> void:
 	var cfg: ConfigFile = ConfigFile.new()
 	if cfg.load(SETTINGS_FILE_PATH) == OK:
 		local_settings["voice_mode"] = str(cfg.get_value("gameplay", "voice_mode", "open_mic"))
-		local_settings["crosshair_enabled"] = bool(cfg.get_value("gameplay", "crosshair_enabled", true))
+		local_settings["crosshair_enabled"] = bool(cfg.get_value("gameplay", "crosshair_enabled", false))
 		local_settings["touch_controls"] = str(cfg.get_value("gameplay", "touch_controls", "auto"))
 		var loaded_sz: String = str(cfg.get_value("gameplay", "touch_size", "Normal"))
 		local_settings["touch_size"] = loaded_sz if loaded_sz in ["Small", "Normal", "Large"] else "Normal"
@@ -183,6 +184,7 @@ var server_broadcast_name: String = "Family House"
 
 
 func _ready() -> void:
+	Engine.max_fps = 60
 	load_local_settings()
 	if OS.get_name() == "Android":
 		OS.request_permissions()
@@ -226,8 +228,8 @@ func _process(delta: float) -> void:
 
 	# Poll active WebRTC peer connections
 	if is_webrtc_mode:
-		for pid in peer_connections:
-			var pc: WebRTCPeerConnection = peer_connections[pid]
+		for pid in peer_connections.keys():
+			var pc: WebRTCPeerConnection = peer_connections.get(pid)
 			if pc:
 				pc.poll()
 
@@ -239,6 +241,7 @@ func _process(delta: float) -> void:
 # --- Host Game (Direct / LAN) ---
 func host_game(port: int = DEFAULT_PORT, settings: Dictionary = {}) -> Error:
 	disconnect_game()
+	_match_started = false
 	
 	if not settings.is_empty():
 		for key in settings:
@@ -258,7 +261,9 @@ func host_game(port: int = DEFAULT_PORT, settings: Dictionary = {}) -> Error:
 	if multiplayer:
 		multiplayer.multiplayer_peer = peer
 	var host_ready := not (str(host_settings.get("game_mode", "arcade")) == "story" and not is_singleplayer)
-	players[1] = { "name": local_player_name, "ready": host_ready, "role": "random", "character": "random" }
+	var save_mgr := get_node_or_null("/root/SaveManager")
+	var host_avatar: Dictionary = save_mgr.get_custom_avatar() if (save_mgr and save_mgr.has_method("get_custom_avatar")) else {}
+	players[1] = { "name": local_player_name, "ready": host_ready, "role": "random", "character": "Custom", "avatar": host_avatar }
 	player_connected.emit(1, players[1])
 	lobby_updated.emit()
 	print("NetworkManager: Server started on port %d as '%s'" % [port, local_player_name])
@@ -271,6 +276,7 @@ func host_game(port: int = DEFAULT_PORT, settings: Dictionary = {}) -> Error:
 # --- Join Game (Direct IP) ---
 func join_game(address: String = "127.0.0.1", port: int = DEFAULT_PORT, player_name: String = "Guest") -> Error:
 	disconnect_game()
+	_match_started = false
 	local_player_name = player_name
 	
 	if address.strip_edges().is_empty():
@@ -292,6 +298,7 @@ func join_game(address: String = "127.0.0.1", port: int = DEFAULT_PORT, player_n
 # --- Online Room Methods (WebRTC P2P via Render + ENet LAN Fallback) ---
 func host_online_room(desired_code: String = "", settings: Dictionary = {}) -> Error:
 	disconnect_game()
+	_match_started = false
 
 	if not settings.is_empty():
 		for key in settings:
@@ -303,7 +310,11 @@ func host_online_room(desired_code: String = "", settings: Dictionary = {}) -> E
 	_setup_signaling_client()
 
 	webrtc_mp = WebRTCMultiplayerPeer.new()
-	var err := webrtc_mp.create_server()
+	var channels_cfg: Array[MultiplayerPeer.TransferMode] = [
+		MultiplayerPeer.TRANSFER_MODE_RELIABLE,
+		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	]
+	var err := webrtc_mp.create_server(channels_cfg)
 	if err != OK:
 		push_error("NetworkManager: Failed to initialize WebRTCMultiplayerPeer server (Error: %s)" % err)
 		webrtc_mp = null
@@ -313,7 +324,9 @@ func host_online_room(desired_code: String = "", settings: Dictionary = {}) -> E
 	multiplayer.multiplayer_peer = webrtc_mp
 
 	var host_ready := not (str(host_settings.get("game_mode", "arcade")) == "story" and not is_singleplayer)
-	players[1] = { "name": local_player_name, "ready": host_ready, "role": "random", "character": "random" }
+	var save_mgr := get_node_or_null("/root/SaveManager")
+	var host_avatar: Dictionary = save_mgr.get_custom_avatar() if (save_mgr and save_mgr.has_method("get_custom_avatar")) else {}
+	players[1] = { "name": local_player_name, "ready": host_ready, "role": "random", "character": "Custom", "avatar": host_avatar }
 	player_connected.emit(1, players[1])
 	lobby_updated.emit()
 
@@ -344,6 +357,7 @@ func join_online_room(code: String, player_name: String = "Guest") -> Error:
 
 	# WebRTC 4-letter room code (e.g. K8SZ) via Render
 	disconnect_game()
+	_match_started = false
 	_setup_signaling_client()
 
 	pending_join_code = clean_code
@@ -500,7 +514,11 @@ func _on_signaling_room_created(code: String) -> void:
 func _on_signaling_room_joined(code: String, my_id: int) -> void:
 	current_room_code = code
 	webrtc_mp = WebRTCMultiplayerPeer.new()
-	var err := webrtc_mp.create_client(my_id)
+	var channels_cfg: Array[MultiplayerPeer.TransferMode] = [
+		MultiplayerPeer.TRANSFER_MODE_RELIABLE,
+		MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	]
+	var err := webrtc_mp.create_client(my_id, channels_cfg)
 	if err != OK:
 		push_error("NetworkManager: Failed to initialize WebRTCMultiplayerPeer client (Error: %s)" % err)
 		webrtc_mp = null
@@ -529,8 +547,13 @@ func _on_signaling_peer_joined(peer_id: int, peer_name: String) -> void:
 
 
 func _on_signaling_peer_left(peer_id: int) -> void:
-	print("NetworkManager: WebRTC peer #%d left." % peer_id)
+	print("NetworkManager: Signaling peer_left(%d) (match_started=%s)." % [peer_id, str(_match_started)])
+	if _match_started:
+		return
 	if peer_connections.has(peer_id):
+		var existing_pc: WebRTCPeerConnection = peer_connections[peer_id]
+		if existing_pc and existing_pc.get_connection_state() == WebRTCPeerConnection.STATE_CONNECTED:
+			return
 		peer_connections[peer_id].close()
 		peer_connections.erase(peer_id)
 	if webrtc_mp and webrtc_mp.has_peer(peer_id):
@@ -555,8 +578,12 @@ func _on_signaling_candidate_received(from_id: int, media: String, index: int, c
 
 
 func _on_signaling_room_closed(reason: String) -> void:
-	print("NetworkManager: Signaling room closed: %s" % reason)
+	print("NetworkManager: Signaling room closed: %s (match_started=%s)" % [reason, str(_match_started)])
 	signaling_status_changed.emit(reason)
+	if _match_started:
+		return
+	if webrtc_mp != null and webrtc_mp.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		return
 	if not _is_active_host():
 		var was_joining := not pending_join_code.is_empty()
 		var was_connected := is_webrtc_mode
@@ -634,6 +661,7 @@ func disconnect_game() -> void:
 	peer = null
 	webrtc_mp = null
 	is_webrtc_mode = false
+	_match_started = false
 	players.clear()
 	_is_disconnecting = false
 
@@ -854,7 +882,7 @@ func update_host_match_settings(new_settings: Dictionary) -> void:
 
 
 @rpc("any_peer", "reliable")
-func send_player_info(p_name: String) -> void:
+func send_player_info(p_name: String, avatar_data: Dictionary = {}) -> void:
 	var sender_id := multiplayer.get_remote_sender_id()
 	if sender_id == 0:
 		sender_id = 1
@@ -866,11 +894,38 @@ func send_player_info(p_name: String) -> void:
 	if not players[sender_id].has("role"):
 		players[sender_id]["role"] = "random"
 	if not players[sender_id].has("character"):
-		players[sender_id]["character"] = "random"
+		players[sender_id]["character"] = "random" if str(host_settings.get("game_mode", "arcade")) == "story" else "Custom"
+	if not avatar_data.is_empty():
+		players[sender_id]["avatar"] = avatar_data
+	elif not players[sender_id].has("avatar"):
+		players[sender_id]["avatar"] = {}
 	sync_players.rpc(players)
 	player_connected.emit(sender_id, players[sender_id])
 	lobby_updated.emit()
 	print("NetworkManager: Registered player %d as '%s'" % [sender_id, p_name])
+
+
+func request_set_avatar(avatar_data: Dictionary) -> void:
+	var my_id := multiplayer.get_unique_id() if multiplayer.multiplayer_peer else 1
+	if my_id <= 0:
+		my_id = 1
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer or multiplayer.is_server():
+		_rpc_set_avatar(my_id, avatar_data)
+	else:
+		_rpc_set_avatar.rpc_id(1, my_id, avatar_data)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_set_avatar(target_peer_id: int, avatar_data: Dictionary) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id != 0 and sender_id != target_peer_id:
+		return
+	if players.has(target_peer_id):
+		players[target_peer_id]["avatar"] = avatar_data
+		sync_players.rpc(players)
+		lobby_updated.emit()
 
 
 @rpc("any_peer", "reliable")
@@ -941,10 +996,10 @@ func _apply_story_character(target_peer_id: int, char_name: String) -> void:
 	elif not is_story and target_peer_id != 1 and bool(players[target_peer_id].get("ready", false)):
 		return
 
-	if char_name != "random" and not (char_name in STORY_CHARACTERS):
+	if char_name != "random" and not (char_name in STORY_CHARACTERS) and not (not is_story and char_name == "Custom"):
 		return
-	# Enforce unique character ONLY in story mode! In escape mode, duplicate characters are allowed.
-	if is_story and char_name in STORY_CHARACTERS and _is_story_character_taken_by_other(char_name, target_peer_id):
+	# Enforce unique named characters across all modes (no two players can pick the same character)
+	if char_name in STORY_CHARACTERS and _is_story_character_taken_by_other(char_name, target_peer_id):
 		return
 
 	players[target_peer_id]["character"] = char_name
@@ -993,6 +1048,9 @@ func host_start_game() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func start_game(synced_players: Dictionary = {}) -> void:
+	_match_started = true
+	if is_webrtc_mode and signaling_client:
+		signaling_client.disconnect_from_server()
 	if not synced_players.is_empty():
 		players = synced_players
 	elif multiplayer.is_server():
@@ -1115,12 +1173,17 @@ func _resolve_roles_before_start() -> void:
 				c_idx += 1
 		return
 
-	# In Escape mode, resolve any characters left as "random" or empty.
-	# Duplicate characters ARE allowed in Escape mode, so each unselected player gets a random character!
+	# In Escape mode, use the Custom Survivor unless a unique named character was explicitly chosen.
+	var used_escape_chars: Array[String] = []
 	for pid in players:
-		var c_name: String = str(players[pid].get("character", "random"))
-		if not (c_name in STORY_CHARACTERS):
-			players[pid]["character"] = STORY_CHARACTERS[randi() % STORY_CHARACTERS.size()]
+		var c_name: String = str(players[pid].get("character", "Custom"))
+		if c_name.is_empty() or c_name == "random":
+			players[pid]["character"] = "Custom"
+		elif c_name in STORY_CHARACTERS:
+			if c_name in used_escape_chars:
+				players[pid]["character"] = "Custom"
+			else:
+				used_escape_chars.append(c_name)
 
 	var flash_mode: String = str(host_settings.get("flashlight_mode", "roles"))
 	var all_roles := ["battery", "crank", "lantern", "uv"]
@@ -1185,7 +1248,9 @@ func _on_peer_connected(id: int) -> void:
 			print("NetworkManager: Client connected to Host (peer 1).")
 			stop_listening()
 			connection_succeeded.emit()
-			send_player_info.rpc_id(1, local_player_name)
+			var save_mgr := get_node_or_null("/root/SaveManager")
+			var my_av: Dictionary = save_mgr.get_custom_avatar() if (save_mgr and save_mgr.has_method("get_custom_avatar")) else {}
+			send_player_info.rpc_id(1, local_player_name, my_av)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -1207,6 +1272,8 @@ func _handle_peer_left(id: int) -> void:
 		if pc:
 			pc.close()
 		peer_connections.erase(id)
+	if webrtc_mp and webrtc_mp.has_peer(id):
+		webrtc_mp.remove_peer(id)
 	if multiplayer and multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) and multiplayer.is_server():
 		sync_players.rpc(players)
 	if had_player:
@@ -1220,7 +1287,9 @@ func _on_connected_to_server() -> void:
 	print("NetworkManager: Connected to server successfully. My ID: %d" % my_id)
 	stop_listening()
 	connection_succeeded.emit()
-	send_player_info.rpc_id(1, local_player_name)
+	var save_mgr := get_node_or_null("/root/SaveManager")
+	var my_av: Dictionary = save_mgr.get_custom_avatar() if (save_mgr and save_mgr.has_method("get_custom_avatar")) else {}
+	send_player_info.rpc_id(1, local_player_name, my_av)
 
 
 func _on_connection_failed() -> void:

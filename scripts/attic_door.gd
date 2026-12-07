@@ -97,6 +97,15 @@ func _apply_toggle_open() -> void:
 	)
 
 
+func close_for_new_day() -> void:
+	if _tween and is_instance_valid(_tween):
+		_tween.kill()
+	is_open = false
+	rotation.y = 0.0
+	if _col_shape and is_instance_valid(_col_shape):
+		_col_shape.disabled = false
+
+
 func _add_part(sz: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()

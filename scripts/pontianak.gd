@@ -9,7 +9,12 @@ var sfx_hum: AudioStream = null
 var sfx_chase: AudioStream = null
 
 const ROAM_SPEED: float = 1.65
-const CHASE_SPEED: float = 2.65
+const CHASE_BURST_SPEED: float = 2.70  # Initial lunge speed when spotting a player
+const CHASE_SPEED: float = 2.35        # Settles slightly below player walk (2.45) after burst
+const CHASE_RAMP_SPEED: float = 2.55   # Punishes open-hallway kiting on uninterrupted sight
+const CHASE_BURST_DURATION: float = 3.0
+const CHASE_LOS_RAMP_DELAY: float = 3.5
+const CHASE_LOS_RAMP_DURATION: float = 2.5
 const SIGHT_RANGE: float = 15.0
 const DARK_CROUCH_SIGHT_RANGE: float = 4.5
 const CLOSE_SENSE_RANGE: float = 1.5
@@ -44,7 +49,7 @@ var _mouth_rim_node: MeshInstance3D = null
 var _eye_pivots: Array[Node3D] = []
 
 var _dress_mats: Array[ShaderMaterial] = []
-var _static_dress_mat: StandardMaterial3D = null
+var _static_dress_mat: ShaderMaterial = null
 var _eye_mat: StandardMaterial3D = null
 var _blood_blend: float = 0.0
 var _hover_time: float = 0.0
@@ -59,6 +64,8 @@ var _waypoint_idx: int = 0
 var _wait_timer: float = 0.0
 var _lose_timer: float = 0.0
 var _telegraph_timer: float = 0.0
+var _chase_elapsed: float = 0.0
+var _los_ramp_timer: float = 0.0
 var _target_player: Node3D = null
 var _investigate_pos: Vector3 = Vector3.ZERO
 var _has_investigate_pos: bool = false
@@ -145,6 +152,8 @@ func _run_ai(delta: float) -> void:
 			continue
 		if p.get("life_state") != null and int(p.get("life_state")) != 0:
 			continue
+		if p.get("_revive_grace_timer") != null and float(p.get("_revive_grace_timer")) > 0.0:
+			continue
 		var d := global_position.distance_to(p.global_position)
 		var p_noise: float = float(p.get("noise_level")) if p.get("noise_level") != null else 0.0
 
@@ -163,6 +172,9 @@ func _run_ai(delta: float) -> void:
 				seen_player = p
 
 	if seen_player:
+		if seen_player != _target_player:
+			_chase_elapsed = 0.0
+			_los_ramp_timer = 0.0
 		_target_player = seen_player
 		chase_target_peer_id = _resolve_player_peer_id(_target_player)
 		_lose_timer = LOSE_TARGET_TIME
@@ -183,7 +195,16 @@ func _run_ai(delta: float) -> void:
 			_telegraph_timer -= delta
 			speed = 0.0
 		else:
-			speed = CHASE_SPEED
+			_chase_elapsed += delta
+			var burst_t := clampf(_chase_elapsed / CHASE_BURST_DURATION, 0.0, 1.0)
+			speed = lerpf(CHASE_BURST_SPEED, CHASE_SPEED, burst_t)
+			if _has_line_of_sight(_target_player):
+				_los_ramp_timer += delta
+				if _los_ramp_timer > CHASE_LOS_RAMP_DELAY:
+					var ramp_t := clampf((_los_ramp_timer - CHASE_LOS_RAMP_DELAY) / CHASE_LOS_RAMP_DURATION, 0.0, 1.0)
+					speed = maxf(speed, lerpf(CHASE_SPEED, CHASE_RAMP_SPEED, ramp_t))
+			else:
+				_los_ramp_timer = 0.0
 		if global_position.distance_to(move_target) <= CATCH_DISTANCE and _catch_cooldown <= 0.0:
 			_catch_cooldown = 2.5
 			var caught := _target_player
@@ -259,6 +280,10 @@ func _set_chasing(chasing: bool) -> void:
 	is_chasing = chasing
 	if chasing:
 		_telegraph_timer = SPOT_TELEGRAPH_TIME
+		_chase_elapsed = 0.0
+		_los_ramp_timer = 0.0
+	else:
+		_los_ramp_timer = 0.0
 	if audio_player:
 		var target_stream := sfx_chase if chasing else sfx_hum
 		if audio_player.stream != target_stream:
@@ -284,15 +309,12 @@ func _update_visual_transition(delta: float) -> void:
 		_hair_root.rotation.x = lerpf(deg_to_rad(10.0), deg_to_rad(22.0), _blood_blend)
 
 	if _static_dress_mat:
-		var dirty := Color(0.95, 0.94, 0.90)
-		var bloody := Color(0.55, 0.04, 0.05)
-		_static_dress_mat.albedo_color = dirty.lerp(bloody, _blood_blend)
-		_static_dress_mat.roughness = lerpf(0.92, 0.45, _blood_blend)
+		_static_dress_mat.set_shader_parameter("blood_blend", _blood_blend)
 
 	if _eye_mat:
 		_eye_mat.emission_enabled = true
-		_eye_mat.emission = Color(0.7, 0.75, 0.8).lerp(Color(1.0, 0.08, 0.08), _blood_blend)
-		_eye_mat.emission_energy_multiplier = lerpf(0.35, 3.2, _blood_blend)
+		_eye_mat.emission = Color(0.45, 0.48, 0.52).lerp(Color(0.38, 0.04, 0.03), _blood_blend)
+		_eye_mat.emission_energy_multiplier = lerpf(0.12, 0.55, _blood_blend)
 
 	if visual_root:
 		# Pure rigid floating motion — NO limb/body animation at all
@@ -432,6 +454,25 @@ func _make_cloth_mat(base_col: Color, blood_col: Color, sway_str: float, mesh_h:
 	return mat
 
 
+static var _cached_face_normal: Texture2D = null
+
+
+static func _get_or_build_face_normal(src_tex: Texture2D) -> Texture2D:
+	if _cached_face_normal != null:
+		return _cached_face_normal
+	if src_tex == null:
+		return null
+	var img := src_tex.get_image()
+	if img == null or img.is_empty():
+		return null
+	img = img.duplicate()
+	if img.get_width() > 256 or img.get_height() > 256:
+		img.resize(256, 256, Image.INTERPOLATE_BILINEAR)
+	img.bump_map_to_normal_map(3.5)
+	_cached_face_normal = ImageTexture.create_from_image(img)
+	return _cached_face_normal
+
+
 func _load_disk_texture(res_path: String) -> Texture2D:
 	var abs_path := ProjectSettings.globalize_path(res_path)
 	if FileAccess.file_exists(abs_path):
@@ -455,40 +496,137 @@ func _build_visual_model() -> void:
 	var cloth_tex := _load_disk_texture("res://assets/characters/pontianak_cloth.png")
 	var blood_tex := _load_disk_texture("res://assets/characters/pontianak_blood_mask.png")
 
-	var mat_skin := StandardMaterial3D.new()
-	mat_skin.albedo_color = Color(0.92, 0.94, 0.90) if face_tex else Color(0.55, 0.58, 0.52)
-	mat_skin.albedo_texture = face_tex
+	var face_normal_tex := _get_or_build_face_normal(face_rough_tex if face_rough_tex else face_tex)
+	var face_sh := Shader.new()
+	face_sh.code = """shader_type spatial;
+render_mode depth_draw_opaque, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D face_tex : source_color, hint_default_white;
+uniform sampler2D rough_tex : hint_default_white;
+uniform sampler2D normal_tex : hint_normal;
+uniform bool has_face_tex = false;
+uniform bool has_rough_tex = false;
+uniform bool has_normal_tex = false;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+void fragment() {
+	float base_luma = 0.55;
+	if (has_face_tex) {
+		vec3 ft = texture(face_tex, UV).rgb;
+		base_luma = dot(ft, vec3(0.3, 0.59, 0.11));
+	}
+	float r_val = has_rough_tex ? texture(rough_tex, UV).r : 0.7;
+
+	// Multi-scale rot & bruised flesh mottling
+	float n1 = vnoise(UV * 14.0);
+	float n2 = vnoise(UV * 36.0);
+	float rot_blotch = smoothstep(0.32, 0.76, n1 * 0.65 + n2 * 0.35);
+
+	// Base rotting darker bloody red flesh
+	vec3 deep_rot = vec3(0.055, 0.004, 0.006);
+	vec3 bruised_red = vec3(0.18, 0.015, 0.016);
+	vec3 raw_flesh = vec3(0.24, 0.010, 0.012);
+	vec3 skin_col = mix(deep_rot, bruised_red, clamp(base_luma * 1.25, 0.0, 1.0));
+	skin_col = mix(skin_col, deep_rot * 1.05, rot_blotch * 0.55);
+
+	// Peeling skin patches: torn dead edges exposing raw wet bloody flesh underneath
+	float peel_field = vnoise(UV * 9.5 + vec2(3.1, 7.4)) * 0.7 + n2 * 0.3;
+	float exposed_raw = smoothstep(0.62, 0.70, peel_field);
+	float peel_lip = smoothstep(0.56, 0.62, peel_field) * (1.0 - exposed_raw);
+	vec3 dead_peel_edge = vec3(0.14, 0.048, 0.042);
+	skin_col = mix(skin_col, dead_peel_edge, peel_lip * 0.85);
+	skin_col = mix(skin_col, raw_flesh, exposed_raw * 0.92);
+
+	// Jagged dark bloody red scratches across face
+	vec2 s_uv1 = vec2(UV.x * 22.0 + UV.y * 14.0, UV.y * 6.0);
+	float scratch1 = 1.0 - smoothstep(0.0, 0.08, abs(fract(s_uv1.x + vnoise(UV * 18.0) * 0.35) - 0.5));
+	float scratch_mask1 = smoothstep(0.48, 0.78, vnoise(UV * 7.0 + vec2(1.7, 2.3)));
+	vec2 s_uv2 = vec2(UV.x * 16.0 - UV.y * 19.0, UV.y * 5.0);
+	float scratch2 = 1.0 - smoothstep(0.0, 0.07, abs(fract(s_uv2.x + vnoise(UV * 24.0) * 0.3) - 0.5));
+	float scratch_mask2 = smoothstep(0.54, 0.82, vnoise(UV * 8.5 + vec2(9.2, 4.1)));
+	float scratches = clamp(scratch1 * scratch_mask1 + scratch2 * scratch_mask2, 0.0, 1.0);
+	skin_col = mix(skin_col, vec3(0.10, 0.002, 0.004), scratches * 0.92);
+
+	ALBEDO = skin_col;
+	ROUGHNESS = mix(clamp(0.68 + r_val * 0.28, 0.45, 0.96), 0.24, clamp(exposed_raw + scratches * 0.75, 0.0, 1.0));
+	SPECULAR = mix(0.08, 0.36, clamp(exposed_raw + scratches * 0.6, 0.0, 1.0));
+	if (has_normal_tex) {
+		NORMAL_MAP = texture(normal_tex, UV).rgb;
+		NORMAL_MAP_DEPTH = 2.6;
+	}
+}
+"""
+	var mat_skin := ShaderMaterial.new()
+	mat_skin.shader = face_sh
+	if face_tex:
+		mat_skin.set_shader_parameter("face_tex", face_tex)
+		mat_skin.set_shader_parameter("has_face_tex", true)
 	if face_rough_tex:
-		mat_skin.roughness_texture = face_rough_tex
-		mat_skin.roughness = 1.0
-	else:
-		mat_skin.roughness = 0.85
+		mat_skin.set_shader_parameter("rough_tex", face_rough_tex)
+		mat_skin.set_shader_parameter("has_rough_tex", true)
+	if face_normal_tex:
+		mat_skin.set_shader_parameter("normal_tex", face_normal_tex)
+		mat_skin.set_shader_parameter("has_normal_tex", true)
 
 	var mat_gore := StandardMaterial3D.new()
-	mat_gore.albedo_color = Color(0.28, 0.012, 0.018)
-	mat_gore.roughness = 0.16
-	mat_gore.specular = 0.75
+	mat_gore.albedo_color = Color(0.34, 0.012, 0.016)
+	mat_gore.roughness = 0.30
+	mat_gore.metallic_specular = 0.32
+	mat_gore.metallic = 0.0
+
+	var mat_clot := StandardMaterial3D.new()
+	mat_clot.albedo_color = Color(0.16, 0.01, 0.015)
+	mat_clot.roughness = 0.50
 
 	var mat_socket := StandardMaterial3D.new()
 	mat_socket.albedo_color = Color(0.03, 0.02, 0.03)
 	mat_socket.roughness = 1.0
 
 	_eye_mat = StandardMaterial3D.new()
-	_eye_mat.albedo_color = Color(0.9, 0.9, 0.9)
+	_eye_mat.albedo_color = Color(0.10, 0.03, 0.03)
 	_eye_mat.emission_enabled = true
-	_eye_mat.emission = Color(0.7, 0.75, 0.8)
-	_eye_mat.emission_energy_multiplier = 0.35
+	_eye_mat.emission = Color(0.32, 0.04, 0.03)
+	_eye_mat.emission_energy_multiplier = 0.15
 
-	_static_dress_mat = StandardMaterial3D.new()
-	_static_dress_mat.albedo_color = Color(0.95, 0.94, 0.90)
-	_static_dress_mat.albedo_texture = cloth_tex
-	_static_dress_mat.roughness = 0.92
+	_static_dress_mat = ShaderMaterial.new()
+	_static_dress_mat.shader = GHOST_CLOTH_SHADER
+	_static_dress_mat.set_shader_parameter("base_color", Color(0.95, 0.94, 0.90, 1.0))
+	_static_dress_mat.set_shader_parameter("blood_color", Color(0.28, 0.015, 0.02, 1.0))
+	_static_dress_mat.set_shader_parameter("blood_blend", 0.0)
+	_static_dress_mat.set_shader_parameter("sway_strength", 0.0)
+	_static_dress_mat.set_shader_parameter("stream_back", 0.0)
+	_static_dress_mat.set_shader_parameter("mesh_height", 0.46)
+	_static_dress_mat.set_shader_parameter("uv_y_offset", 0.0)
+	_static_dress_mat.set_shader_parameter("uv_y_scale", 0.28)
+	if cloth_tex:
+		_static_dress_mat.set_shader_parameter("cloth_tex", cloth_tex)
+		_static_dress_mat.set_shader_parameter("use_textures", true)
+	if blood_tex:
+		_static_dress_mat.set_shader_parameter("blood_mask", blood_tex)
 
 	var mat_hair_static := StandardMaterial3D.new()
 	mat_hair_static.albedo_color = Color(0.04, 0.04, 0.05)
 	mat_hair_static.roughness = 0.9
 
-	var mat_dress := _make_cloth_mat(Color(0.95, 0.94, 0.90, 1.0), Color(0.45, 0.02, 0.03, 1.0), 0.032, 1.28)
+	var mat_dress := _make_cloth_mat(Color(0.95, 0.94, 0.90, 1.0), Color(0.28, 0.015, 0.02, 1.0), 0.032, 1.28)
+	mat_dress.set_shader_parameter("uv_y_offset", 0.26)
+	mat_dress.set_shader_parameter("uv_y_scale", 0.74)
 	if cloth_tex:
 		mat_dress.set_shader_parameter("cloth_tex", cloth_tex)
 		mat_dress.set_shader_parameter("use_textures", true)
@@ -590,17 +728,17 @@ func _build_visual_model() -> void:
 	_jaw_pivot.add_child(jaw)
 
 	var mat_sclera := StandardMaterial3D.new()
-	mat_sclera.albedo_color = Color(0.95, 0.90, 0.88) if eye_tex else Color(0.86, 0.72, 0.68)
+	mat_sclera.albedo_color = Color(0.66, 0.56, 0.52) if eye_tex else Color(0.54, 0.38, 0.36)
 	mat_sclera.albedo_texture = eye_tex
-	mat_sclera.roughness = 0.16
-	mat_sclera.specular = 0.75
+	mat_sclera.roughness = 0.22
+	mat_sclera.metallic_specular = 0.45
 	mat_sclera.emission_enabled = true
-	mat_sclera.emission = Color(0.22, 0.10, 0.08)
-	mat_sclera.emission_energy_multiplier = 0.30
+	mat_sclera.emission = Color(0.16, 0.03, 0.02)
+	mat_sclera.emission_energy_multiplier = 0.08
 
 	var mat_tooth := StandardMaterial3D.new()
-	mat_tooth.albedo_color = Color(0.76, 0.68, 0.52)
-	mat_tooth.roughness = 0.45
+	mat_tooth.albedo_color = Color(0.58, 0.44, 0.32)
+	mat_tooth.roughness = 0.40
 
 	var mat_iris := StandardMaterial3D.new()
 	mat_iris.albedo_color = Color(0.03, 0.02, 0.02)
@@ -650,6 +788,70 @@ func _build_visual_model() -> void:
 		pupil.material_override = _eye_mat
 		pupil.position = Vector3(0.0, 0.0, -0.026)
 		eye_pivot.add_child(pupil)
+
+		# Bloody tears & raw streaks running down from sunken eye sockets
+		var tear_main := MeshInstance3D.new()
+		var tear_m := CapsuleMesh.new()
+		tear_m.radius = 0.0042
+		tear_m.height = 0.082
+		tear_main.mesh = tear_m
+		tear_main.material_override = mat_clot
+		tear_main.position = Vector3(side * 0.032, eye_y - 0.046, -0.084)
+		tear_main.rotation = Vector3(deg_to_rad(-10.0), 0.0, side * deg_to_rad(6.0))
+		head_group.add_child(tear_main)
+
+		var tear_side := MeshInstance3D.new()
+		var ts_m := CapsuleMesh.new()
+		ts_m.radius = 0.0028
+		ts_m.height = 0.052
+		tear_side.mesh = ts_m
+		tear_side.material_override = mat_gore
+		tear_side.position = Vector3(side * 0.042, eye_y - 0.035, -0.079)
+		tear_side.rotation = Vector3(deg_to_rad(-8.0), 0.0, side * deg_to_rad(14.0))
+		head_group.add_child(tear_side)
+
+	# Deep torn cheek gash + wet clotted gore on left cheek
+	var cheek_gash := MeshInstance3D.new()
+	var cg_m := CapsuleMesh.new()
+	cg_m.radius = 0.0052
+	cg_m.height = 0.074
+	cheek_gash.mesh = cg_m
+	cheek_gash.material_override = mat_gore
+	cheek_gash.position = Vector3(-0.044, -0.045, -0.068)
+	cheek_gash.rotation = Vector3(deg_to_rad(12.0), deg_to_rad(-22.0), deg_to_rad(42.0))
+	head_group.add_child(cheek_gash)
+
+	var cheek_clot := MeshInstance3D.new()
+	var cc_gash := CapsuleMesh.new()
+	cc_gash.radius = 0.0075
+	cc_gash.height = 0.080
+	cheek_clot.mesh = cc_gash
+	cheek_clot.material_override = mat_clot
+	cheek_clot.position = Vector3(-0.042, -0.046, -0.065)
+	cheek_clot.rotation = Vector3(deg_to_rad(12.0), deg_to_rad(-22.0), deg_to_rad(42.0))
+	head_group.add_child(cheek_clot)
+
+	# Blood pouring from mouth corners down onto chin & jaw
+	for side in [-1.0, 1.0]:
+		var mouth_drip := MeshInstance3D.new()
+		var md_m := CapsuleMesh.new()
+		md_m.radius = 0.008
+		md_m.height = 0.095
+		mouth_drip.mesh = md_m
+		mouth_drip.material_override = mat_gore
+		mouth_drip.position = Vector3(side * 0.022, -0.142, -0.068)
+		mouth_drip.rotation = Vector3(deg_to_rad(-8.0), 0.0, side * deg_to_rad(-6.0))
+		_jaw_pivot.add_child(mouth_drip)
+
+	var chin_gore := MeshInstance3D.new()
+	var chg_m := SphereMesh.new()
+	chg_m.radius = 0.026
+	chg_m.height = 0.065
+	chin_gore.mesh = chg_m
+	chin_gore.material_override = mat_gore
+	chin_gore.position = Vector3(0.0, -0.168, -0.056)
+	chin_gore.scale = Vector3(1.15, 0.85, 0.72)
+	_jaw_pivot.add_child(chin_gore)
 
 	# Raw bloody rim + long vertically stretched gaping mouth downwards
 	var mouth_rim := MeshInstance3D.new()

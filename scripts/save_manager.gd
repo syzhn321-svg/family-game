@@ -17,7 +17,7 @@ const CHAPTERS: Array[Dictionary] = [
 	{
 		"id": 1,
 		"title": "Chapter 1: The Midnight Return",
-		"subtitle": "Laluan 189 • Jambatan Tok Bali to Kandiez Beach Resort",
+		"subtitle": "The Midnight Return • Solo Story Campaign",
 		"scene": "res://scenes/story_drive.tscn"
 	},
 	{
@@ -193,6 +193,94 @@ func set_player_name(p_name: String) -> void:
 func has_player_name() -> bool:
 	var n: String = get_player_name()
 	return not n.is_empty() and n.to_lower() != "player"
+
+
+const DEFAULT_CUSTOM_AVATAR := {
+	"gender": 0,         # 0 = Male, 1 = Female
+	"skin": 1,
+	"skin_color": "#d6a682",
+	"face_style": 0,     # 0..10: Calm, Stern, Tired, Cheerful, Scared, Derp, Shocked, Smug, Gremlin, Silly Wink, Dizzy
+	"hair_style": 0,     # 0..11: Short, Parted, Long, Bald, Afro, Spiky, Mohawk, Ponytail, Pigtails, Curly Bob, Pompadour, Bowl Cut
+	"hair_color": "#1c1c21",
+	"top_style": 0,      # 0..6: Tee, Hoodie, Jacket, Hi-Vis Vest, Tuxedo, Hospital Gown, Cardboard Armor
+	"top_color": "#24344d",
+	"pants_color": "#1c2438",
+	"accessory": 0,      # 0..18: None, Hats/Helmets/Masks, Glasses/Shades, Halo/Horns, Backpack/Jetpack
+}
+
+
+func get_custom_avatar() -> Dictionary:
+	var result := DEFAULT_CUSTOM_AVATAR.duplicate()
+	var saved = profile_data.get("custom_avatar", null)
+	if saved is Dictionary:
+		for k in DEFAULT_CUSTOM_AVATAR:
+			if saved.has(k):
+				result[k] = saved[k]
+	return result
+
+
+func set_custom_avatar(avatar: Dictionary) -> void:
+	var clean := DEFAULT_CUSTOM_AVATAR.duplicate()
+	for k in DEFAULT_CUSTOM_AVATAR:
+		if avatar.has(k):
+			clean[k] = avatar[k]
+	profile_data["custom_avatar"] = clean
+	_save_profile()
+
+
+const MAX_SAVED_AVATARS: int = 3
+
+
+func get_saved_avatars() -> Array:
+	var raw = profile_data.get("saved_avatars", [])
+	var out: Array = []
+	if raw is Array:
+		for i in range(mini(raw.size(), MAX_SAVED_AVATARS)):
+			out.append(raw[i])
+	while out.size() < MAX_SAVED_AVATARS:
+		out.append(null)
+	return out
+
+
+func save_avatar_slot(slot_idx: int, slot_name: String, avatar: Dictionary) -> void:
+	if slot_idx < 0 or slot_idx >= MAX_SAVED_AVATARS:
+		return
+	var slots := get_saved_avatars()
+	var clean := DEFAULT_CUSTOM_AVATAR.duplicate()
+	for k in DEFAULT_CUSTOM_AVATAR:
+		if avatar.has(k):
+			clean[k] = avatar[k]
+	var clean_name := slot_name.strip_edges()
+	if clean_name.is_empty():
+		clean_name = "Survivor %d" % (slot_idx + 1)
+	slots[slot_idx] = { "name": clean_name.left(20), "avatar": clean }
+	profile_data["saved_avatars"] = slots
+	profile_data["active_avatar_slot"] = slot_idx
+	profile_data["custom_avatar"] = clean
+	_save_profile()
+
+
+func get_active_avatar_slot() -> int:
+	return int(profile_data.get("active_avatar_slot", 0))
+
+
+func set_active_avatar_slot(slot_idx: int) -> void:
+	if slot_idx < 0 or slot_idx >= MAX_SAVED_AVATARS:
+		return
+	profile_data["active_avatar_slot"] = slot_idx
+	var slots := get_saved_avatars()
+	if slots[slot_idx] is Dictionary and slots[slot_idx].get("avatar") is Dictionary:
+		profile_data["custom_avatar"] = (slots[slot_idx]["avatar"] as Dictionary).duplicate()
+	_save_profile()
+
+
+func delete_avatar_slot(slot_idx: int) -> void:
+	if slot_idx < 0 or slot_idx >= MAX_SAVED_AVATARS:
+		return
+	var slots := get_saved_avatars()
+	slots[slot_idx] = null
+	profile_data["saved_avatars"] = slots
+	_save_profile()
 
 
 func _save_profile() -> void:

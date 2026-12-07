@@ -454,12 +454,14 @@ func _build_main_gate(parent: Node3D, z_pos: float, left_x: float, right_x: floa
 
 	# Left Gate leaf hinged at left pillar, extending +X toward center
 	var gate_l := _create_iron_gate_leaf(leaf_w, leaf_h, leaf_thick)
+	gate_l.name = "GateLeafLeft"
 	gate_l.position = Vector3(left_x + 0.25, 0.05, z_pos)
 	gate_l.rotation_degrees.y = 0.0
 	gate_root.add_child(gate_l)
 
 	# Right Gate leaf hinged at right pillar, rotated 180 deg so it extends -X toward center
 	var gate_r := _create_iron_gate_leaf(leaf_w, leaf_h, leaf_thick)
+	gate_r.name = "GateLeafRight"
 	gate_r.position = Vector3(right_x - 0.25, 0.05, z_pos)
 	gate_r.rotation_degrees.y = 180.0
 	gate_root.add_child(gate_r)
@@ -919,6 +921,7 @@ func _build_basement_cellar(parent: Node3D) -> void:
 
 			var cell_door := CELLAR_DOOR_SCRIPT.new()
 			cell_door.name = "CellDoor_%d" % door_idx
+			cell_door.cell_index = door_idx - 1
 			cell_door.position = Vector3(door_x, floor_y, cz)
 			cellar.add_child(cell_door)
 			cell_door.setup(door_w, 2.38, swing_sign, mat_metal_dark, brass_mat)

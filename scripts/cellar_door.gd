@@ -8,6 +8,7 @@ extends StaticBody3D
 var door_width: float = 1.40
 var door_height: float = 2.38
 var swing_dir: float = 1.0  # +1.0 swings North (-Z), -1.0 swings South (+Z)
+var cell_index: int = -1
 
 var is_locked: bool = true
 var is_open: bool = false
@@ -100,9 +101,59 @@ func get_interact_prompt() -> String:
 
 
 func get_interact_prompt_for(actor: Node) -> String:
-	if is_locked and _actor_needs_flashlight(actor):
-		return ""
+	if is_locked:
+		if _actor_needs_flashlight(actor):
+			return ""
+		if _is_actor_inside_cell(actor):
+			if _has_unpicked_cell_flashlight():
+				return ""
+		else:
+			var occupant := _get_occupant_inside_cell(actor)
+			if occupant == null:
+				return ""
+			if _actor_needs_flashlight(occupant) or _has_unpicked_cell_flashlight():
+				return ""
 	return get_interact_prompt()
+
+
+func _get_resolved_cell_index() -> int:
+	if cell_index >= 0:
+		return cell_index
+	var n_str := str(name)
+	if n_str.begins_with("CellDoor_"):
+		return int(n_str.trim_prefix("CellDoor_")) - 1
+	return -1
+
+
+func _is_actor_inside_cell(actor: Node) -> bool:
+	if actor == null or not (actor is Node3D):
+		return false
+	var pos: Vector3 = (actor as Node3D).global_position
+	var door_pos: Vector3 = global_position
+	var inside_z: bool = (pos.z < door_pos.z - 0.05) if swing_dir > 0.0 else (pos.z > door_pos.z + 0.05)
+	var inside_x: bool = (pos.x >= door_pos.x - 2.35) and (pos.x <= door_pos.x + door_width + 0.25)
+	return inside_z and inside_x
+
+
+func _has_unpicked_cell_flashlight() -> bool:
+	var c_idx := _get_resolved_cell_index()
+	if c_idx < 0 or get_parent() == null:
+		return false
+	var pickup := get_parent().get_node_or_null("CellFlashlight_%d" % c_idx)
+	return pickup != null and is_instance_valid(pickup) and not pickup.is_queued_for_deletion() and not bool(pickup.get("_consumed"))
+
+
+func _get_occupant_inside_cell(exclude_actor: Node = null) -> Node:
+	if not is_inside_tree():
+		return null
+	for p in get_tree().get_nodes_in_group("players"):
+		if not is_instance_valid(p) or p.is_queued_for_deletion() or p == exclude_actor:
+			continue
+		if p.get("life_state") != null and int(p.get("life_state")) == 2:
+			continue
+		if _is_actor_inside_cell(p):
+			return p
+	return null
 
 
 func _actor_needs_flashlight(actor: Node) -> bool:
@@ -125,6 +176,28 @@ func interact(actor: Node = null) -> void:
 			if actor.has_method("show_hint_notice"):
 				actor.show_hint_notice("Too dark to pick the lock, pick up your flashlight first!")
 			return
+		if _is_actor_inside_cell(actor):
+			if _has_unpicked_cell_flashlight():
+				_play_sfx(_sfx_rattle, randf_range(0.92, 1.06))
+				_jiggle_door()
+				if actor.has_method("show_hint_notice"):
+					actor.show_hint_notice("Too dark to pick the lock, pick up your flashlight first!")
+				return
+		else:
+			var occupant := _get_occupant_inside_cell(actor)
+			if occupant == null:
+				_play_sfx(_sfx_rattle, randf_range(0.92, 1.06))
+				_jiggle_door()
+				if actor.has_method("show_hint_notice"):
+					actor.show_hint_notice("This cell is empty.")
+				return
+			if _actor_needs_flashlight(occupant) or _has_unpicked_cell_flashlight():
+				_play_sfx(_sfx_rattle, randf_range(0.92, 1.06))
+				_jiggle_door()
+				var occ_name: String = str(occupant.get("player_name")) if occupant.get("player_name") != null else "the player inside"
+				if actor.has_method("show_hint_notice"):
+					actor.show_hint_notice("Wait for %s to pick up their flashlight first!" % occ_name)
+				return
 		if _ui_layer != null and is_instance_valid(_ui_layer):
 			return
 		_open_lockpick_ui(actor)
@@ -187,6 +260,16 @@ func _set_open(open_state: bool) -> void:
 	)
 
 
+func close_for_new_day() -> void:
+	# Keep unlocked doors unlocked; just snap them closed for the new day.
+	if _tween and is_instance_valid(_tween):
+		_tween.kill()
+	is_open = false
+	rotation.y = 0.0
+	if _col_shape and is_instance_valid(_col_shape):
+		_col_shape.disabled = false
+
+
 func _jiggle_door() -> void:
 	if _tween and is_instance_valid(_tween):
 		_tween.kill()
@@ -198,8 +281,9 @@ func _jiggle_door() -> void:
 
 func _open_lockpick_ui(actor: Node) -> void:
 	_picking_actor = actor
+	var lock_pos: Vector3 = _padlock_node.global_position if (_padlock_node and is_instance_valid(_padlock_node)) else (global_position + Vector3(door_width - 0.12, 0.96, 0.0))
 	if actor.has_method("set_lockpicking"):
-		actor.set_lockpicking(true)
+		actor.set_lockpicking(true, lock_pos)
 
 	_pins_set = 0
 	_needle_t = 0.15
@@ -225,11 +309,11 @@ func _open_lockpick_ui(actor: Node) -> void:
 		else:
 			is_touch = OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
 
-	# Dim the background to focus fully on lockpicking and make the entire screen interactive
+	# Semi-transparent dark backdrop so the player's crouched hands-to-lock animation stays visible behind the tumbler ring
 	var backdrop := ColorRect.new()
 	backdrop.name = "LockpickFocusBackdrop"
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.02, 0.025, 0.035, 0.84)
+	backdrop.color = Color(0.02, 0.025, 0.035, 0.36)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventScreenTouch and ev.pressed:

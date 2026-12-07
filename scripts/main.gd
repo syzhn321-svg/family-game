@@ -13,6 +13,7 @@ const PONTIANAK_SCENE := preload("res://scenes/pontianak.tscn")
 const POCONG_SCENE := preload("res://scenes/pocong.tscn")
 const INTRO_CUTSCENE_SCRIPT := preload("res://scripts/intro_cutscene.gd")
 const FLASHLIGHT_PICKUP_SCRIPT := preload("res://scripts/flashlight_pickup.gd")
+const SANITY_PILLS_PICKUP_SCRIPT := preload("res://scripts/sanity_pills_pickup.gd")
 const RETRO_VHS_SHADER := preload("res://shaders/retro_vhs.gdshader")
 
 signal enemy_revealed_changed(revealed: bool, reason: String)
@@ -31,6 +32,15 @@ const CELLAR_PICKUP_POINTS: Array[Vector3] = [
 	Vector3(7.85, -3.20, 16.15),  # Inside Cell 4 beside CellDoor_4
 ]
 
+const SANITY_PILLS_POINTS: Array[Vector3] = [
+	Vector3(5.90, -3.20, 14.20),  # Basement Cellar central corridor
+	Vector3(-3.30, 0.64, 0.90),   # Room 2 Bathroom near wash basin
+	Vector3(-1.95, 1.19, -7.50),  # Room 1 Master Bedroom Nightstand
+	Vector3(23.20, 1.54, 5.20),   # Room 10 Dining Room Sideboard
+	Vector3(13.50, 1.40, 20.40),  # Room 12 Bedroom Study Desk
+	Vector3(38.10, 1.54, 17.50),  # Room 16 Kitchen Counter
+]
+
 var house_env: Node = null
 var pontianak_node: Node = null
 var pocong_node: Node = null
@@ -41,16 +51,19 @@ var enemy_revealed: bool = false
 var _enemy_reveal_timer: Timer = null
 var _spawn_slot: int = 0
 var _shuffled_cell_indices: Array[int] = [0, 1, 2, 3]
+var _occupied_cells: Dictionary = {}
 var _cell_pickups: Dictionary = {}
 var current_day: int = 1
 const MAX_DAYS: int = 3
 var _day_transition_active: bool = false
 var _clients_in_world: Dictionary = {1: true}
 var _world_players_spawned: bool = false
+var _dropped_item_seq: int = 0
 var _waiting_cam: Camera3D = null
 var _waiting_overlay: CanvasLayer = null  # cell_idx -> {"mode": String, "owner": int}
 var _retro_layer: CanvasLayer = null
 var _retro_rect: ColorRect = null
+var _is_exiting_scene: bool = false
 
 
 func _ready() -> void:
@@ -75,8 +88,12 @@ func _ready() -> void:
 	_apply_host_environment_settings()
 	_setup_retro_filter()
 	_spawn_enemies()
-	if players_container and not players_container.child_entered_tree.is_connected(_on_player_node_added):
-		players_container.child_entered_tree.connect(_on_player_node_added)
+	_spawn_sanity_pills()
+	if players_container:
+		if not players_container.child_entered_tree.is_connected(_on_player_node_added):
+			players_container.child_entered_tree.connect(_on_player_node_added)
+		if not players_container.child_exiting_tree.is_connected(_on_player_node_exiting):
+			players_container.child_exiting_tree.connect(_on_player_node_exiting)
 	if multiplayer_spawner:
 		multiplayer_spawner.spawn_function = Callable(self, "_custom_spawn_player")
 	_start_intro_cutscene()
@@ -165,8 +182,26 @@ func _spawn_all_lobby_players() -> void:
 
 
 func _exit_tree() -> void:
+	_is_exiting_scene = true
 	if Engine.is_editor_hint():
 		return
+	if players_container and is_instance_valid(players_container):
+		if players_container.child_entered_tree.is_connected(_on_player_node_added):
+			players_container.child_entered_tree.disconnect(_on_player_node_added)
+		if players_container.child_exiting_tree.is_connected(_on_player_node_exiting):
+			players_container.child_exiting_tree.disconnect(_on_player_node_exiting)
+	var net := get_node_or_null("/root/NetworkManager")
+	if net:
+		if net.player_disconnected.is_connected(_on_player_disconnected):
+			net.player_disconnected.disconnect(_on_player_disconnected)
+		if net.has_signal("player_left") and net.player_left.is_connected(_on_player_left):
+			net.player_left.disconnect(_on_player_left)
+		if net.server_disconnected.is_connected(_on_server_disconnected):
+			net.server_disconnected.disconnect(_on_server_disconnected)
+		if net.player_connected.is_connected(_on_player_connected):
+			net.player_connected.disconnect(_on_player_connected)
+		if net.has_signal("visual_presets_changed") and net.visual_presets_changed.is_connected(_apply_visual_presets):
+			net.visual_presets_changed.disconnect(_apply_visual_presets)
 	var vp := get_viewport()
 	if vp:
 		vp.scaling_3d_scale = 1.0
@@ -197,18 +232,18 @@ func _apply_visual_presets() -> void:
 	var scale_preset: String = str(net.get_render_scale_preset()) if (net and net.has_method("get_render_scale_preset")) else "Normal"
 	var vhs_preset: String = str(net.get_vhs_preset()) if (net and net.has_method("get_vhs_preset")) else "Normal"
 
-	var scale_val := 0.50
+	var scale_val := 0.35
 	var snap_enabled := true
 	match scale_preset:
 		"Native":
 			scale_val = 1.0
 			snap_enabled = false
 		"High":
-			scale_val = 0.75
+			scale_val = 0.55
 		"Low":
-			scale_val = 0.35
+			scale_val = 0.22
 		_:
-			scale_val = 0.50
+			scale_val = 0.35
 
 	var vhs_enabled := (vhs_preset != "Off")
 	var mat := _retro_rect.material as ShaderMaterial if _retro_rect else null
@@ -221,26 +256,26 @@ func _apply_visual_presets() -> void:
 		mat.set_shader_parameter("pixel_height", virt_h)
 		match vhs_preset:
 			"Light":
-				mat.set_shader_parameter("color_levels", 48.0)
-				mat.set_shader_parameter("dither_strength", 0.35)
-				mat.set_shader_parameter("chromatic_aberration", 0.0009)
-				mat.set_shader_parameter("scanline_strength", 0.035)
-				mat.set_shader_parameter("noise_strength", 0.012)
-				mat.set_shader_parameter("vignette_strength", 0.18)
+				mat.set_shader_parameter("color_levels", 32.0)
+				mat.set_shader_parameter("dither_strength", 0.45)
+				mat.set_shader_parameter("chromatic_aberration", 0.0012)
+				mat.set_shader_parameter("scanline_strength", 0.055)
+				mat.set_shader_parameter("noise_strength", 0.018)
+				mat.set_shader_parameter("vignette_strength", 0.22)
 			"Heavy":
+				mat.set_shader_parameter("color_levels", 14.0)
+				mat.set_shader_parameter("dither_strength", 1.0)
+				mat.set_shader_parameter("chromatic_aberration", 0.0038)
+				mat.set_shader_parameter("scanline_strength", 0.16)
+				mat.set_shader_parameter("noise_strength", 0.058)
+				mat.set_shader_parameter("vignette_strength", 0.48)
+			_:
 				mat.set_shader_parameter("color_levels", 20.0)
 				mat.set_shader_parameter("dither_strength", 0.80)
 				mat.set_shader_parameter("chromatic_aberration", 0.0024)
 				mat.set_shader_parameter("scanline_strength", 0.11)
 				mat.set_shader_parameter("noise_strength", 0.038)
 				mat.set_shader_parameter("vignette_strength", 0.36)
-			_:
-				mat.set_shader_parameter("color_levels", 32.0)
-				mat.set_shader_parameter("dither_strength", 0.55)
-				mat.set_shader_parameter("chromatic_aberration", 0.0014)
-				mat.set_shader_parameter("scanline_strength", 0.06)
-				mat.set_shader_parameter("noise_strength", 0.022)
-				mat.set_shader_parameter("vignette_strength", 0.26)
 
 	if _retro_layer and is_instance_valid(_retro_layer):
 		_retro_layer.visible = snap_enabled or vhs_enabled
@@ -331,6 +366,15 @@ func _on_player_node_added(node: Node) -> void:
 
 
 func _on_intro_cutscene_finished() -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	var max_days: int = int(net.host_settings.get("max_days", 3)) if net else MAX_DAYS
+	var day_layer := _show_day_banner(_get_day_title(1, max_days))
+	await get_tree().create_timer(2.2).timeout
+	if _is_exiting_scene or not is_inside_tree():
+		return
+	if day_layer and is_instance_valid(day_layer):
+		day_layer.queue_free()
+
 	intro_active = false
 	var found_local := false
 	if is_instance_valid(players_container):
@@ -443,11 +487,31 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 
 
 func _on_player_disconnected(peer_id: int) -> void:
-	if not is_instance_valid(players_container):
+	_clients_in_world.erase(peer_id)
+	for c_idx in _occupied_cells.keys():
+		if int(_occupied_cells[c_idx]) == peer_id:
+			_occupied_cells.erase(c_idx)
+	if is_instance_valid(players_container):
+		var player_node := players_container.get_node_or_null(str(peer_id))
+		if player_node and is_instance_valid(player_node):
+			player_node.set("flashlight_is_on", false)
+			player_node.set("has_flashlight", false)
+			if player_node.is_in_group("players"):
+				player_node.remove_from_group("players")
+			player_node.queue_free()
+	var is_offline_mp := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline_mp and multiplayer.is_server():
+		_rpc_remove_player_flashlights.rpc(peer_id)
+	else:
+		_remove_player_flashlights_local(peer_id)
+	if not _is_exiting_scene and is_inside_tree() and not is_queued_for_deletion():
+		call_deferred("on_player_life_changed")
+
+
+func _on_player_node_exiting(_node: Node) -> void:
+	if _is_exiting_scene or not is_inside_tree() or is_queued_for_deletion():
 		return
-	var player_node := players_container.get_node_or_null(str(peer_id))
-	if player_node and is_instance_valid(player_node):
-		player_node.queue_free()
+	call_deferred("on_player_life_changed")
 
 
 func _on_player_left(_peer_id: int, player_name: String) -> void:
@@ -509,6 +573,8 @@ func _custom_spawn_player(data: Variant) -> Node:
 	player.flashlight_is_on = false
 	player.character_name = char_to_assign
 	player.set_meta("character_name", char_to_assign)
+	if d.get("avatar") is Dictionary:
+		player.set_meta("custom_avatar", d["avatar"])
 	player.position = cell_pos
 	player.rotation.y = rot_y
 	player.wake_state = 0
@@ -543,11 +609,17 @@ func _spawn_player(peer_id: int) -> void:
 		role_to_assign = "disabled"
 
 	if char_to_assign.is_empty() or char_to_assign == "random":
-		char_to_assign = "Syazril"
+		char_to_assign = "Custom"
 
-	if _spawn_slot > 0 and _spawn_slot % _shuffled_cell_indices.size() == 0:
-		_shuffled_cell_indices.shuffle()
-	var cell_idx: int = _shuffled_cell_indices[_spawn_slot % _shuffled_cell_indices.size()]
+	var avatar_to_assign: Dictionary = {}
+	if net and net.players.has(peer_id) and net.players[peer_id].get("avatar") is Dictionary:
+		avatar_to_assign = net.players[peer_id]["avatar"]
+	elif peer_id == 1:
+		var save_mgr := get_node_or_null("/root/SaveManager")
+		if save_mgr and save_mgr.has_method("get_custom_avatar"):
+			avatar_to_assign = save_mgr.get_custom_avatar()
+
+	var cell_idx: int = _claim_free_shuffled_cell(_occupied_cells, peer_id)
 	_spawn_slot += 1
 	var cell_pos: Vector3 = CELLAR_SPAWN_POINTS[cell_idx]
 	# Face North cells toward +Z corridor (door), South cells toward -Z corridor (door)
@@ -558,6 +630,7 @@ func _spawn_player(peer_id: int) -> void:
 		"player_name": p_name,
 		"role": role_to_assign,
 		"character": char_to_assign,
+		"avatar": avatar_to_assign,
 		"pos": cell_pos,
 		"rot_y": rot_y,
 	}
@@ -600,9 +673,100 @@ func _spawn_cell_flashlight_local(cell_idx: int, mode: String, owner_id: int) ->
 	pickup.setup(mode, owner_id)
 
 
+@rpc("authority", "call_local", "reliable")
+func _rpc_remove_player_flashlights(peer_id: int) -> void:
+	_remove_player_flashlights_local(peer_id)
+
+
+func _remove_player_flashlights_local(peer_id: int) -> void:
+	var cellar_node := get_node_or_null("BasementCellar")
+	for c_idx in _cell_pickups.keys():
+		var info: Dictionary = _cell_pickups[c_idx]
+		if int(info.get("owner", -1)) == peer_id:
+			_cell_pickups.erase(c_idx)
+			if cellar_node:
+				var p := cellar_node.get_node_or_null("CellFlashlight_%d" % int(c_idx))
+				if p and is_instance_valid(p):
+					p.queue_free()
+	if cellar_node:
+		for child in cellar_node.get_children():
+			if is_instance_valid(child) and child.get("owner_peer_id") != null and int(child.get("owner_peer_id")) == peer_id:
+				child.queue_free()
+
+
+func _spawn_sanity_pills() -> void:
+	for child in get_children():
+		if str(child.name).begins_with("Dropped_") and is_instance_valid(child):
+			child.queue_free()
+	for i in range(SANITY_PILLS_POINTS.size()):
+		var p_name := "SanityPills_%d" % i
+		var old_p := get_node_or_null(p_name)
+		if old_p and is_instance_valid(old_p):
+			old_p.queue_free()
+		var pills := SANITY_PILLS_PICKUP_SCRIPT.new()
+		pills.name = p_name
+		pills.position = SANITY_PILLS_POINTS[i]
+		add_child(pills)
+		pills.setup()
+
+
+func _handle_drop_item(player: Node3D, item_id: String = "") -> void:
+	if player == null or not is_instance_valid(player) or item_id.is_empty():
+		return
+	_dropped_item_seq += 1
+	var pid := player.get_multiplayer_authority()
+	var unique_name := "Dropped_%s_%d_%d" % [item_id, pid, _dropped_item_seq]
+
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		fwd = Vector3(0.0, 0.0, -1.0)
+	fwd = fwd.normalized()
+
+	var drop_origin := player.global_position + Vector3(0.0, 0.9, 0.0)
+	var space := get_world_3d().direct_space_state
+	var horiz_query := PhysicsRayQueryParameters3D.create(drop_origin, drop_origin + fwd * 0.95, 1)
+	horiz_query.exclude = [player]
+	var h_hit := space.intersect_ray(horiz_query)
+	var drop_xz := drop_origin + fwd * 0.85
+	if not h_hit.is_empty():
+		var hit_pos: Vector3 = h_hit.get("position", drop_xz)
+		drop_xz = drop_origin.lerp(hit_pos, 0.72)
+
+	var floor_query := PhysicsRayQueryParameters3D.create(drop_xz + Vector3(0.0, 0.2, 0.0), drop_xz + Vector3(0.0, -2.5, 0.0), 1)
+	floor_query.exclude = [player]
+	var f_hit := space.intersect_ray(floor_query)
+	var drop_pos := Vector3(drop_xz.x, player.global_position.y, drop_xz.z)
+	if not f_hit.is_empty():
+		drop_pos = f_hit.get("position", drop_pos)
+
+	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+		_rpc_spawn_dropped_item.rpc(item_id, drop_pos, unique_name)
+	else:
+		_rpc_spawn_dropped_item(item_id, drop_pos, unique_name)
+
+	if is_instance_valid(pontianak_node) and pontianak_node.has_method("alert_to_noise"):
+		pontianak_node.alert_to_noise(drop_pos, 0.7)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_spawn_dropped_item(item_id: String, world_pos: Vector3, unique_name: String) -> void:
+	if get_node_or_null(unique_name) != null:
+		return
+	match item_id:
+		"sanity_pills":
+			var pills := SANITY_PILLS_PICKUP_SCRIPT.new()
+			pills.name = unique_name
+			pills.position = world_pos
+			add_child(pills)
+			pills.setup()
+
+
 @rpc("any_peer", "call_local", "reliable")
 func on_player_life_changed() -> void:
-	if _day_transition_active:
+	if _day_transition_active or _is_exiting_scene or not is_inside_tree() or is_queued_for_deletion():
+		return
+	if multiplayer == null or get_tree() == null:
 		return
 	var is_offline := (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	if not is_offline and not multiplayer.is_server():
@@ -611,11 +775,19 @@ func on_player_life_changed() -> void:
 	var players := get_tree().get_nodes_in_group("players")
 	if players.is_empty():
 		return
+	var valid_count := 0
 	var alive_count := 0
+	var downed_count := 0
 	for p in players:
-		if is_instance_valid(p) and int(p.get("life_state")) == 0:
+		if not is_instance_valid(p) or p.is_queued_for_deletion() or not p.is_inside_tree():
+			continue
+		valid_count += 1
+		var st := int(p.get("life_state"))
+		if st == 0:
 			alive_count += 1
-	if alive_count > 0:
+		elif st == 1:
+			downed_count += 1
+	if valid_count == 0 or alive_count > 0 or downed_count > 0:
 		return
 
 	_day_transition_active = true
@@ -623,10 +795,18 @@ func on_player_life_changed() -> void:
 	var max_days: int = int(net.host_settings.get("max_days", 3)) if net else MAX_DAYS
 	if max_days > 1 and current_day < max_days:
 		var next_day := current_day + 1
+		var day_used_cells: Dictionary = {}
+		var cell_map: Dictionary = {}
+		for p in players:
+			if not is_instance_valid(p) or p.is_queued_for_deletion() or not p.is_inside_tree():
+				continue
+			var auth_id := p.get_multiplayer_authority()
+			cell_map[auth_id] = _claim_free_shuffled_cell(day_used_cells, auth_id)
+		_occupied_cells = day_used_cells.duplicate()
 		if is_offline:
-			_rpc_start_next_day(next_day, max_days)
+			_rpc_start_next_day(next_day, max_days, cell_map)
 		else:
-			_rpc_start_next_day.rpc(next_day, max_days)
+			_rpc_start_next_day.rpc(next_day, max_days, cell_map)
 	else:
 		if is_offline:
 			_rpc_trigger_game_over(current_day, max_days)
@@ -634,12 +814,29 @@ func on_player_life_changed() -> void:
 			_rpc_trigger_game_over.rpc(current_day, max_days)
 
 
+func _claim_free_shuffled_cell(used_cells: Dictionary, peer_id: int) -> int:
+	# Always shuffle all 4 cells, while enforcing strictly 1 player per cell.
+	for existing_cell in used_cells.keys():
+		if int(used_cells[existing_cell]) == peer_id:
+			return int(existing_cell)
+	var candidates := [0, 1, 2, 3]
+	candidates.shuffle()
+	for c in candidates:
+		if not used_cells.has(c):
+			used_cells[c] = peer_id
+			return c
+	# Fallback only if >4 players ever exist
+	return candidates[0]
+
+
 @rpc("authority", "call_local", "reliable")
-func _rpc_start_next_day(next_day: int, max_days: int = 3) -> void:
+func _rpc_start_next_day(next_day: int, max_days: int = 3, cell_map: Dictionary = {}) -> void:
 	current_day = next_day
 	_day_transition_active = true
-	var layer := _show_day_banner("DAY %d FAILED" % (next_day - 1), "Waking up on Day %d of %d..." % [next_day, max_days])
-	await get_tree().create_timer(3.2).timeout
+	var layer := _show_day_banner(_get_day_title(next_day, max_days))
+	await get_tree().create_timer(2.6).timeout
+	if _is_exiting_scene or not is_inside_tree():
+		return
 	if layer and is_instance_valid(layer):
 		layer.queue_free()
 
@@ -647,13 +844,31 @@ func _rpc_start_next_day(next_day: int, max_days: int = 3) -> void:
 	for i in range(players.size()):
 		var p := players[i]
 		if is_instance_valid(p) and p.has_method("reset_for_new_day"):
-			var cell_idx := _shuffled_cell_indices[i % _shuffled_cell_indices.size()]
-			p.reset_for_new_day(CELLAR_SPAWN_POINTS[cell_idx])
+			var auth_id := p.get_multiplayer_authority()
+			var cell_idx: int = int(cell_map.get(auth_id, _shuffled_cell_indices[i % _shuffled_cell_indices.size()]))
+			p.reset_for_new_day(CELLAR_SPAWN_POINTS[cell_idx % CELLAR_SPAWN_POINTS.size()])
+			if not bool(p.get("has_flashlight")) and bool(p.get("flashlight_enabled_by_host")) and str(p.get("flashlight_mode")) != "disabled":
+				_remove_player_flashlights_local(auth_id)
+				var f_mode := str(p.get("flashlight_mode"))
+				_cell_pickups[cell_idx] = {"mode": f_mode, "owner": auth_id}
+				_spawn_cell_flashlight_local(cell_idx, f_mode, auth_id)
 
 	for enemy in get_tree().get_nodes_in_group("pontianak"):
 		if is_instance_valid(enemy) and enemy.has_method("reset_to_roam"):
 			enemy.reset_to_roam()
+	if is_instance_valid(pocong_node) and pocong_node.has_method("reset_to_roam"):
+		pocong_node.reset_to_roam()
+	_close_doors_for_new_day(self)
+	_spawn_sanity_pills()
 	_day_transition_active = false
+
+
+func _close_doors_for_new_day(root: Node) -> void:
+	for child in root.get_children():
+		if child.has_method("close_for_new_day"):
+			child.close_for_new_day()
+		if child.get_child_count() > 0:
+			_close_doors_for_new_day(child)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -662,42 +877,61 @@ func _rpc_trigger_game_over(final_day: int, max_days: int = 3) -> void:
 	var sub := "All survivors lost on Day %d of %d. Returning to menu..." % [final_day, max_days] if max_days > 1 else "All survivors lost. Returning to menu..."
 	_show_day_banner("GAME OVER", sub)
 	await get_tree().create_timer(3.8).timeout
+	if _is_exiting_scene or not is_inside_tree():
+		return
 	var net := get_node_or_null("/root/NetworkManager")
 	if net and net.has_method("leave_game_gracefully"):
 		net.leave_game_gracefully()
-	else:
-		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	get_tree().call_deferred("change_scene_to_file", "res://scenes/main_menu.tscn")
 
 
-func _show_day_banner(title_text: String, sub_text: String) -> CanvasLayer:
+func _get_day_title(day_num: int, max_days: int) -> String:
+	if day_num >= max_days:
+		return "FINAL DAY"
+	return "DAY %d" % day_num
+
+
+func _show_day_banner(title_text: String, sub_text: String = "") -> CanvasLayer:
 	var layer := CanvasLayer.new()
 	layer.layer = 95
 	add_child(layer)
 
 	var bg := ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.02, 0.01, 0.01, 0.92)
+	bg.color = Color(0.0, 0.0, 0.0, 1.0)
 	layer.add_child(bg)
 
 	var vbox := VBoxContainer.new()
-	vbox.anchor_left = 0.12
-	vbox.anchor_right = 0.88
-	vbox.anchor_top = 0.36
-	vbox.anchor_bottom = 0.64
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.anchor_left = 0.08
+	vbox.anchor_right = 0.92
+	vbox.anchor_top = 0.34
+	vbox.anchor_bottom = 0.66
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 14)
 	layer.add_child(vbox)
+
+	var scratch_sys := SystemFont.new()
+	scratch_sys.font_names = PackedStringArray(["Chiller", "Papyrus", "Georgia", "Serif"])
+	scratch_sys.multichannel_signed_distance_field = true
+	var scratch_font := FontVariation.new()
+	scratch_font.base_font = scratch_sys
+	scratch_font.spacing_glyph = 8
+	scratch_font.variation_embolden = 0.25
 
 	var title := Label.new()
 	title.text = title_text
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 42)
-	title.add_theme_color_override("font_color", Color(0.88, 0.16, 0.16))
+	title.add_theme_font_override("font", scratch_font)
+	title.add_theme_font_size_override("font_size", 76)
+	var is_red := ("FINAL" in title_text) or ("GAME OVER" in title_text)
+	title.add_theme_color_override("font_color", Color(0.86, 0.14, 0.14) if is_red else Color(0.92, 0.89, 0.84))
 	vbox.add_child(title)
 
-	var sub := Label.new()
-	sub.text = sub_text
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 20)
-	sub.add_theme_color_override("font_color", Color(0.90, 0.88, 0.84))
-	vbox.add_child(sub)
+	if not sub_text.is_empty():
+		var sub := Label.new()
+		sub.text = sub_text
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.add_theme_font_size_override("font_size", 20)
+		sub.add_theme_color_override("font_color", Color(0.90, 0.88, 0.84))
+		vbox.add_child(sub)
 	return layer

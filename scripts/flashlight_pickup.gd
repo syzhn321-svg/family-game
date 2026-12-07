@@ -1,5 +1,5 @@
 class_name FlashlightPickup
-extends StaticBody3D
+extends Area3D
 
 ## Physical flashlight/lantern pickup placed inside a player's holding cell near their cellar door.
 ## Displays the exact flashlight variant (`normal`, `battery`, `crank`, `lantern`, `uv`),
@@ -17,8 +17,10 @@ func setup(p_mode: String, p_owner_id: int) -> void:
 	owner_peer_id = p_owner_id
 	add_to_group("interactable")
 	set_meta("interactable", true)
-	collision_layer = 1
+	collision_layer = 4
 	collision_mask = 0
+	monitoring = false
+	monitorable = true
 
 	# Generous pickup hitbox so looking down near the door always catches it easily
 	var col := CollisionShape3D.new()
@@ -41,25 +43,6 @@ func setup(p_mode: String, p_owner_id: int) -> void:
 			model.rotation_degrees = Vector3(0.0, 34.0, 0.0)
 		add_child(model)
 
-	# Subtle dim pickup glint so players can find their light in PITCH BLACK Midnight mode
-	var glint := OmniLight3D.new()
-	glint.name = "PickupGlint"
-	glint.position = Vector3(0.0, 0.24 if flashlight_mode == "lantern" else 0.16, 0.0)
-	glint.omni_range = 1.45
-	glint.omni_attenuation = 1.8
-	glint.light_energy = 0.32
-	glint.shadow_enabled = false
-	match flashlight_mode:
-		"uv":
-			glint.light_color = Color(0.68, 0.42, 1.0)
-		"crank":
-			glint.light_color = Color(1.0, 0.82, 0.38)
-		"lantern":
-			glint.light_color = Color(1.0, 0.72, 0.35)
-		_:
-			glint.light_color = Color(0.85, 0.92, 1.0)
-	add_child(glint)
-
 
 static func get_display_name(mode: String) -> String:
 	match mode.to_lower():
@@ -79,10 +62,24 @@ func get_interact_prompt() -> String:
 	return "Pick Up %s" % get_display_name(flashlight_mode)
 
 
-func interact(actor: Node = null) -> void:
-	if _consumed or actor == null or not actor.is_multiplayer_authority():
-		return
+func can_interact_with(actor: Node) -> bool:
+	if _consumed or actor == null:
+		return false
 	if actor.get("has_flashlight") == true:
+		return false
+	if owner_peer_id > 0 and actor.get_multiplayer_authority() != owner_peer_id:
+		return false
+	return true
+
+
+func get_interact_prompt_for(actor: Node) -> String:
+	if not can_interact_with(actor):
+		return ""
+	return get_interact_prompt()
+
+
+func interact(actor: Node = null) -> void:
+	if not actor or not actor.is_multiplayer_authority() or not can_interact_with(actor):
 		return
 	if actor.has_method("pickup_flashlight"):
 		actor.pickup_flashlight(flashlight_mode)

@@ -89,6 +89,10 @@ var vhs_preset_option: OptionButton = null
 var _options_tab_bar: HBoxContainer = null
 var _options_tab_buttons: Dictionary = {}
 var _active_options_tab: String = "GENERAL"
+var _options_action_row: HBoxContainer = null
+var _options_reset_btn: Button = null
+var _options_apply_btn: Button = null
+var _options_dirty: bool = false
 
 # Lobby UI nodes
 @onready var lobby_title: Label = $CenterContainer/VBoxContainer/LobbyPanel/LobbyHeader/LobbyTitle
@@ -127,9 +131,17 @@ var modal_days_option: OptionButton = null
 var modal_revives_box: HBoxContainer = null
 var modal_revives_option: OptionButton = null
 var _modal_tab_bar: HBoxContainer = null
+const LOBBY_STAGE_3D_SCRIPT := preload("res://scripts/lobby_stage_3d.gd")
+
 var _modal_tab_buttons: Dictionary = {}
 var _active_modal_tab: String = "WORLD"
+var _lobby_loadout_panel: PanelContainer = null
+var _lobby_stage_container: SubViewportContainer = null
+var _lobby_stage_3d: Node3D = null
 var _modal_is_story: bool = false
+var _vhs_rec_label: Label = null
+var _vhs_time_label: Label = null
+var _vhs_chrome_timer: float = 0.0
 
 # Mic Calibration Fullscreen Slide nodes
 @onready var mic_calib_panel: VBoxContainer = get_node_or_null("CenterContainer/VBoxContainer/MicCalibrationPanel")
@@ -183,11 +195,214 @@ var discovered_servers: Dictionary = {}
 var is_local_ready: bool = false
 
 
+func _make_horror_box(bg: Color, border: Color, border_w: int = 1, pad_h: int = 14, pad_v: int = 8) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = pad_h
+	sb.content_margin_right = pad_h
+	sb.content_margin_top = pad_v
+	sb.content_margin_bottom = pad_v
+	return sb
+
+
+func _apply_horror_ui_theme() -> void:
+	var horror_theme := Theme.new()
+	var mono_font := SystemFont.new()
+	mono_font.font_names = PackedStringArray(["Consolas", "Courier New", "Monospace"])
+	mono_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+
+	var ui_font := SystemFont.new()
+	ui_font.font_names = PackedStringArray(["Segoe UI", "Arial", "Sans-Serif"])
+	horror_theme.default_font = ui_font
+
+	# Sharp charred umber / dried blood / aged bone Palette
+	var btn_normal := _make_horror_box(Color(0.08, 0.06, 0.055, 0.90), Color(0.30, 0.16, 0.14, 0.72), 1, 16, 10)
+	var btn_hover := _make_horror_box(Color(0.16, 0.075, 0.07, 0.95), Color(0.68, 0.22, 0.18, 0.90), 1, 16, 10)
+	var btn_pressed := _make_horror_box(Color(0.24, 0.08, 0.08, 0.98), Color(0.84, 0.26, 0.20, 1.0), 1, 16, 10)
+	var btn_disabled := _make_horror_box(Color(0.05, 0.04, 0.04, 0.60), Color(0.20, 0.14, 0.12, 0.38), 1, 16, 10)
+
+	horror_theme.set_stylebox("normal", "Button", btn_normal)
+	horror_theme.set_stylebox("hover", "Button", btn_hover)
+	horror_theme.set_stylebox("pressed", "Button", btn_pressed)
+	horror_theme.set_stylebox("focus", "Button", btn_hover)
+	horror_theme.set_stylebox("disabled", "Button", btn_disabled)
+	horror_theme.set_color("font_color", "Button", Color(0.88, 0.83, 0.74, 1.0))
+	horror_theme.set_color("font_hover_color", "Button", Color(0.96, 0.90, 0.80, 1.0))
+	horror_theme.set_color("font_pressed_color", "Button", Color(1.0, 0.88, 0.84, 1.0))
+	horror_theme.set_color("font_disabled_color", "Button", Color(0.45, 0.40, 0.36, 0.75))
+
+	horror_theme.set_stylebox("normal", "OptionButton", btn_normal)
+	horror_theme.set_stylebox("hover", "OptionButton", btn_hover)
+	horror_theme.set_stylebox("pressed", "OptionButton", btn_pressed)
+	horror_theme.set_stylebox("focus", "OptionButton", btn_hover)
+	horror_theme.set_color("font_color", "OptionButton", Color(0.88, 0.83, 0.74, 1.0))
+	horror_theme.set_color("font_hover_color", "OptionButton", Color(0.96, 0.90, 0.80, 1.0))
+
+	var popup_bg := _make_horror_box(Color(0.055, 0.042, 0.038, 0.98), Color(0.48, 0.18, 0.15, 0.85), 1, 8, 8)
+	var popup_hover := _make_horror_box(Color(0.24, 0.08, 0.08, 0.96), Color(0.75, 0.24, 0.20, 0.90), 1, 8, 6)
+	horror_theme.set_stylebox("panel", "PopupMenu", popup_bg)
+	horror_theme.set_stylebox("hover", "PopupMenu", popup_hover)
+	horror_theme.set_color("font_color", "PopupMenu", Color(0.86, 0.81, 0.72, 1.0))
+	horror_theme.set_color("font_hover_color", "PopupMenu", Color(0.98, 0.92, 0.84, 1.0))
+
+	var input_normal := _make_horror_box(Color(0.045, 0.036, 0.032, 0.94), Color(0.32, 0.20, 0.16, 0.80), 1, 12, 8)
+	var input_focus := _make_horror_box(Color(0.06, 0.045, 0.04, 0.98), Color(0.74, 0.34, 0.20, 0.95), 1, 12, 8)
+	horror_theme.set_stylebox("normal", "LineEdit", input_normal)
+	horror_theme.set_stylebox("focus", "LineEdit", input_focus)
+	horror_theme.set_color("font_color", "LineEdit", Color(0.90, 0.85, 0.76, 1.0))
+	horror_theme.set_color("font_placeholder_color", "LineEdit", Color(0.54, 0.47, 0.40, 0.75))
+
+	var panel_bg := _make_horror_box(Color(0.055, 0.045, 0.04, 0.88), Color(0.28, 0.16, 0.14, 0.70), 1, 14, 12)
+	horror_theme.set_stylebox("panel", "PanelContainer", panel_bg)
+	horror_theme.set_color("font_color", "Label", Color(0.86, 0.81, 0.72, 1.0))
+
+	self.theme = horror_theme
+
+	# Scratchy serif horror typography for main title & session title
+	var scratch_sys := SystemFont.new()
+	scratch_sys.font_names = PackedStringArray(["Chiller", "Papyrus", "Georgia", "Serif"])
+	scratch_sys.multichannel_signed_distance_field = true
+	var scratch_font := FontVariation.new()
+	scratch_font.base_font = scratch_sys
+	scratch_font.spacing_glyph = 5
+	scratch_font.variation_embolden = 0.2
+
+	var desktop_title := get_node_or_null("CenterContainer/VBoxContainer/TitleBox/Title") as Label
+	if desktop_title:
+		desktop_title.add_theme_font_override("font", scratch_font)
+		desktop_title.add_theme_color_override("font_color", Color(0.91, 0.86, 0.77, 1.0))
+		desktop_title.add_theme_color_override("font_shadow_color", Color(0.28, 0.03, 0.03, 0.85))
+		desktop_title.add_theme_constant_override("shadow_offset_x", 2)
+		desktop_title.add_theme_constant_override("shadow_offset_y", 3)
+
+	var mobile_title := get_node_or_null("MobileMainLayout/SplitHBox/LeftDossier/MobileTitleBox/MobileTitle") as Label
+	if mobile_title:
+		mobile_title.add_theme_font_override("font", scratch_font)
+		mobile_title.add_theme_color_override("font_color", Color(0.91, 0.86, 0.77, 1.0))
+
+	if lobby_title:
+		lobby_title.add_theme_font_override("font", scratch_font)
+		lobby_title.add_theme_font_size_override("font_size", 28)
+		lobby_title.add_theme_color_override("font_color", Color(0.92, 0.87, 0.78, 1.0))
+
+	if main_subtitle:
+		main_subtitle.add_theme_font_override("font", mono_font)
+		main_subtitle.add_theme_color_override("font_color", Color(0.78, 0.34, 0.24, 0.90))
+
+	if lobby_code_label:
+		lobby_code_label.add_theme_font_override("font", mono_font)
+		lobby_code_label.add_theme_color_override("font_color", Color(0.92, 0.62, 0.26, 1.0))
+
+	if lobby_settings_label:
+		lobby_settings_label.add_theme_font_override("font", mono_font)
+		lobby_settings_label.add_theme_color_override("font_color", Color(0.72, 0.65, 0.56, 0.92))
+
+
+func _setup_vhs_menu_chrome() -> void:
+	if get_node_or_null("VHSChromeOverlay") != null:
+		return
+
+	var mono_font := SystemFont.new()
+	mono_font.font_names = PackedStringArray(["Consolas", "Courier New", "Monospace"])
+	mono_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+
+	var overlay := Control.new()
+	overlay.name = "VHSChromeOverlay"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+
+	# 4 L-shaped camcorder viewfinder corner brackets (inset 18px)
+	var bracket_color := Color(0.84, 0.78, 0.68, 0.30)
+	var inset := 18.0
+	var arm := 22.0
+	var thick := 2.0
+
+	var corners := [
+		{"ax": 0.0, "ay": 0.0, "x": inset, "y": inset, "dx": 1.0, "dy": 1.0},
+		{"ax": 1.0, "ay": 0.0, "x": -inset, "y": inset, "dx": -1.0, "dy": 1.0},
+		{"ax": 0.0, "ay": 1.0, "x": inset, "y": -inset, "dx": 1.0, "dy": -1.0},
+		{"ax": 1.0, "ay": 1.0, "x": -inset, "y": -inset, "dx": -1.0, "dy": -1.0}
+	]
+	for c in corners:
+		var h_bar := ColorRect.new()
+		h_bar.color = bracket_color
+		h_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h_bar.anchor_left = c.ax
+		h_bar.anchor_right = c.ax
+		h_bar.anchor_top = c.ay
+		h_bar.anchor_bottom = c.ay
+		h_bar.offset_left = c.x if c.dx > 0.0 else c.x - arm
+		h_bar.offset_right = c.x + arm if c.dx > 0.0 else c.x
+		h_bar.offset_top = c.y if c.dy > 0.0 else c.y - thick
+		h_bar.offset_bottom = c.y + thick if c.dy > 0.0 else c.y
+		overlay.add_child(h_bar)
+
+		var v_bar := ColorRect.new()
+		v_bar.color = bracket_color
+		v_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v_bar.anchor_left = c.ax
+		v_bar.anchor_right = c.ax
+		v_bar.anchor_top = c.ay
+		v_bar.anchor_bottom = c.ay
+		v_bar.offset_left = c.x if c.dx > 0.0 else c.x - thick
+		v_bar.offset_right = c.x + thick if c.dx > 0.0 else c.x
+		v_bar.offset_top = c.y if c.dy > 0.0 else c.y - arm
+		v_bar.offset_bottom = c.y + arm if c.dy > 0.0 else c.y
+		overlay.add_child(v_bar)
+
+	_vhs_rec_label = Label.new()
+	_vhs_rec_label.name = "VHSRecLabel"
+	_vhs_rec_label.text = "● REC"
+	_vhs_rec_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vhs_rec_label.add_theme_font_override("font", mono_font)
+	_vhs_rec_label.add_theme_font_size_override("font_size", 14)
+	_vhs_rec_label.add_theme_color_override("font_color", Color(0.86, 0.16, 0.15, 0.92))
+	_vhs_rec_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_vhs_rec_label.offset_left = 28
+	_vhs_rec_label.offset_top = 24
+	overlay.add_child(_vhs_rec_label)
+
+	var tape_tag := Label.new()
+	tape_tag.name = "VHSTapeTag"
+	tape_tag.text = "CAM-01 // ARCHIVE"
+	tape_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tape_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tape_tag.add_theme_font_override("font", mono_font)
+	tape_tag.add_theme_font_size_override("font_size", 13)
+	tape_tag.add_theme_color_override("font_color", Color(0.82, 0.76, 0.66, 0.45))
+	tape_tag.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	tape_tag.offset_left = -220
+	tape_tag.offset_right = -28
+	tape_tag.offset_top = 24
+	overlay.add_child(tape_tag)
+
+	_vhs_time_label = Label.new()
+	_vhs_time_label.name = "VHSTimeLabel"
+	_vhs_time_label.text = "SP  00:00:00"
+	_vhs_time_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vhs_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_vhs_time_label.add_theme_font_override("font", mono_font)
+	_vhs_time_label.add_theme_font_size_override("font_size", 14)
+	_vhs_time_label.add_theme_color_override("font_color", Color(0.84, 0.79, 0.70, 0.68))
+	_vhs_time_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_vhs_time_label.offset_left = -200
+	_vhs_time_label.offset_right = -28
+	_vhs_time_label.offset_top = -44
+	_vhs_time_label.offset_bottom = -22
+	overlay.add_child(_vhs_time_label)
+
+
 func _ready() -> void:
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_setup_default_values()
+	_apply_horror_ui_theme()
+	_setup_vhs_menu_chrome()
 	
 	var net := get_node_or_null("/root/NetworkManager")
 	var skip_startup: bool = false
@@ -226,6 +441,7 @@ func _ready() -> void:
 	if update_version_label:
 		update_version_label.text = CURRENT_GAME_VERSION
 	_check_for_updates(false)
+	_setup_customize_buttons()
 
 	_apply_mobile_ui_scaling()
 
@@ -330,7 +546,7 @@ func _setup_default_values() -> void:
 		else:
 			voice_mode_option.select(0)
 
-		crosshair_check.button_pressed = bool(net.local_settings.get("crosshair_enabled", true))
+		crosshair_check.button_pressed = bool(net.local_settings.get("crosshair_enabled", false))
 		_setup_visual_preset_options(
 			net.get_render_scale_preset() if net.has_method("get_render_scale_preset") else "Normal",
 			net.get_vhs_preset() if net.has_method("get_vhs_preset") else "Normal"
@@ -382,6 +598,7 @@ func _on_options_player_name_changed(new_text: String) -> void:
 			net.local_player_name = clean
 		if lobby_name_input and (lobby_name_input.text.is_empty() or lobby_name_input.text.ends_with("'s Session")):
 			lobby_name_input.text = "%s's Session" % clean
+	_mark_options_dirty()
 
 
 func _show_first_launch_name_modal() -> void:
@@ -660,6 +877,8 @@ func _hide_all_panels() -> void:
 	if join_room_code_panel: join_room_code_panel.visible = false
 	if join_lan_panel: join_lan_panel.visible = false
 	lobby_panel.visible = false
+	if _lobby_stage_container:
+		_lobby_stage_container.visible = false
 	options_panel.visible = false
 	if match_settings_modal: match_settings_modal.visible = false
 	if mic_calib_screen: mic_calib_screen.visible = false
@@ -778,7 +997,7 @@ func _show_campaign_panel() -> void:
 		if chapter_title_label:
 			chapter_title_label.text = "Fresh Journey"
 		if checkpoint_location_label:
-			checkpoint_location_label.text = "Laluan 189 • Drive home into the dark alone."
+			checkpoint_location_label.text = "Begin your survival inside the dark."
 		if continue_game_button:
 			continue_game_button.visible = false
 		if new_game_button:
@@ -848,11 +1067,14 @@ func _show_lobby_panel() -> void:
 		if mobile_back_button:
 			mobile_back_button.visible = false
 		if vbox_container:
-			vbox_container.custom_minimum_size = Vector2(1140, 500)
+			vbox_container.custom_minimum_size = Vector2(1060, 650)
 	else:
 		if vbox_container:
-			vbox_container.custom_minimum_size = Vector2(680, 0)
+			vbox_container.custom_minimum_size = Vector2(880, 650)
 	_apply_lobby_profile_layout(is_mobile)
+	_ensure_lobby_stage_3d()
+	if _lobby_stage_container:
+		_lobby_stage_container.visible = true
 	lobby_panel.visible = true
 	var is_host := multiplayer.is_server()
 	is_local_ready = is_host
@@ -868,85 +1090,94 @@ func _apply_lobby_profile_layout(is_mobile: bool) -> void:
 
 	var lobby_header := _find_lobby_child("LobbyHeader", cols, desk_vbox)
 	var roster_card := _find_lobby_child("RosterCard", cols, desk_vbox)
+	if roster_card:
+		roster_card.visible = false
+	if role_brief_card:
+		role_brief_card.visible = false
 	var lobby_buttons := _find_lobby_child("LobbyButtonsBox", cols, desk_vbox)
 
-	if is_mobile:
-		if desk_scroll:
-			desk_scroll.visible = false
-		if cols == null:
-			cols = HBoxContainer.new()
-			cols.name = "MobileLobbyColumns"
-			cols.custom_minimum_size = Vector2(1140, 500)
-			cols.add_theme_constant_override("separation", 40)
-			lobby_panel.add_child(cols)
+	if cols:
+		cols.visible = false
+	if desk_scroll == null:
+		desk_scroll = ScrollContainer.new()
+		desk_scroll.name = "DesktopLobbyScroll"
+		desk_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		desk_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		desk_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lobby_panel.add_child(desk_scroll)
 
-			var left_col := VBoxContainer.new()
-			left_col.name = "LeftCol"
-			left_col.custom_minimum_size = Vector2(560, 0)
-			left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			left_col.alignment = BoxContainer.ALIGNMENT_CENTER
-			left_col.add_theme_constant_override("separation", 12)
-			cols.add_child(left_col)
+		desk_vbox = VBoxContainer.new()
+		desk_vbox.name = "DesktopLobbyVBox"
+		desk_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		desk_vbox.add_theme_constant_override("separation", 4)
+		desk_scroll.add_child(desk_vbox)
 
-			var right_col := VBoxContainer.new()
-			right_col.name = "RightCol"
-			right_col.custom_minimum_size = Vector2(520, 0)
-			right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			right_col.alignment = BoxContainer.ALIGNMENT_CENTER
-			right_col.add_theme_constant_override("separation", 14)
-			cols.add_child(right_col)
+	desk_scroll.visible = true
+	desk_scroll.custom_minimum_size = Vector2(1020 if is_mobile else 840, 0)
+	desk_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	desk_scroll.size_flags_vertical = Control.SIZE_FILL
+	desk_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if lobby_header and lobby_header.get_parent() != lobby_panel:
+		lobby_header.reparent(lobby_panel, false)
+	if lobby_header:
+		lobby_panel.move_child(lobby_header, 0)
+	lobby_panel.move_child(desk_scroll, 1)
 
-		cols.visible = true
-		var l_col := cols.get_node("LeftCol") as VBoxContainer
-		var r_col := cols.get_node("RightCol") as VBoxContainer
-		for node in [lobby_header, room_code_card, lobby_online_label, lobby_ip_row, roster_card]:
-			if node and node.get_parent() != l_col:
-				node.reparent(l_col, false)
-		if roster_card:
-			roster_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			roster_card.custom_minimum_size = Vector2(0, 220)
-		for node in [role_brief_card, lobby_status_label, lobby_buttons]:
-			if node and node.get_parent() != r_col:
-				node.reparent(r_col, false)
-		if lobby_buttons:
-			lobby_buttons.add_theme_constant_override("separation", 12)
-	else:
-		if cols:
-			cols.visible = false
-		if desk_scroll == null:
-			desk_scroll = ScrollContainer.new()
-			desk_scroll.name = "DesktopLobbyScroll"
-			desk_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-			desk_scroll.custom_minimum_size = Vector2(660, 390)
-			desk_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			lobby_panel.add_child(desk_scroll)
+	for node in [room_code_card, lobby_online_label, lobby_ip_row, roster_card, role_brief_card]:
+		if node and node.get_parent() != desk_vbox:
+			node.reparent(desk_vbox, false)
+	if room_code_card:
+		room_code_card.custom_minimum_size = Vector2(0, 36 if is_mobile else 30)
 
-			desk_vbox = VBoxContainer.new()
-			desk_vbox.name = "DesktopLobbyVBox"
-			desk_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			desk_vbox.add_theme_constant_override("separation", 10)
-			desk_scroll.add_child(desk_vbox)
+	# Expanding open middle window so the 4-slot 3D Front Porch stays completely unobstructed
+	var spacer := lobby_panel.get_node_or_null("LobbyStageSpacer") as Control
+	if spacer == null:
+		spacer = Control.new()
+		spacer.name = "LobbyStageSpacer"
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lobby_panel.add_child(spacer)
+	spacer.custom_minimum_size = Vector2(0, 260 if is_mobile else 290)
+	lobby_panel.move_child(spacer, mini(2, lobby_panel.get_child_count() - 1))
 
-		desk_scroll.visible = true
-		if lobby_header and lobby_header.get_parent() != lobby_panel:
-			lobby_header.reparent(lobby_panel, false)
-		if lobby_header:
-			lobby_panel.move_child(lobby_header, 0)
-		lobby_panel.move_child(desk_scroll, 1)
+	if lobby_status_label:
+		if lobby_status_label.get_parent() != lobby_panel:
+			lobby_status_label.reparent(lobby_panel, false)
+		lobby_panel.move_child(lobby_status_label, lobby_panel.get_child_count() - 1)
 
-		for node in [room_code_card, lobby_online_label, lobby_ip_row, roster_card, role_brief_card, lobby_status_label]:
-			if node and node.get_parent() != desk_vbox:
-				node.reparent(desk_vbox, false)
-		if roster_card:
-			roster_card.size_flags_vertical = Control.SIZE_FILL
-			roster_card.custom_minimum_size = Vector2.ZERO
-		if lobby_buttons:
-			if lobby_buttons.get_parent() != lobby_panel:
-				lobby_buttons.reparent(lobby_panel, false)
-			lobby_panel.move_child(lobby_buttons, lobby_panel.get_child_count() - 1)
-			lobby_buttons.add_theme_constant_override("separation", 8)
+	if _lobby_loadout_panel and is_instance_valid(_lobby_loadout_panel):
+		if _lobby_loadout_panel.get_parent() != lobby_panel:
+			_lobby_loadout_panel.reparent(lobby_panel, false)
+		lobby_panel.move_child(_lobby_loadout_panel, lobby_panel.get_child_count() - 1)
+
+	if lobby_buttons:
+		if lobby_buttons.get_parent() != lobby_panel:
+			lobby_buttons.reparent(lobby_panel, false)
+		lobby_panel.move_child(lobby_buttons, lobby_panel.get_child_count() - 1)
+		_arrange_lobby_action_row(lobby_buttons, is_mobile)
+
+
+func _arrange_lobby_action_row(lobby_buttons: Control, is_mobile: bool) -> void:
+	var action_row := lobby_buttons.get_node_or_null("LobbyActionRow") as HBoxContainer
+	if action_row == null:
+		action_row = HBoxContainer.new()
+		action_row.name = "LobbyActionRow"
+		action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		action_row.add_theme_constant_override("separation", 10 if is_mobile else 8)
+		lobby_buttons.add_child(action_row)
+	var cust_btn := lobby_buttons.find_child("LobbyCustomizeButton", true, false) as Button
+	var btn_h := 46 if is_mobile else 36
+	var font_sz := 14 if is_mobile else 12
+	for btn in [ready_button, start_game_button, cust_btn, match_settings_button, leave_lobby_button]:
+		if btn and is_instance_valid(btn):
+			if btn.get_parent() != action_row:
+				btn.reparent(action_row, false)
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.custom_minimum_size = Vector2(0, btn_h)
+			btn.add_theme_font_size_override("font_size", font_sz)
+	if start_game_button and start_game_button.get_parent() == action_row:
+		action_row.move_child(start_game_button, 0)
 
 
 func _find_lobby_child(node_name: String, cols: HBoxContainer, desk_vbox: VBoxContainer) -> Control:
@@ -982,6 +1213,9 @@ func _show_options_panel() -> void:
 	_apply_options_profile_styling(is_mobile)
 	_sync_all_segmented_options(is_mobile)
 	_select_options_tab(_active_options_tab)
+	_setup_options_action_row(is_mobile)
+	_options_dirty = false
+	_update_options_apply_state()
 	options_panel.visible = true
 
 
@@ -990,7 +1224,7 @@ func _sync_all_segmented_options(is_mobile: bool) -> void:
 	if voice_mode_option and voice_mode_option.get_parent() is HBoxContainer:
 		_sync_segmented_row(voice_mode_option.get_parent() as HBoxContainer, voice_mode_option, voice_labels, is_mobile)
 	if render_scale_option and render_scale_option.get_parent() is HBoxContainer:
-		var scale_labels := ["Native", "High", "Normal", "Low"] if is_mobile else ["Native (100%)", "High (75%)", "Normal (50%)", "Low (35%)"]
+		var scale_labels := ["Native", "High", "Normal", "Low"] if is_mobile else ["Native (100%)", "High (55%)", "Normal (35%)", "Low (22%)"]
 		_sync_segmented_row(render_scale_option.get_parent() as HBoxContainer, render_scale_option, scale_labels, is_mobile)
 	if vhs_preset_option and vhs_preset_option.get_parent() is HBoxContainer:
 		_sync_segmented_row(vhs_preset_option.get_parent() as HBoxContainer, vhs_preset_option, ["Off", "Light", "Normal", "Heavy"], is_mobile)
@@ -1045,12 +1279,12 @@ func _sync_bool_toggle_row(row: HBoxContainer, chk: CheckBox, is_mobile: bool) -
 	_refresh_segmented_highlights(grp, 0 if chk.button_pressed else 1)
 
 
-func _sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Array, is_mobile: bool) -> void:
+func _sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Array, is_mobile: bool, force_stepper: bool = false) -> void:
 	opt_btn.visible = false
 	var seg := row.get_node_or_null("SegmentedGroup") as HBoxContainer
 	var stepper := row.get_node_or_null("PCStepperGroup") as HBoxContainer
 
-	if not is_mobile:
+	if (not is_mobile) or force_stepper:
 		if seg:
 			seg.visible = false
 		var rebuild_pc: bool = (stepper == null) or (int(stepper.get_meta("count", -1)) != labels.size())
@@ -1065,14 +1299,14 @@ func _sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Arra
 			row.add_child(stepper)
 
 			var btn_sb := StyleBoxFlat.new()
-			btn_sb.bg_color = Color(0.06, 0.07, 0.09, 0.92)
-			btn_sb.border_color = Color(0.45, 0.50, 0.58, 0.50)
+			btn_sb.bg_color = Color(0.075, 0.058, 0.048, 0.92)
+			btn_sb.border_color = Color(0.46, 0.36, 0.28, 0.55)
 			btn_sb.set_border_width_all(1)
-			btn_sb.set_corner_radius_all(5)
+			btn_sb.set_corner_radius_all(0)
 
 			var btn_hover := btn_sb.duplicate() as StyleBoxFlat
-			btn_hover.bg_color = Color(0.14, 0.17, 0.22, 0.96)
-			btn_hover.border_color = Color(0.88, 0.90, 0.96, 0.90)
+			btn_hover.bg_color = Color(0.20, 0.06, 0.05, 0.96)
+			btn_hover.border_color = Color(0.84, 0.22, 0.16, 0.92)
 
 			var prev_btn := Button.new()
 			prev_btn.name = "PrevButton"
@@ -1097,7 +1331,7 @@ func _sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Arra
 			val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			val_lbl.add_theme_font_size_override("font_size", 13)
-			val_lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+			val_lbl.add_theme_color_override("font_color", Color(0.90, 0.86, 0.78))
 			val_panel.add_child(val_lbl)
 
 			var next_btn := Button.new()
@@ -1128,8 +1362,23 @@ func _sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Arra
 			)
 
 		stepper.visible = true
+		var btn_sz := Vector2(54, 54) if is_mobile else Vector2(38, 36)
+		var arrow_fs := 18 if is_mobile else 12
+		var val_fs := 18 if is_mobile else 13
+		var prev_b := stepper.get_node_or_null("PrevButton") as Button
+		var next_b := stepper.get_node_or_null("NextButton") as Button
+		var val_p := stepper.get_node_or_null("ValuePanel") as PanelContainer
+		if prev_b:
+			prev_b.custom_minimum_size = btn_sz
+			prev_b.add_theme_font_size_override("font_size", arrow_fs)
+		if next_b:
+			next_b.custom_minimum_size = btn_sz
+			next_b.add_theme_font_size_override("font_size", arrow_fs)
+		if val_p:
+			val_p.custom_minimum_size = Vector2(0, btn_sz.y)
 		var cur_lbl := stepper.get_node_or_null("ValuePanel/ValueLabel") as Label
 		if cur_lbl:
+			cur_lbl.add_theme_font_size_override("font_size", val_fs)
 			var sel_i := clampi(opt_btn.selected, 0, labels.size() - 1)
 			cur_lbl.text = str(labels[sel_i])
 		return
@@ -1572,6 +1821,7 @@ func _on_voice_mode_selected(index: int) -> void:
 			mode_str = "ptt"
 		net.local_settings["voice_mode"] = mode_str
 		net.save_local_settings()
+	_mark_options_dirty()
 
 
 func _on_crosshair_toggled(button_pressed: bool) -> void:
@@ -1579,6 +1829,7 @@ func _on_crosshair_toggled(button_pressed: bool) -> void:
 	if net:
 		net.local_settings["crosshair_enabled"] = button_pressed
 		net.save_local_settings()
+	_mark_options_dirty()
 
 
 func _setup_visual_preset_options(scale_preset: String, vhs_preset: String) -> void:
@@ -1606,9 +1857,9 @@ func _setup_visual_preset_options(scale_preset: String, vhs_preset: String) -> v
 		render_scale_option.name = "RenderScaleOption"
 		render_scale_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		render_scale_option.add_item("Native (Sharp)", 0)
-		render_scale_option.add_item("High (75%)", 1)
-		render_scale_option.add_item("Normal (50%)", 2)
-		render_scale_option.add_item("Low (35%)", 3)
+		render_scale_option.add_item("High (55%)", 1)
+		render_scale_option.add_item("Normal (35%)", 2)
+		render_scale_option.add_item("Low (22%)", 3)
 		render_scale_option.item_selected.connect(_on_render_scale_selected)
 		scale_box.add_child(render_scale_option)
 
@@ -1657,6 +1908,7 @@ func _on_render_scale_selected(index: int) -> void:
 	if net and net.has_method("set_render_scale_preset"):
 		var presets := ["Native", "High", "Normal", "Low"]
 		net.set_render_scale_preset(presets[clampi(index, 0, presets.size() - 1)])
+	_mark_options_dirty()
 
 
 func _on_vhs_preset_selected(index: int) -> void:
@@ -1664,6 +1916,7 @@ func _on_vhs_preset_selected(index: int) -> void:
 	if net and net.has_method("set_vhs_preset"):
 		var presets := ["Off", "Light", "Normal", "Heavy"]
 		net.set_vhs_preset(presets[clampi(index, 0, presets.size() - 1)])
+	_mark_options_dirty()
 
 
 func _on_touch_size_selected(index: int) -> void:
@@ -1676,6 +1929,7 @@ func _on_touch_size_selected(index: int) -> void:
 			_: size_str = "Normal"
 		net.local_settings["touch_size"] = size_str
 		net.save_local_settings()
+	_mark_options_dirty()
 
 
 func _update_platform_options_visibility() -> void:
@@ -1704,6 +1958,7 @@ func _on_display_mode_selected(index: int) -> void:
 		net.local_settings["display_mode"] = index
 		net.save_local_settings()
 	_apply_display_mode(index)
+	_mark_options_dirty()
 
 
 func _on_vsync_toggled(button_pressed: bool) -> void:
@@ -1712,6 +1967,112 @@ func _on_vsync_toggled(button_pressed: bool) -> void:
 		net.local_settings["vsync_enabled"] = button_pressed
 		net.save_local_settings()
 	_apply_vsync(button_pressed)
+	_mark_options_dirty()
+
+
+func _setup_options_action_row(is_mobile: bool) -> void:
+	if not options_panel:
+		return
+	if _options_action_row == null or not is_instance_valid(_options_action_row):
+		_options_action_row = HBoxContainer.new()
+		_options_action_row.name = "OptionsActionRow"
+		_options_action_row.add_theme_constant_override("separation", 12)
+		options_panel.add_child(_options_action_row)
+		var sep_node := options_panel.get_node_or_null("HSeparatorOptions")
+		var insert_idx := sep_node.get_index() if sep_node else options_panel.get_child_count() - 1
+		options_panel.move_child(_options_action_row, insert_idx)
+
+		_options_reset_btn = Button.new()
+		_options_reset_btn.name = "ResetDefaultsButton"
+		_options_reset_btn.text = "RESET TO DEFAULTS"
+		_options_reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_options_reset_btn.focus_mode = Control.FOCUS_NONE
+		_options_reset_btn.pressed.connect(_on_options_reset_defaults_pressed)
+		_options_action_row.add_child(_options_reset_btn)
+
+		_options_apply_btn = Button.new()
+		_options_apply_btn.name = "ApplyChangesButton"
+		_options_apply_btn.text = "APPLY CHANGES"
+		_options_apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_options_apply_btn.focus_mode = Control.FOCUS_NONE
+		_options_apply_btn.pressed.connect(_on_options_apply_pressed)
+		_options_action_row.add_child(_options_apply_btn)
+
+	var btn_h := 50 if is_mobile else 38
+	var font_sz := 17 if is_mobile else 13
+	for b in [_options_reset_btn, _options_apply_btn]:
+		if b:
+			b.custom_minimum_size.y = btn_h
+			b.add_theme_font_size_override("font_size", font_sz)
+
+
+func _mark_options_dirty() -> void:
+	_options_dirty = true
+	_update_options_apply_state()
+
+
+func _update_options_apply_state() -> void:
+	if not _options_apply_btn or not is_instance_valid(_options_apply_btn):
+		return
+	_options_apply_btn.disabled = not _options_dirty
+	_options_apply_btn.modulate = Color(1.0, 1.0, 1.0, 1.0) if _options_dirty else Color(0.55, 0.58, 0.64, 0.42)
+
+
+func _on_options_reset_defaults_pressed() -> void:
+	if voice_mode_option:
+		voice_mode_option.select(0)
+	if crosshair_check:
+		crosshair_check.button_pressed = false
+	if render_scale_option:
+		render_scale_option.select(2)  # Normal (35%)
+	if vhs_preset_option:
+		vhs_preset_option.select(2)    # Normal
+	if touch_size_option:
+		touch_size_option.select(1)    # Normal
+	if display_mode_option:
+		display_mode_option.select(0)  # Windowed
+	if vsync_check:
+		vsync_check.button_pressed = true
+	_sync_all_segmented_options(_is_mobile_platform())
+	_mark_options_dirty()
+
+
+func _on_options_apply_pressed() -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	if options_player_name_input:
+		var clean := options_player_name_input.text.strip_edges()
+		if not clean.is_empty():
+			var save_mgr := get_node_or_null("/root/SaveManager")
+			if save_mgr:
+				save_mgr.set_player_name(clean)
+			if net:
+				net.local_player_name = clean
+	if net:
+		if voice_mode_option:
+			var v_idx := voice_mode_option.selected
+			net.local_settings["voice_mode"] = "always_on" if v_idx == 1 else ("ptt" if v_idx == 2 else "open_mic")
+		if crosshair_check:
+			net.local_settings["crosshair_enabled"] = crosshair_check.button_pressed
+		if render_scale_option:
+			var s_presets := ["Native", "High", "Normal", "Low"]
+			net.local_settings["render_scale_preset"] = s_presets[clampi(render_scale_option.selected, 0, s_presets.size() - 1)]
+		if vhs_preset_option:
+			var v_presets := ["Off", "Light", "Normal", "Heavy"]
+			net.local_settings["vhs_preset"] = v_presets[clampi(vhs_preset_option.selected, 0, v_presets.size() - 1)]
+		if touch_size_option:
+			var t_sizes := ["Small", "Normal", "Large"]
+			net.local_settings["touch_size"] = t_sizes[clampi(touch_size_option.selected, 0, t_sizes.size() - 1)]
+		if display_mode_option and not _is_mobile_platform():
+			net.local_settings["display_mode"] = display_mode_option.selected
+			_apply_display_mode(display_mode_option.selected)
+		if vsync_check and not _is_mobile_platform():
+			net.local_settings["vsync_enabled"] = vsync_check.button_pressed
+			_apply_vsync(vsync_check.button_pressed)
+		net.save_local_settings()
+		net.visual_presets_changed.emit()
+
+	_options_dirty = false
+	_update_options_apply_state()
 
 
 func _on_paste_code_pressed() -> void:
@@ -2022,10 +2383,10 @@ func _style_match_settings_modal(is_mobile: bool) -> void:
 
 	card.custom_minimum_size = Vector2(card_w, 0)
 	var card_sb := StyleBoxFlat.new()
-	card_sb.bg_color = Color(0.05, 0.06, 0.08, 0.96)
-	card_sb.border_color = Color(0.35, 0.40, 0.48, 0.60)
+	card_sb.bg_color = Color(0.065, 0.048, 0.040, 0.97)
+	card_sb.border_color = Color(0.48, 0.36, 0.28, 0.70)
 	card_sb.set_border_width_all(1)
-	card_sb.set_corner_radius_all(8)
+	card_sb.set_corner_radius_all(0)
 	card_sb.set_content_margin_all(22)
 	card.add_theme_stylebox_override("panel", card_sb)
 	vbox.add_theme_constant_override("separation", 14 if is_mobile else 10)
@@ -2071,17 +2432,17 @@ func _style_match_settings_modal(is_mobile: bool) -> void:
 			t_btn.custom_minimum_size = Vector2(0, 50 if is_mobile else 36)
 			t_btn.add_theme_font_size_override("font_size", 18 if is_mobile else 13)
 
-	# Convert all dropdowns & checkbox into OptionsPanel's adaptive PC Stepper / Mobile Segmented Pills
+	# Convert all dropdowns into adaptive Left/Right Arrow Steppers (both PC & Mobile)
 	if modal_atmosphere_box and modal_atmosphere_option:
-		_sync_segmented_row(modal_atmosphere_box, modal_atmosphere_option, ["Midnight", "Dusk"], is_mobile)
+		_sync_segmented_row(modal_atmosphere_box, modal_atmosphere_option, ["Midnight", "Dusk"], is_mobile, true)
 	if modal_flashlight_box and modal_flashlight_option:
-		_sync_segmented_row(modal_flashlight_box, modal_flashlight_option, ["Squad Roles", "Roulette", "Hand-Crank", "Battery", "Classic", "Disabled"], is_mobile)
+		_sync_segmented_row(modal_flashlight_box, modal_flashlight_option, ["Squad Roles", "Roulette", "Hand-Crank", "Battery", "Classic", "Disabled"], is_mobile, true)
 	if modal_enemy_reveal_box and modal_enemy_reveal_option:
-		_sync_segmented_row(modal_enemy_reveal_box, modal_enemy_reveal_option, ["Triggered", "Immediate", "60s Grace"], is_mobile)
+		_sync_segmented_row(modal_enemy_reveal_box, modal_enemy_reveal_option, ["Triggered", "Immediate", "60s Grace"], is_mobile, true)
 	if modal_days_box and modal_days_option:
-		_sync_segmented_row(modal_days_box, modal_days_option, ["1 Day", "3 Days", "5 Days"], is_mobile)
+		_sync_segmented_row(modal_days_box, modal_days_option, ["1 Day", "3 Days", "5 Days"], is_mobile, true)
 	if modal_revives_box and modal_revives_option:
-		_sync_segmented_row(modal_revives_box, modal_revives_option, ["Disabled", "1 / Day", "2 / Day", "Unlimited"], is_mobile)
+		_sync_segmented_row(modal_revives_box, modal_revives_option, ["Disabled", "1 / Day", "2 / Day", "Unlimited"], is_mobile, true)
 	if name_tags_box and modal_name_tags_check:
 		_sync_bool_toggle_row(name_tags_box, modal_name_tags_check, is_mobile)
 
@@ -2092,15 +2453,15 @@ func _style_match_settings_modal(is_mobile: bool) -> void:
 	_select_modal_tab("SURVIVAL" if _modal_is_story else _active_modal_tab)
 
 	var ctrl_sb := StyleBoxFlat.new()
-	ctrl_sb.bg_color = Color(0.08, 0.09, 0.12, 0.96)
-	ctrl_sb.border_color = Color(0.45, 0.50, 0.58, 0.55)
+	ctrl_sb.bg_color = Color(0.075, 0.058, 0.048, 0.96)
+	ctrl_sb.border_color = Color(0.46, 0.38, 0.30, 0.60)
 	ctrl_sb.set_border_width_all(1)
-	ctrl_sb.set_corner_radius_all(5)
+	ctrl_sb.set_corner_radius_all(0)
 	ctrl_sb.set_content_margin_all(8)
 
 	var hover_sb := ctrl_sb.duplicate() as StyleBoxFlat
-	hover_sb.bg_color = Color(0.14, 0.16, 0.21, 0.98)
-	hover_sb.border_color = Color(0.85, 0.88, 0.94, 0.85)
+	hover_sb.bg_color = Color(0.22, 0.06, 0.05, 0.98)
+	hover_sb.border_color = Color(0.84, 0.22, 0.16, 0.92)
 
 	if modal_done_button:
 		modal_done_button.custom_minimum_size.y = 52 if is_mobile else 40
@@ -2128,14 +2489,207 @@ func _select_modal_tab(tab_key: String) -> void:
 			continue
 		var is_sel: bool = (str(k) == tab_key)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.18, 0.22, 0.28, 0.98) if is_sel else Color(0.06, 0.07, 0.09, 0.85)
-		sb.border_color = Color(0.92, 0.94, 0.98, 0.95) if is_sel else Color(0.45, 0.50, 0.58, 0.45)
-		sb.set_border_width_all(2 if is_sel else 1)
-		sb.set_corner_radius_all(6)
+		sb.bg_color = Color(0.22, 0.06, 0.05, 0.98) if is_sel else Color(0.065, 0.048, 0.040, 0.88)
+		sb.border_color = Color(0.86, 0.24, 0.18, 0.95) if is_sel else Color(0.42, 0.34, 0.26, 0.48)
+		sb.set_border_width_all(1)
+		sb.border_width_bottom = 2 if is_sel else 1
+		sb.set_corner_radius_all(0)
 		btn.add_theme_stylebox_override("normal", sb)
 		btn.add_theme_stylebox_override("hover", sb)
 		btn.add_theme_stylebox_override("pressed", sb)
-		btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0) if is_sel else Color(0.68, 0.72, 0.78))
+		btn.add_theme_color_override("font_color", Color(0.98, 0.93, 0.85) if is_sel else Color(0.72, 0.66, 0.58))
+
+
+func _ensure_lobby_stage_3d() -> void:
+	if _lobby_stage_container != null and is_instance_valid(_lobby_stage_container):
+		return
+	_lobby_stage_container = SubViewportContainer.new()
+	_lobby_stage_container.name = "LobbyStage3DContainer"
+	_lobby_stage_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_lobby_stage_container.stretch = true
+	_lobby_stage_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lobby_stage_container.visible = false
+	add_child(_lobby_stage_container)
+	var cc := get_node_or_null("CenterContainer")
+	if cc and cc.get_parent() == self:
+		move_child(_lobby_stage_container, cc.get_index())
+	else:
+		move_child(_lobby_stage_container, 1)
+
+	var vp := SubViewport.new()
+	vp.name = "LobbyStage3DViewport"
+	vp.own_world_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_lobby_stage_container.add_child(vp)
+
+	_lobby_stage_3d = LOBBY_STAGE_3D_SCRIPT.new()
+	_lobby_stage_3d.name = "LobbyStage3D"
+	vp.add_child(_lobby_stage_3d)
+
+
+func _update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: bool, raw_f_mode: String, taken_story_chars: Dictionary, is_mobile: bool) -> void:
+	if not lobby_panel:
+		return
+	if _lobby_loadout_panel == null or not is_instance_valid(_lobby_loadout_panel):
+		_lobby_loadout_panel = PanelContainer.new()
+		_lobby_loadout_panel.name = "LobbyLoadoutPanel"
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.06, 0.046, 0.038, 0.92)
+		sb.border_color = Color(0.45, 0.36, 0.28, 0.55)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(0)
+		sb.set_content_margin_all(10)
+		_lobby_loadout_panel.add_theme_stylebox_override("panel", sb)
+		lobby_panel.add_child(_lobby_loadout_panel)
+		var l_btns := lobby_panel.get_node_or_null("LobbyButtonsBox")
+		if l_btns and l_btns.get_parent() == lobby_panel:
+			lobby_panel.move_child(_lobby_loadout_panel, l_btns.get_index())
+
+	for ch in _lobby_loadout_panel.get_children():
+		ch.queue_free()
+
+	var my_info: Dictionary = net.players.get(my_id, {})
+	var my_char := str(my_info.get("character", "random"))
+	var my_role := str(my_info.get("role", "random"))
+	var my_ready := bool(my_info.get("ready", my_id == 1))
+	var char_locked := my_ready if is_story else (my_ready and not is_host)
+	var role_locked := my_ready and not is_host
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8 if is_mobile else 6)
+	_lobby_loadout_panel.add_child(vbox)
+
+	var btn_h := 48 if is_mobile else 32
+	var arrow_w := 48 if is_mobile else 34
+	var lbl_w := 105 if is_mobile else 88
+	var font_sz := 16 if is_mobile else 12
+
+	var btn_sb := StyleBoxFlat.new()
+	btn_sb.bg_color = Color(0.075, 0.058, 0.048, 0.94)
+	btn_sb.border_color = Color(0.46, 0.38, 0.30, 0.55)
+	btn_sb.set_border_width_all(1)
+	btn_sb.set_corner_radius_all(0)
+
+	# Row 1: Character Stepper
+	var char_keys: Array[String] = ["random", "Syazril", "Aleysa", "Syahirul", "Amelya"]
+	if not is_story:
+		char_keys = ["Custom", "random", "Syazril", "Aleysa", "Syahirul", "Amelya"]
+	var char_row := HBoxContainer.new()
+	char_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(char_row)
+
+	var c_lbl := Label.new()
+	c_lbl.text = "CHARACTER"
+	c_lbl.custom_minimum_size = Vector2(lbl_w, 0)
+	c_lbl.add_theme_font_size_override("font_size", 14 if is_mobile else 11)
+	c_lbl.add_theme_color_override("font_color", Color(0.72, 0.78, 0.86))
+	char_row.add_child(c_lbl)
+
+	var c_prev := Button.new()
+	c_prev.text = "◀"
+	c_prev.custom_minimum_size = Vector2(arrow_w, btn_h)
+	c_prev.focus_mode = Control.FOCUS_NONE
+	c_prev.disabled = char_locked
+	c_prev.add_theme_font_size_override("font_size", font_sz)
+	c_prev.add_theme_stylebox_override("normal", btn_sb)
+	char_row.add_child(c_prev)
+
+	var c_val := PanelContainer.new()
+	c_val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_val.custom_minimum_size = Vector2(0, btn_h)
+	c_val.add_theme_stylebox_override("panel", btn_sb)
+	char_row.add_child(c_val)
+
+	var c_val_lbl := Label.new()
+	c_val_lbl.text = "Random" if my_char == "random" or my_char.is_empty() else my_char
+	c_val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c_val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	c_val_lbl.add_theme_font_size_override("font_size", font_sz)
+	c_val_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+	c_val.add_child(c_val_lbl)
+
+	var c_next := Button.new()
+	c_next.text = "▶"
+	c_next.custom_minimum_size = Vector2(arrow_w, btn_h)
+	c_next.focus_mode = Control.FOCUS_NONE
+	c_next.disabled = char_locked
+	c_next.add_theme_font_size_override("font_size", font_sz)
+	c_next.add_theme_stylebox_override("normal", btn_sb)
+	char_row.add_child(c_next)
+
+	var step_char := func(dir: int) -> void:
+		var cur_i := maxi(0, char_keys.find(my_char))
+		for step in range(1, char_keys.size() + 1):
+			var cand_i := posmod(cur_i + dir * step, char_keys.size())
+			var cand := char_keys[cand_i]
+			var is_taken := cand != "random" and cand != "Custom" and taken_story_chars.has(cand) and int(taken_story_chars[cand]) != my_id
+			if not is_taken:
+				net.request_set_story_character(my_id, cand)
+				return
+	c_prev.pressed.connect(func() -> void: step_char.call(-1))
+	c_next.pressed.connect(func() -> void: step_char.call(1))
+
+	# Row 2: Flashlight Stepper (Escape mode with Squad Roles)
+	if not is_story and raw_f_mode == "roles":
+		var role_keys: Array[String] = ["battery", "crank", "lantern", "uv", "random"]
+		var role_row := HBoxContainer.new()
+		role_row.add_theme_constant_override("separation", 8)
+		vbox.add_child(role_row)
+
+		var r_lbl := Label.new()
+		r_lbl.text = "FLASHLIGHT"
+		r_lbl.custom_minimum_size = Vector2(lbl_w, 0)
+		r_lbl.add_theme_font_size_override("font_size", 14 if is_mobile else 11)
+		r_lbl.add_theme_color_override("font_color", Color(0.72, 0.78, 0.86))
+		role_row.add_child(r_lbl)
+
+		var r_prev := Button.new()
+		r_prev.text = "◀"
+		r_prev.custom_minimum_size = Vector2(arrow_w, btn_h)
+		r_prev.focus_mode = Control.FOCUS_NONE
+		r_prev.disabled = role_locked
+		r_prev.add_theme_font_size_override("font_size", font_sz)
+		r_prev.add_theme_stylebox_override("normal", btn_sb)
+		role_row.add_child(r_prev)
+
+		var r_val := PanelContainer.new()
+		r_val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r_val.custom_minimum_size = Vector2(0, btn_h)
+		r_val.add_theme_stylebox_override("panel", btn_sb)
+		role_row.add_child(r_val)
+
+		var r_val_lbl := Label.new()
+		r_val_lbl.text = _get_role_display_name(my_role)
+		r_val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		r_val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		r_val_lbl.add_theme_font_size_override("font_size", font_sz)
+		r_val_lbl.add_theme_color_override("font_color", Color(0.95, 0.97, 1.0))
+		r_val.add_child(r_val_lbl)
+
+		var r_next := Button.new()
+		r_next.text = "▶"
+		r_next.custom_minimum_size = Vector2(arrow_w, btn_h)
+		r_next.focus_mode = Control.FOCUS_NONE
+		r_next.disabled = role_locked
+		r_next.add_theme_font_size_override("font_size", font_sz)
+		r_next.add_theme_stylebox_override("normal", btn_sb)
+		role_row.add_child(r_next)
+
+		r_prev.pressed.connect(func() -> void:
+			var cur_i := maxi(0, role_keys.find(my_role))
+			net.request_set_role(my_id, role_keys[posmod(cur_i - 1, role_keys.size())])
+		)
+		r_next.pressed.connect(func() -> void:
+			var cur_i := maxi(0, role_keys.find(my_role))
+			net.request_set_role(my_id, role_keys[posmod(cur_i + 1, role_keys.size())])
+		)
+
+		var perk_lbl := Label.new()
+		perk_lbl.text = "%s: %s" % [_get_role_display_name(my_role), _get_role_desc(my_role)]
+		perk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		perk_lbl.add_theme_font_size_override("font_size", 13 if is_mobile else 11)
+		perk_lbl.add_theme_color_override("font_color", Color(0.75, 0.82, 0.90))
+		vbox.add_child(perk_lbl)
 
 
 func _get_role_display_name(role_key: String) -> String:
@@ -2211,38 +2765,17 @@ func _update_lobby_ui() -> void:
 	lobby_title.text = l_name.to_upper() if is_mobile else ("[ %s ] %s" % [mode_title.to_upper(), l_name.to_upper()])
 	player_count_label.text = "%d / %d" % [net.players.size(), max_p]
 
-	# Clean Unified Rules Label (concise subtitle on mobile, full rules on desktop)
+	# Hide bloated settings summary line in the 3D lobby (all settings live cleanly in Match Settings modal)
 	if lobby_settings_label:
-		lobby_settings_label.visible = true
-		var show_tags: bool = bool(net.host_settings.get("show_name_tags", true))
-		var tags_str := "3D Names: ON" if show_tags else "3D Names: OFF"
-		if is_mobile:
-			lobby_settings_label.text = mode_title.to_upper() if is_story else ("%s  •  %s" % [mode_title.to_upper(), atmos.to_upper()])
-		elif is_story:
-			lobby_settings_label.text = "%s" % tags_str
-		else:
-			var rule_title := "Squad Roles"
-			match raw_f_mode:
-				"roles": rule_title = "Squad Roles"
-				"roulette": rule_title = "Mystery Roulette"
-				"crank": rule_title = "All Hand-Crank"
-				"battery": rule_title = "All Battery"
-				"normal": rule_title = "All Classic"
-				"disabled": rule_title = "Pitch Black"
-			var raw_enemy_reveal: String = str(net.host_settings.get("enemy_reveal", "triggered"))
-			var enemy_title := "Triggered"
-			match raw_enemy_reveal:
-				"immediate": enemy_title = "Immediate"
-				"delayed": enemy_title = "60s Grace"
-				_: enemy_title = "Triggered"
-			var r_day: int = int(net.host_settings.get("revives_per_day", 1))
-			var rev_str := "Revive: OFF" if r_day == 0 else ("Revive: Unlimited" if r_day < 0 else ("Revive: %d/Day" % r_day))
-			var m_days: int = int(net.host_settings.get("max_days", 3))
-			var days_str := "%d-Day Cycle" % m_days if m_days > 1 else "1-Life"
-			lobby_settings_label.text = "Atmosphere: %s  •  Flashlights: %s  •  Enemy: %s  •  %s  •  %s  •  %s" % [atmos, rule_title, enemy_title, rev_str, days_str, tags_str]
+		lobby_settings_label.visible = false
 
 	if match_settings_button:
 		match_settings_button.visible = is_host
+	var lobby_cust_btn := _find_lobby_child("LobbyButtonsBox", lobby_panel.get_node_or_null("MobileLobbyColumns") as HBoxContainer, lobby_panel.get_node_or_null("DesktopLobbyScroll/DesktopLobbyVBox") as VBoxContainer)
+	if lobby_cust_btn:
+		var lc := lobby_cust_btn.find_child("LobbyCustomizeButton", true, false) as Button
+		if lc:
+			lc.visible = not is_story
 
 	# Host Room Code or IP display
 	var has_room_code: bool = not str(net.current_room_code).is_empty()
@@ -2250,7 +2783,7 @@ func _update_lobby_ui() -> void:
 		lobby_code_row.visible = true
 		lobby_code_label.text = str(net.current_room_code)
 		lobby_ip_row.visible = false
-		lobby_online_label.visible = not is_mobile
+		lobby_online_label.visible = false
 		if net.is_webrtc_mode:
 			lobby_online_label.text = "Online (Ready for squad)"
 			lobby_online_label.add_theme_color_override("font_color", Color(0.4, 0.85, 0.6))
@@ -2283,12 +2816,11 @@ func _update_lobby_ui() -> void:
 		child.queue_free()
 
 	var taken_story_chars: Dictionary = {}
-	if is_story:
-		for l_pid in net.players:
-			var l_info: Dictionary = net.players[l_pid]
-			var l_char: String = str(l_info.get("character", "random"))
-			if l_char in net.STORY_CHARACTERS:
-				taken_story_chars[l_char] = int(l_pid)
+	for l_pid in net.players:
+		var l_info: Dictionary = net.players[l_pid]
+		var l_char: String = str(l_info.get("character", "random"))
+		if l_char in net.STORY_CHARACTERS:
+			taken_story_chars[l_char] = int(l_pid)
 
 	var all_ready: bool = true
 	for peer_id in net.players:
@@ -2316,94 +2848,34 @@ func _update_lobby_ui() -> void:
 		name_lbl.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
 		row.add_child(name_lbl)
 
-		# 2. Character Selector (Both Story and Escape modes)
-		# In Story mode: unique character per player (claimed characters disabled)
-		# In Escape mode: any player can pick any character (duplicates allowed!)
-		if peer_id == my_id:
-			var char_picker := OptionButton.new()
-			char_picker.custom_minimum_size = Vector2(160, 44) if is_mobile else Vector2(120, 28)
-			char_picker.add_theme_font_size_override("font_size", 16 if is_mobile else 13)
-			var char_keys: Array[String] = ["random", "Syazril", "Aleysa", "Syahirul", "Amelya"]
-			char_picker.add_item("Random", 0)
-			for c_i in range(1, char_keys.size()):
-				var c_name := char_keys[c_i]
-				var is_taken := is_story and taken_story_chars.has(c_name) and int(taken_story_chars[c_name]) != int(peer_id)
-				var suffix := " (Taken)" if is_taken else ""
-				char_picker.add_item("%s%s" % [c_name, suffix], c_i)
-				if is_taken:
-					char_picker.set_item_disabled(c_i, true)
+		# 2. Character Badge (Read-only in roster; edited via Your Loadout bar)
+		var char_badge := Label.new()
+		char_badge.custom_minimum_size = Vector2(105 if is_mobile else 95, 0)
+		var disp_char := "Random" if p_char == "random" or p_char.is_empty() else p_char
+		char_badge.text = disp_char
+		char_badge.add_theme_color_override("font_color", Color(0.65, 0.9, 0.75) if is_peer_ready else Color(0.82, 0.86, 0.93))
+		char_badge.add_theme_font_size_override("font_size", 15 if is_mobile else 12)
+		row.add_child(char_badge)
 
-			var sel_idx := char_keys.find(p_char)
-			char_picker.select(sel_idx if sel_idx >= 0 else 0)
-			char_picker.disabled = is_peer_ready if is_story else (is_peer_ready and not is_peer_host)
-
-			var target_pid: int = int(peer_id)
-			char_picker.item_selected.connect(func(idx: int) -> void:
-				net.request_set_story_character(target_pid, char_keys[idx])
-			)
-			row.add_child(char_picker)
-		else:
-			var char_badge := Label.new()
-			char_badge.custom_minimum_size = Vector2(100, 0)
-			var disp_char := "Random" if p_char == "random" or p_char.is_empty() else p_char
-			char_badge.text = disp_char
-			char_badge.add_theme_color_override("font_color", Color(0.65, 0.9, 0.75) if is_peer_ready else Color(0.8, 0.85, 0.92))
-			char_badge.add_theme_font_size_override("font_size", 15 if is_mobile else 12)
-			row.add_child(char_badge)
-
-		# 3. Flashlight Role (Escape mode only)
+		# 3. Flashlight Role Badge (Escape mode only)
 		if not is_story:
+			var role_badge := Label.new()
+			role_badge.custom_minimum_size = Vector2(120 if is_mobile else 105, 0)
 			if raw_f_mode == "roles":
-				if peer_id == my_id or is_host:
-					var role_picker := OptionButton.new()
-					role_picker.custom_minimum_size = Vector2(160, 44) if is_mobile else Vector2(115, 28)
-					role_picker.add_theme_font_size_override("font_size", 16 if is_mobile else 13)
-					role_picker.add_item("Battery Torch", 0)
-					role_picker.add_item("Hand-Crank", 1)
-					role_picker.add_item("Lantern", 2)
-					role_picker.add_item("UV Blacklight", 3)
-					role_picker.add_item("Random", 4)
-					
-					match p_role:
-						"battery": role_picker.select(0)
-						"crank": role_picker.select(1)
-						"lantern": role_picker.select(2)
-						"uv": role_picker.select(3)
-						_: role_picker.select(4)
-					
-					role_picker.disabled = is_peer_ready and not is_peer_host
-					var target_pid: int = int(peer_id)
-					role_picker.item_selected.connect(func(idx: int) -> void:
-						var r_keys: Array[String] = ["battery", "crank", "lantern", "uv", "random"]
-						var chosen_r: String = r_keys[idx]
-						net.request_set_role(target_pid, chosen_r)
-					)
-					row.add_child(role_picker)
-				else:
-					var role_badge := Label.new()
-					role_badge.custom_minimum_size = Vector2(100, 0)
-					role_badge.text = _get_role_display_name(p_role)
-					role_badge.add_theme_color_override("font_color", Color(0.8, 0.85, 0.92))
-					role_badge.add_theme_font_size_override("font_size", 12)
-					row.add_child(role_badge)
+				role_badge.text = _get_role_display_name(p_role)
+				role_badge.add_theme_color_override("font_color", Color(0.82, 0.86, 0.93))
 			elif raw_f_mode == "roulette":
-				var secret_badge := Label.new()
-				secret_badge.custom_minimum_size = Vector2(100, 0)
-				secret_badge.text = "Mystery Role"
-				secret_badge.add_theme_color_override("font_color", Color(0.85, 0.65, 0.95))
-				secret_badge.add_theme_font_size_override("font_size", 12)
-				row.add_child(secret_badge)
+				role_badge.text = "Mystery Role"
+				role_badge.add_theme_color_override("font_color", Color(0.85, 0.65, 0.95))
 			else:
-				var uniform_badge := Label.new()
-				uniform_badge.custom_minimum_size = Vector2(100, 0)
 				match raw_f_mode:
-					"crank": uniform_badge.text = "Hand-Crank"
-					"battery": uniform_badge.text = "Battery Torch"
-					"normal": uniform_badge.text = "Standard Torch"
-					"disabled": uniform_badge.text = "Pitch Black"
-				uniform_badge.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
-				uniform_badge.add_theme_font_size_override("font_size", 12)
-				row.add_child(uniform_badge)
+					"crank": role_badge.text = "Hand-Crank"
+					"battery": role_badge.text = "Battery Torch"
+					"normal": role_badge.text = "Standard Torch"
+					"disabled": role_badge.text = "Pitch Black"
+				role_badge.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
+			role_badge.add_theme_font_size_override("font_size", 15 if is_mobile else 12)
+			row.add_child(role_badge)
 
 		# 4. Status Badge
 		var status_badge := Label.new()
@@ -2420,9 +2892,14 @@ func _update_lobby_ui() -> void:
 
 		player_list_container.add_child(row)
 
-	# Update Role / Character Description at bottom of Lobby (desktop only — kept minimal on mobile)
+	_update_lobby_loadout_panel(net, my_id, is_host, is_story, raw_f_mode, taken_story_chars, is_mobile)
+	if _lobby_stage_3d and _lobby_stage_3d.has_method("sync_players"):
+		_lobby_stage_3d.sync_players(net.players, my_id, is_story, raw_f_mode)
+
+	# Role brief card is hidden when 3D lobby is active since LobbyLoadoutPanel shows perks
 	if role_brief_card:
-		role_brief_card.visible = not is_mobile
+		role_brief_card.visible = false
+	_apply_lobby_profile_layout(is_mobile)
 	if role_desc_label:
 		var my_info: Dictionary = net.players.get(my_id, {})
 		var my_char := str(my_info.get("character", "random"))
@@ -2477,6 +2954,59 @@ func _update_lobby_ui() -> void:
 		else:
 			lobby_status_label.text = "Pick a character and press READY to lock in." if is_story else "Click READY when you are ready."
 			lobby_status_label.add_theme_color_override("font_color", Color(0.95, 0.8, 0.45))
+
+	_style_lobby_primary_buttons(is_local_ready, all_ready)
+
+
+func _style_lobby_primary_buttons(is_ready_state: bool, can_start: bool) -> void:
+	var crimson_sb := StyleBoxFlat.new()
+	crimson_sb.bg_color = Color(0.42, 0.07, 0.07, 0.96)
+	crimson_sb.border_color = Color(0.90, 0.24, 0.18, 1.0)
+	crimson_sb.set_border_width_all(2)
+	crimson_sb.set_corner_radius_all(0)
+
+	var crimson_hover := crimson_sb.duplicate() as StyleBoxFlat
+	crimson_hover.bg_color = Color(0.54, 0.10, 0.09, 1.0)
+
+	if ready_button and is_instance_valid(ready_button):
+		ready_button.size_flags_stretch_ratio = 1.35
+		if is_ready_state:
+			var amber_sb := StyleBoxFlat.new()
+			amber_sb.bg_color = Color(0.34, 0.19, 0.05, 0.96)
+			amber_sb.border_color = Color(0.92, 0.62, 0.24, 0.96)
+			amber_sb.set_border_width_all(2)
+			amber_sb.set_corner_radius_all(0)
+			var amber_hover := amber_sb.duplicate() as StyleBoxFlat
+			amber_hover.bg_color = Color(0.44, 0.25, 0.08, 1.0)
+			ready_button.add_theme_stylebox_override("normal", amber_sb)
+			ready_button.add_theme_stylebox_override("hover", amber_hover)
+			ready_button.add_theme_stylebox_override("pressed", amber_hover)
+			ready_button.add_theme_color_override("font_color", Color(1.0, 0.94, 0.84))
+			ready_button.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
+		else:
+			ready_button.add_theme_stylebox_override("normal", crimson_sb)
+			ready_button.add_theme_stylebox_override("hover", crimson_hover)
+			ready_button.add_theme_stylebox_override("pressed", crimson_hover)
+			ready_button.add_theme_color_override("font_color", Color(0.96, 0.92, 0.86))
+			ready_button.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.94))
+
+	if start_game_button and is_instance_valid(start_game_button):
+		start_game_button.size_flags_stretch_ratio = 1.35
+		if can_start:
+			start_game_button.add_theme_stylebox_override("normal", crimson_sb)
+			start_game_button.add_theme_stylebox_override("hover", crimson_hover)
+			start_game_button.add_theme_stylebox_override("pressed", crimson_hover)
+			start_game_button.add_theme_color_override("font_color", Color(0.96, 0.92, 0.86))
+			start_game_button.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.94))
+		else:
+			var muted_sb := StyleBoxFlat.new()
+			muted_sb.bg_color = Color(0.09, 0.075, 0.068, 0.75)
+			muted_sb.border_color = Color(0.32, 0.27, 0.24, 0.45)
+			muted_sb.set_border_width_all(1)
+			muted_sb.set_corner_radius_all(0)
+			start_game_button.add_theme_stylebox_override("normal", muted_sb)
+			start_game_button.add_theme_stylebox_override("disabled", muted_sb)
+			start_game_button.add_theme_color_override("font_disabled_color", Color(0.54, 0.48, 0.42, 0.85))
 
 
 func _on_ready_button_pressed() -> void:
@@ -2632,8 +3162,22 @@ func _on_calib_level_updated(db: float, _rms: float, speech_prob: float, _is_tra
 
 
 func _process(delta: float) -> void:
+	_vhs_chrome_timer += delta
+	if _vhs_rec_label and is_instance_valid(_vhs_rec_label):
+		_vhs_rec_label.modulate.a = 1.0 if fmod(_vhs_chrome_timer, 1.3) < 0.78 else 0.18
+	if _vhs_time_label and is_instance_valid(_vhs_time_label):
+		var total_s := int(_vhs_chrome_timer)
+		var hrs := total_s / 3600
+		var mins := (total_s % 3600) / 60
+		var secs := total_s % 60
+		_vhs_time_label.text = "SP  %02d:%02d:%02d" % [hrs, mins, secs]
 	if mic_calib_screen and mic_calib_screen.visible:
 		_process_mic_calibration(delta)
+	if _customize_modal and _customize_modal.visible and _customize_preview_skel and is_instance_valid(_customize_preview_skel):
+		if _cust_auto_spin_pause > 0.0:
+			_cust_auto_spin_pause = maxf(0.0, _cust_auto_spin_pause - delta)
+		elif not _cust_is_dragging:
+			_customize_preview_skel.rotate_y(delta * 0.45)
 
 
 func _linear_to_db(lin: float) -> float:
@@ -2944,3 +3488,743 @@ func _on_update_download_pressed() -> void:
 
 func _on_check_updates_button_pressed() -> void:
 	_check_for_updates(true)
+
+
+# --- Plug-and-Play Custom Survivor Screen ---
+const CUSTOMIZE_GENDER_NAMES := ["Male", "Female"]
+const CUSTOMIZE_SKIN_NAMES := ["Fair", "Warm", "Tan", "Brown", "Deep"]
+const CUSTOMIZE_SKIN_COLORS := ["#ebc4a8", "#d6a682", "#b38563", "#8c6145", "#5c3d2b"]
+const CUSTOMIZE_FACE_NAMES := ["Calm", "Stern", "Tired", "Cheerful", "Scared", "Derp", "Shocked", "Smug", "Gremlin", "Silly Wink", "Dizzy"]
+const CUSTOMIZE_HAIR_NAMES := ["Short", "Parted", "Long", "Bald", "Afro", "Spiky", "Mohawk", "Ponytail", "Twin Pigtails", "Curly Bob", "Pompadour", "Bowl Cut"]
+const CUSTOMIZE_HAIR_COLORS := ["#1c1c21", "#422b1d", "#733022", "#c49c54", "#6e737b"]
+const CUSTOMIZE_HAIR_COLOR_NAMES := ["Black", "Brown", "Auburn", "Blonde", "Gray"]
+const CUSTOMIZE_TOP_NAMES := ["Tee", "Hoodie", "Jacket", "Hi-Vis Vest", "Tuxedo", "Hospital Gown", "Cardboard Armor"]
+const CUSTOMIZE_TOP_COLORS := ["#24344d", "#7a1d28", "#2d4a3a", "#26282e", "#d4cfc2", "#8f6b29"]
+const CUSTOMIZE_TOP_COLOR_NAMES := ["Navy", "Crimson", "Olive", "Charcoal", "Cream", "Mustard"]
+const CUSTOMIZE_PANTS_COLORS := ["#1c2438", "#26282e", "#7a6b52", "#32402d", "#141417"]
+const CUSTOMIZE_PANTS_COLOR_NAMES := ["Jeans", "Charcoal", "Khaki", "Olive", "Black"]
+const CUSTOMIZE_ACCESSORY_NAMES := ["None", "Headscarf", "Beanie", "Cap", "Hardhat", "Moto Helmet", "Tactical", "Paper Bag", "Traffic Cone", "Pumpkin", "Glasses", "Cool Shades", "Clown Nose", "Surgical Mask", "Hockey Mask", "Angel Halo", "Devil Horns", "Backpack", "Jetpack"]
+
+var _customize_modal: ColorRect = null
+var _customize_preview_root: Node3D = null
+var _customize_preview_skel: Node3D = null
+var _draft_avatar: Dictionary = {}
+var _active_customize_tab: String = "APPEARANCE"
+var _cust_tab_buttons: Dictionary = {}
+var _cust_appearance_rows: Array[Control] = []
+var _cust_outfit_rows: Array[Control] = []
+var _cust_rgb_boxes: Dictionary = {}
+var _cust_is_dragging: bool = false
+var _cust_auto_spin_pause: float = 0.0
+var _editing_slot_idx: int = 0
+var _draft_slot_name: String = ""
+var _cust_name_edit: LineEdit = null
+
+
+func _setup_customize_buttons() -> void:
+	if main_buttons_container and main_buttons_container.get_node_or_null("CustomizeButton") == null:
+		var btn := Button.new()
+		btn.name = "CustomizeButton"
+		btn.text = "CUSTOMIZE"
+		btn.custom_minimum_size = Vector2(0, 44)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(_open_customize_modal)
+		main_buttons_container.add_child(btn)
+		if options_button and options_button.get_parent() == main_buttons_container:
+			main_buttons_container.move_child(btn, options_button.get_index())
+
+	var right_actions := get_node_or_null("MobileMainLayout/SplitHBox/RightActions") as VBoxContainer
+	if right_actions and right_actions.get_node_or_null("MobileCustomizeButton") == null:
+		var m_btn := Button.new()
+		m_btn.name = "MobileCustomizeButton"
+		m_btn.text = "CUSTOMIZE"
+		m_btn.custom_minimum_size = Vector2(0, 56)
+		m_btn.focus_mode = Control.FOCUS_NONE
+		m_btn.add_theme_font_size_override("font_size", 20)
+		m_btn.pressed.connect(_open_customize_modal)
+		right_actions.add_child(m_btn)
+		if mobile_options_button and mobile_options_button.get_parent() == right_actions:
+			right_actions.move_child(m_btn, mobile_options_button.get_index())
+
+	var lobby_btns := get_node_or_null("CenterContainer/VBoxContainer/LobbyPanel/LobbyButtonsBox") as VBoxContainer
+	if lobby_btns and lobby_btns.find_child("LobbyCustomizeButton", true, false) == null:
+		var l_btn := Button.new()
+		l_btn.name = "LobbyCustomizeButton"
+		l_btn.text = "CUSTOMIZE SURVIVOR"
+		l_btn.custom_minimum_size = Vector2(0, 40)
+		l_btn.focus_mode = Control.FOCUS_NONE
+		l_btn.pressed.connect(_open_customize_modal)
+		lobby_btns.add_child(l_btn)
+		if match_settings_button and match_settings_button.get_parent() == lobby_btns:
+			lobby_btns.move_child(l_btn, match_settings_button.get_index())
+
+
+func _open_customize_modal() -> void:
+	_open_customize_slots_hub()
+
+
+func _open_customize_slots_hub() -> void:
+	if _customize_modal and is_instance_valid(_customize_modal):
+		_customize_modal.queue_free()
+		_customize_modal = null
+	_customize_preview_root = null
+	_customize_preview_skel = null
+
+	var is_mobile := _is_mobile_platform()
+	_customize_modal = ColorRect.new()
+	_customize_modal.name = "CustomizeModal"
+	_customize_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_customize_modal.color = Color(0.0, 0.0, 0.0, 0.82)
+	add_child(_customize_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_customize_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(1060 if is_mobile else 880, 0)
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = Color(0.05, 0.06, 0.08, 0.97)
+	card_sb.border_color = Color(0.35, 0.40, 0.48, 0.65)
+	card_sb.set_border_width_all(1)
+	card_sb.set_corner_radius_all(8)
+	card_sb.set_content_margin_all(22)
+	card.add_theme_stylebox_override("panel", card_sb)
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	card.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "SELECT SURVIVOR SLOT"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 26 if is_mobile else 20)
+	vbox.add_child(title)
+
+	var slots_hbox := HBoxContainer.new()
+	slots_hbox.add_theme_constant_override("separation", 18)
+	slots_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(slots_hbox)
+
+	var save_mgr := get_node_or_null("/root/SaveManager")
+	var slots: Array = save_mgr.get_saved_avatars() if (save_mgr and save_mgr.has_method("get_saved_avatars")) else [null, null, null]
+	var active_slot: int = save_mgr.get_active_avatar_slot() if (save_mgr and save_mgr.has_method("get_active_avatar_slot")) else 0
+	var skel_script := load("res://scripts/retro_skeleton.gd")
+
+	var sil_mat := StandardMaterial3D.new()
+	sil_mat.albedo_color = Color(0.20, 0.22, 0.26)
+	sil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	for i in range(3):
+		var slot_data = slots[i] if i < slots.size() else null
+		var is_empty := not (slot_data is Dictionary)
+		var is_active := (not is_empty) and (i == active_slot)
+
+		var slot_card := PanelContainer.new()
+		slot_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot_card.custom_minimum_size = Vector2(280 if is_mobile else 240, 0)
+		var sc_sb := StyleBoxFlat.new()
+		sc_sb.bg_color = Color(0.08, 0.10, 0.14, 0.96) if is_active else Color(0.04, 0.05, 0.07, 0.94)
+		sc_sb.border_color = Color(0.92, 0.94, 0.98, 0.95) if is_active else Color(0.32, 0.36, 0.44, 0.55)
+		sc_sb.set_border_width_all(2 if is_active else 1)
+		sc_sb.set_corner_radius_all(6)
+		sc_sb.set_content_margin_all(12)
+		slot_card.add_theme_stylebox_override("panel", sc_sb)
+		slots_hbox.add_child(slot_card)
+
+		var s_vbox := VBoxContainer.new()
+		s_vbox.add_theme_constant_override("separation", 10)
+		slot_card.add_child(s_vbox)
+
+		var s_title := Label.new()
+		s_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		s_title.add_theme_font_size_override("font_size", 18 if is_mobile else 15)
+		if is_empty:
+			s_title.text = "SLOT %d (EMPTY)" % (i + 1)
+			s_title.add_theme_color_override("font_color", Color(0.55, 0.58, 0.64))
+		else:
+			var s_name := str(slot_data.get("name", "Survivor %d" % (i + 1)))
+			s_title.text = ("%s (ACTIVE)" % s_name) if is_active else s_name
+			s_title.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0) if is_active else Color(0.84, 0.87, 0.92))
+		s_vbox.add_child(s_title)
+
+		var vp_box := PanelContainer.new()
+		vp_box.custom_minimum_size = Vector2(0, 270 if is_mobile else 240)
+		var vp_sb := StyleBoxFlat.new()
+		vp_sb.bg_color = Color(0.025, 0.03, 0.045, 1.0)
+		vp_sb.set_corner_radius_all(4)
+		vp_box.add_theme_stylebox_override("panel", vp_sb)
+		s_vbox.add_child(vp_box)
+
+		var vpc := SubViewportContainer.new()
+		vpc.stretch = true
+		vpc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vpc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vp_box.add_child(vpc)
+
+		var vp := SubViewport.new()
+		vp.own_world_3d = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		vpc.add_child(vp)
+
+		var env := Environment.new()
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0.03, 0.035, 0.05)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.65, 0.70, 0.80)
+		env.ambient_light_energy = 0.75
+		var we := WorldEnvironment.new()
+		we.environment = env
+		vp.add_child(we)
+
+		var dl := DirectionalLight3D.new()
+		dl.rotation_degrees = Vector3(-32.0, 35.0, 0.0)
+		dl.light_energy = 1.35
+		vp.add_child(dl)
+
+		var cam := Camera3D.new()
+		cam.position = Vector3(0.0, 1.10, 2.35)
+		cam.fov = 42.0
+		vp.add_child(cam)
+		cam.look_at(Vector3(0.0, 0.96, 0.0), Vector3.UP)
+
+		if is_empty:
+			var sil_skel = skel_script.create_character("Custom", { "gender": 0, "hair_style": 0, "top_style": 0, "accessory": 0 })
+			sil_skel.rotation.y = PI
+			_apply_silhouette_material(sil_skel, sil_mat)
+			vp.add_child(sil_skel)
+		else:
+			var av_dict: Dictionary = slot_data.get("avatar", {})
+			var fig_skel = skel_script.create_character("Custom", av_dict)
+			fig_skel.rotation.y = PI
+			vp.add_child(fig_skel)
+
+		var slot_idx := i
+		var btn_row := HBoxContainer.new()
+		btn_row.add_theme_constant_override("separation", 8)
+		s_vbox.add_child(btn_row)
+
+		var btn_h := 46 if is_mobile else 36
+		var btn_sz := 16 if is_mobile else 13
+		if is_empty:
+			var create_btn := Button.new()
+			create_btn.text = "CREATE"
+			create_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			create_btn.custom_minimum_size.y = btn_h
+			create_btn.focus_mode = Control.FOCUS_NONE
+			create_btn.add_theme_font_size_override("font_size", btn_sz)
+			create_btn.pressed.connect(func() -> void:
+				_editing_slot_idx = slot_idx
+				_draft_slot_name = "Survivor %d" % (slot_idx + 1)
+				_draft_avatar = {
+					"gender": 0, "skin": 1, "skin_color": "#d6a682", "face_style": 0,
+					"hair_style": 0, "hair_color": "#1c1c21", "top_style": 0,
+					"top_color": "#24344d", "pants_color": "#1c2438", "accessory": 0
+				}
+				_rebuild_customize_modal()
+			)
+			btn_row.add_child(create_btn)
+		else:
+			if not is_active:
+				var equip_btn := Button.new()
+				equip_btn.text = "EQUIP"
+				equip_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				equip_btn.custom_minimum_size.y = btn_h
+				equip_btn.focus_mode = Control.FOCUS_NONE
+				equip_btn.add_theme_font_size_override("font_size", btn_sz)
+				equip_btn.pressed.connect(func() -> void:
+					if save_mgr and save_mgr.has_method("set_active_avatar_slot"):
+						save_mgr.set_active_avatar_slot(slot_idx)
+					var net := get_node_or_null("/root/NetworkManager")
+					if net and net.has_method("request_set_avatar") and slot_data.get("avatar") is Dictionary:
+						net.request_set_avatar(slot_data["avatar"])
+					_open_customize_slots_hub()
+				)
+				btn_row.add_child(equip_btn)
+
+			var edit_btn := Button.new()
+			edit_btn.text = "EDIT"
+			edit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			edit_btn.custom_minimum_size.y = btn_h
+			edit_btn.focus_mode = Control.FOCUS_NONE
+			edit_btn.add_theme_font_size_override("font_size", btn_sz)
+			edit_btn.pressed.connect(func() -> void:
+				_editing_slot_idx = slot_idx
+				_draft_slot_name = str(slot_data.get("name", "Survivor %d" % (slot_idx + 1)))
+				_draft_avatar = (slot_data.get("avatar", {}) as Dictionary).duplicate()
+				_rebuild_customize_modal()
+			)
+			btn_row.add_child(edit_btn)
+
+			var del_btn := Button.new()
+			del_btn.text = "DEL"
+			del_btn.custom_minimum_size = Vector2(60 if is_mobile else 48, btn_h)
+			del_btn.focus_mode = Control.FOCUS_NONE
+			del_btn.add_theme_font_size_override("font_size", btn_sz)
+			del_btn.pressed.connect(func() -> void:
+				if save_mgr and save_mgr.has_method("delete_avatar_slot"):
+					save_mgr.delete_avatar_slot(slot_idx)
+				_open_customize_slots_hub()
+			)
+			btn_row.add_child(del_btn)
+
+	var close_btn := Button.new()
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size.y = 48 if is_mobile else 38
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.add_theme_font_size_override("font_size", 17 if is_mobile else 14)
+	close_btn.pressed.connect(func() -> void:
+		if _customize_modal and is_instance_valid(_customize_modal):
+			_customize_modal.queue_free()
+		_customize_modal = null
+	)
+	vbox.add_child(close_btn)
+
+
+func _apply_silhouette_material(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		node.material_override = mat
+	for c in node.get_children():
+		_apply_silhouette_material(c, mat)
+
+
+func _rebuild_customize_modal() -> void:
+
+	if _customize_modal and is_instance_valid(_customize_modal):
+		_customize_modal.queue_free()
+		_customize_modal = null
+
+	var is_mobile := _is_mobile_platform()
+	_customize_modal = ColorRect.new()
+	_customize_modal.name = "CustomizeModal"
+	_customize_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_customize_modal.color = Color(0.0, 0.0, 0.0, 0.80)
+	add_child(_customize_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_customize_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(1060 if is_mobile else 880, 0)
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = Color(0.05, 0.06, 0.08, 0.97)
+	card_sb.border_color = Color(0.35, 0.40, 0.48, 0.65)
+	card_sb.set_border_width_all(1)
+	card_sb.set_corner_radius_all(8)
+	card_sb.set_content_margin_all(20)
+	card.add_theme_stylebox_override("panel", card_sb)
+	center.add_child(card)
+
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 24)
+	card.add_child(split)
+
+	# Left: 3D SubViewport Preview + Randomize
+	var left_col := VBoxContainer.new()
+	left_col.custom_minimum_size = Vector2(300 if is_mobile else 280, 0)
+	left_col.add_theme_constant_override("separation", 10)
+	split.add_child(left_col)
+
+	var preview_panel := PanelContainer.new()
+	preview_panel.custom_minimum_size = Vector2(300 if is_mobile else 280, 380 if is_mobile else 360)
+	var prev_sb := StyleBoxFlat.new()
+	prev_sb.bg_color = Color(0.03, 0.04, 0.06, 1.0)
+	prev_sb.border_color = Color(0.30, 0.35, 0.42, 0.60)
+	prev_sb.set_border_width_all(1)
+	prev_sb.set_corner_radius_all(6)
+	preview_panel.add_theme_stylebox_override("panel", prev_sb)
+	left_col.add_child(preview_panel)
+
+	var vp_cont := SubViewportContainer.new()
+	vp_cont.stretch = true
+	vp_cont.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp_cont.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vp_cont.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_panel.add_child(vp_cont)
+
+	preview_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	preview_panel.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			_cust_is_dragging = ev.pressed
+			if ev.pressed:
+				_cust_auto_spin_pause = 2.0
+		elif ev is InputEventMouseMotion and (_cust_is_dragging or (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0):
+			_cust_auto_spin_pause = 2.0
+			if _customize_preview_skel and is_instance_valid(_customize_preview_skel):
+				_customize_preview_skel.rotate_y(ev.relative.x * 0.012)
+		elif ev is InputEventScreenTouch:
+			_cust_is_dragging = ev.pressed
+			if ev.pressed:
+				_cust_auto_spin_pause = 2.0
+		elif ev is InputEventScreenDrag:
+			_cust_is_dragging = true
+			_cust_auto_spin_pause = 2.0
+			if _customize_preview_skel and is_instance_valid(_customize_preview_skel):
+				_customize_preview_skel.rotate_y(ev.relative.x * 0.012)
+	)
+
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp_cont.add_child(vp)
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.04, 0.05, 0.07)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.65, 0.70, 0.80)
+	env.ambient_light_energy = 0.75
+	var we := WorldEnvironment.new()
+	we.environment = env
+	vp.add_child(we)
+
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-32.0, 35.0, 0.0)
+	light.light_energy = 1.4
+	vp.add_child(light)
+
+	var cam := Camera3D.new()
+	cam.position = Vector3(0.0, 1.12, 2.35)
+	cam.fov = 42.0
+	vp.add_child(cam)
+	cam.look_at(Vector3(0.0, 0.98, 0.0), Vector3.UP)
+
+	_customize_preview_root = Node3D.new()
+	vp.add_child(_customize_preview_root)
+	_refresh_customize_preview()
+
+	var rot_hint := Label.new()
+	rot_hint.text = "Swipe to rotate" if is_mobile else "Hold & drag to rotate"
+	rot_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rot_hint.add_theme_font_size_override("font_size", 13 if is_mobile else 11)
+	rot_hint.add_theme_color_override("font_color", Color(0.62, 0.68, 0.76, 0.85))
+	left_col.add_child(rot_hint)
+
+	var rand_btn := Button.new()
+	rand_btn.text = "RANDOMIZE"
+	rand_btn.custom_minimum_size.y = 44 if is_mobile else 36
+	rand_btn.focus_mode = Control.FOCUS_NONE
+	rand_btn.pressed.connect(_on_customize_randomize_pressed)
+	left_col.add_child(rand_btn)
+
+	# Right: Tabbed Controls + Save
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 12)
+	split.add_child(right_col)
+
+	var title := Label.new()
+	title.text = "CUSTOMIZE SLOT %d" % (_editing_slot_idx + 1)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24 if is_mobile else 19)
+	right_col.add_child(title)
+
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	right_col.add_child(name_row)
+	var name_lbl := Label.new()
+	name_lbl.text = "Character Name:"
+	name_lbl.custom_minimum_size.x = 175 if is_mobile else 130
+	name_lbl.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
+	name_row.add_child(name_lbl)
+	_cust_name_edit = LineEdit.new()
+	_cust_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cust_name_edit.custom_minimum_size.y = 46 if is_mobile else 34
+	_cust_name_edit.max_length = 20
+	_cust_name_edit.text = _draft_slot_name
+	_cust_name_edit.placeholder_text = "Survivor %d" % (_editing_slot_idx + 1)
+	_cust_name_edit.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
+	_cust_name_edit.text_changed.connect(func(txt: String) -> void: _draft_slot_name = txt)
+	name_row.add_child(_cust_name_edit)
+
+	var tab_bar := HBoxContainer.new()
+	tab_bar.add_theme_constant_override("separation", 10)
+	right_col.add_child(tab_bar)
+	_cust_tab_buttons.clear()
+	for tk in ["APPEARANCE", "OUTFIT"]:
+		var tb := Button.new()
+		tb.text = tk
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size.y = 46 if is_mobile else 36
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
+		tb.pressed.connect(func() -> void: _select_customize_tab(tk))
+		tab_bar.add_child(tb)
+		_cust_tab_buttons[tk] = tb
+
+	_cust_appearance_rows.clear()
+	_cust_outfit_rows.clear()
+	_cust_rgb_boxes.clear()
+
+	var lbl_w := 175 if is_mobile else 130
+	var row_h := 50 if is_mobile else 36
+	var text_sz := 17 if is_mobile else 13
+
+	_cust_appearance_rows.append(_add_cust_stepper_row(right_col, "Body:", CUSTOMIZE_GENDER_NAMES, int(_draft_avatar.get("gender", 0)), lbl_w, row_h, text_sz, func(idx: int) -> void:
+		_draft_avatar["gender"] = idx
+		if idx == 1:
+			_draft_avatar["hair_style"] = 2  # Default female to Long hair
+			_rebuild_customize_modal()
+		elif idx == 0 and int(_draft_avatar.get("hair_style", 0)) == 2:
+			_draft_avatar["hair_style"] = 0  # Default male back to Short hair
+			_rebuild_customize_modal()
+		else:
+			_refresh_customize_preview()
+	))
+	var sc_idx := _find_color_index(str(_draft_avatar.get("skin_color", CUSTOMIZE_SKIN_COLORS[clampi(int(_draft_avatar.get("skin", 1)), 0, 4)])), CUSTOMIZE_SKIN_COLORS)
+	_cust_appearance_rows.append(_add_cust_color_row(right_col, "Skin Tone:", "skin_color", CUSTOMIZE_SKIN_NAMES, CUSTOMIZE_SKIN_COLORS, sc_idx, lbl_w, row_h, text_sz, _cust_appearance_rows))
+	_cust_appearance_rows.append(_add_cust_stepper_row(right_col, "Face:", CUSTOMIZE_FACE_NAMES, int(_draft_avatar.get("face_style", 0)), lbl_w, row_h, text_sz, func(idx: int) -> void:
+		_draft_avatar["face_style"] = idx
+		_refresh_customize_preview()
+	))
+	_cust_appearance_rows.append(_add_cust_stepper_row(right_col, "Hair:", CUSTOMIZE_HAIR_NAMES, int(_draft_avatar.get("hair_style", 0)), lbl_w, row_h, text_sz, func(idx: int) -> void:
+		_draft_avatar["hair_style"] = idx
+		_refresh_customize_preview()
+	))
+	var hc_idx := _find_color_index(str(_draft_avatar.get("hair_color", "#1c1c21")), CUSTOMIZE_HAIR_COLORS)
+	_cust_appearance_rows.append(_add_cust_color_row(right_col, "Hair Color:", "hair_color", CUSTOMIZE_HAIR_COLOR_NAMES, CUSTOMIZE_HAIR_COLORS, hc_idx, lbl_w, row_h, text_sz, _cust_appearance_rows))
+
+	_cust_outfit_rows.append(_add_cust_stepper_row(right_col, "Top Style:", CUSTOMIZE_TOP_NAMES, int(_draft_avatar.get("top_style", 0)), lbl_w, row_h, text_sz, func(idx: int) -> void:
+		_draft_avatar["top_style"] = idx
+		_refresh_customize_preview()
+	))
+	var tc_idx := _find_color_index(str(_draft_avatar.get("top_color", "#24344d")), CUSTOMIZE_TOP_COLORS)
+	_cust_outfit_rows.append(_add_cust_color_row(right_col, "Top Color:", "top_color", CUSTOMIZE_TOP_COLOR_NAMES, CUSTOMIZE_TOP_COLORS, tc_idx, lbl_w, row_h, text_sz, _cust_outfit_rows))
+	var pc_idx := _find_color_index(str(_draft_avatar.get("pants_color", "#1c2438")), CUSTOMIZE_PANTS_COLORS)
+	_cust_outfit_rows.append(_add_cust_color_row(right_col, "Pants Color:", "pants_color", CUSTOMIZE_PANTS_COLOR_NAMES, CUSTOMIZE_PANTS_COLORS, pc_idx, lbl_w, row_h, text_sz, _cust_outfit_rows))
+	_cust_outfit_rows.append(_add_cust_stepper_row(right_col, "Accessory:", CUSTOMIZE_ACCESSORY_NAMES, int(_draft_avatar.get("accessory", 0)), lbl_w, row_h, text_sz, func(idx: int) -> void:
+		_draft_avatar["accessory"] = idx
+		_refresh_customize_preview()
+	))
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_child(spacer)
+
+	var action_row := HBoxContainer.new()
+	action_row.add_theme_constant_override("separation", 10)
+	right_col.add_child(action_row)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = "CANCEL"
+	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel_btn.custom_minimum_size.y = 50 if is_mobile else 40
+	cancel_btn.focus_mode = Control.FOCUS_NONE
+	cancel_btn.add_theme_font_size_override("font_size", text_sz)
+	cancel_btn.pressed.connect(_open_customize_slots_hub)
+	action_row.add_child(cancel_btn)
+
+	var save_btn := Button.new()
+	save_btn.text = "SAVE & EXIT"
+	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_btn.custom_minimum_size.y = 50 if is_mobile else 40
+	save_btn.focus_mode = Control.FOCUS_NONE
+	save_btn.add_theme_font_size_override("font_size", text_sz)
+	save_btn.pressed.connect(_save_and_close_customize_modal)
+	action_row.add_child(save_btn)
+
+	_select_customize_tab(_active_customize_tab)
+
+
+func _find_color_index(hex_str: String, palette: Array) -> int:
+	var norm := hex_str.to_lower()
+	for i in range(palette.size()):
+		if str(palette[i]).to_lower() == norm:
+			return i
+	return palette.size()
+
+
+func _add_cust_stepper_row(parent: VBoxContainer, label_txt: String, options: Array, init_idx: int, lbl_w: int, row_h: int, text_sz: int, on_change: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var lbl := Label.new()
+	lbl.text = label_txt
+	row.add_child(lbl)
+
+	var opt := OptionButton.new()
+	for i in range(options.size()):
+		opt.add_item(str(options[i]), i)
+	opt.select(clampi(init_idx, 0, options.size() - 1))
+	opt.item_selected.connect(on_change)
+	row.add_child(opt)
+
+	# Always use the clean ◀ Value ▶ arrow stepper on both PC and Mobile
+	_sync_segmented_row(row, opt, options, false)
+	_style_options_row(row, lbl_w, row_h, text_sz)
+	if _is_mobile_platform():
+		var stepper := row.get_node_or_null("PCStepperGroup") as HBoxContainer
+		if stepper:
+			for b_name in ["PrevButton", "NextButton"]:
+				var b := stepper.get_node_or_null(b_name) as Button
+				if b:
+					b.custom_minimum_size = Vector2(52, row_h)
+					b.add_theme_font_size_override("font_size", 16)
+			var vp := stepper.get_node_or_null("ValuePanel") as PanelContainer
+			if vp:
+				vp.custom_minimum_size.y = row_h
+				var vl := vp.get_node_or_null("ValueLabel") as Label
+				if vl:
+					vl.add_theme_font_size_override("font_size", text_sz)
+	return row
+
+
+func _add_cust_color_row(parent: VBoxContainer, label_txt: String, key: String, names: Array, hexes: Array, init_idx: int, lbl_w: int, row_h: int, text_sz: int, tab_rows: Array[Control]) -> HBoxContainer:
+	var rgb_box := HBoxContainer.new()
+	rgb_box.add_theme_constant_override("separation", 8)
+	var cur_col := Color.from_string(str(_draft_avatar.get(key, "#ffffff")), Color.WHITE)
+	var sliders: Array[HSlider] = []
+	for ch_idx in range(3):
+		var ch_lbl := Label.new()
+		ch_lbl.text = ["R", "G", "B"][ch_idx]
+		ch_lbl.add_theme_font_size_override("font_size", text_sz)
+		rgb_box.add_child(ch_lbl)
+		var sl := HSlider.new()
+		sl.min_value = 0.05
+		sl.max_value = 0.95
+		sl.step = 0.02
+		sl.value = [cur_col.r, cur_col.g, cur_col.b][ch_idx]
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.custom_minimum_size.y = 30
+		rgb_box.add_child(sl)
+		sliders.append(sl)
+
+	var apply_rgb := func(_v: float) -> void:
+		var c := Color(sliders[0].value, sliders[1].value, sliders[2].value)
+		_draft_avatar[key] = "#" + c.to_html(false)
+		_refresh_customize_preview()
+	for sl in sliders:
+		sl.value_changed.connect(apply_rgb)
+
+	var is_custom_init := (init_idx >= hexes.size())
+	var preset_idx := clampi(init_idx, 0, hexes.size() - 1)
+	var row := _add_cust_stepper_row(parent, label_txt, names, preset_idx, lbl_w, row_h, text_sz, func(idx: int) -> void:
+		var hex_val := str(hexes[clampi(idx, 0, hexes.size() - 1)])
+		_draft_avatar[key] = hex_val
+		if key == "skin_color":
+			_draft_avatar["skin"] = clampi(idx, 0, CUSTOMIZE_SKIN_NAMES.size() - 1)
+		var pc := Color.from_string(hex_val, Color.WHITE)
+		for ci in range(3):
+			sliders[ci].set_block_signals(true)
+			sliders[ci].value = [pc.r, pc.g, pc.b][ci]
+			sliders[ci].set_block_signals(false)
+		_refresh_customize_preview()
+	)
+
+	# Visible RGB toggle button right on the row so players can immediately open RGB sliders
+	var rgb_btn := Button.new()
+	rgb_btn.name = "RgbToggleBtn"
+	rgb_btn.text = "RGB"
+	rgb_btn.toggle_mode = true
+	rgb_btn.button_pressed = is_custom_init
+	rgb_btn.focus_mode = Control.FOCUS_NONE
+	rgb_btn.custom_minimum_size = Vector2(64 if _is_mobile_platform() else 50, row_h)
+	rgb_btn.add_theme_font_size_override("font_size", text_sz - 1)
+	var style_rgb_btn := func(active: bool) -> void:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.20, 0.24, 0.32, 0.98) if active else Color(0.06, 0.07, 0.09, 0.90)
+		sb.border_color = Color(0.92, 0.94, 0.98, 0.95) if active else Color(0.45, 0.50, 0.58, 0.55)
+		sb.set_border_width_all(2 if active else 1)
+		sb.set_corner_radius_all(5)
+		rgb_btn.add_theme_stylebox_override("normal", sb)
+		rgb_btn.add_theme_stylebox_override("hover", sb)
+		rgb_btn.add_theme_stylebox_override("pressed", sb)
+		rgb_btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0) if active else Color(0.75, 0.78, 0.84))
+	style_rgb_btn.call(is_custom_init)
+	rgb_btn.toggled.connect(func(pressed: bool) -> void:
+		rgb_box.visible = pressed
+		style_rgb_btn.call(pressed)
+	)
+	row.add_child(rgb_btn)
+
+	parent.add_child(rgb_box)
+	rgb_box.visible = is_custom_init
+	rgb_box.set_meta("is_rgb_for", key)
+	rgb_box.set_meta("rgb_btn", rgb_btn)
+	_cust_rgb_boxes[key] = { "box": rgb_box, "btn": rgb_btn }
+	tab_rows.append(rgb_box)
+	return row
+
+
+func _select_customize_tab(tab_key: String) -> void:
+	if tab_key != "APPEARANCE" and tab_key != "OUTFIT":
+		tab_key = "APPEARANCE"
+	_active_customize_tab = tab_key
+	var show_app := (tab_key == "APPEARANCE")
+	var show_out := (tab_key == "OUTFIT")
+	for r in _cust_appearance_rows:
+		if is_instance_valid(r):
+			if r.has_meta("is_rgb_for"):
+				var btn := r.get_meta("rgb_btn") as Button
+				r.visible = show_app and (btn != null and btn.button_pressed)
+			else:
+				r.visible = show_app
+	for r in _cust_outfit_rows:
+		if is_instance_valid(r):
+			if r.has_meta("is_rgb_for"):
+				var btn := r.get_meta("rgb_btn") as Button
+				r.visible = show_out and (btn != null and btn.button_pressed)
+			else:
+				r.visible = show_out
+
+	for k in _cust_tab_buttons.keys():
+		var btn: Button = _cust_tab_buttons[k]
+		if not btn:
+			continue
+		var is_sel := (str(k) == tab_key)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.22, 0.06, 0.05, 0.98) if is_sel else Color(0.065, 0.048, 0.040, 0.88)
+		sb.border_color = Color(0.86, 0.24, 0.18, 0.95) if is_sel else Color(0.42, 0.34, 0.26, 0.48)
+		sb.set_border_width_all(1)
+		sb.border_width_bottom = 2 if is_sel else 1
+		sb.set_corner_radius_all(0)
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", sb)
+		btn.add_theme_stylebox_override("pressed", sb)
+		btn.add_theme_color_override("font_color", Color(0.98, 0.93, 0.85) if is_sel else Color(0.72, 0.66, 0.58))
+
+
+func _refresh_customize_preview() -> void:
+	if not _customize_preview_root or not is_instance_valid(_customize_preview_root):
+		return
+	var prev_yaw := _customize_preview_skel.rotation.y if (_customize_preview_skel and is_instance_valid(_customize_preview_skel)) else PI
+	for c in _customize_preview_root.get_children():
+		c.queue_free()
+	var skel_script := load("res://scripts/retro_skeleton.gd")
+	_customize_preview_skel = skel_script.create_character("Custom", _draft_avatar)
+	_customize_preview_skel.rotation.y = prev_yaw
+	_customize_preview_root.add_child(_customize_preview_skel)
+
+
+func _on_customize_randomize_pressed() -> void:
+	# Lock randomization to the currently chosen gender
+	var cur_gender: int = int(_draft_avatar.get("gender", 0))
+	_draft_avatar["gender"] = cur_gender
+	var s_idx := randi() % CUSTOMIZE_SKIN_NAMES.size()
+	_draft_avatar["skin"] = s_idx
+	_draft_avatar["skin_color"] = CUSTOMIZE_SKIN_COLORS[s_idx]
+	_draft_avatar["face_style"] = randi() % CUSTOMIZE_FACE_NAMES.size()
+	var hair_pool: Array = [0, 1, 2, 4, 5, 7, 8, 9] if cur_gender == 1 else [0, 1, 3, 4, 5, 6, 10, 11]
+	_draft_avatar["hair_style"] = hair_pool[randi() % hair_pool.size()]
+	_draft_avatar["hair_color"] = CUSTOMIZE_HAIR_COLORS[randi() % CUSTOMIZE_HAIR_COLORS.size()]
+	_draft_avatar["top_style"] = randi() % CUSTOMIZE_TOP_NAMES.size()
+	_draft_avatar["top_color"] = CUSTOMIZE_TOP_COLORS[randi() % CUSTOMIZE_TOP_COLORS.size()]
+	_draft_avatar["pants_color"] = CUSTOMIZE_PANTS_COLORS[randi() % CUSTOMIZE_PANTS_COLORS.size()]
+	_draft_avatar["accessory"] = randi() % CUSTOMIZE_ACCESSORY_NAMES.size()
+	if cur_gender == 0 and int(_draft_avatar["accessory"]) == 1:
+		_draft_avatar["accessory"] = 0
+	_rebuild_customize_modal()
+
+
+func _save_and_close_customize_modal() -> void:
+	var save_mgr := get_node_or_null("/root/SaveManager")
+	var final_name := _cust_name_edit.text if (_cust_name_edit and is_instance_valid(_cust_name_edit)) else _draft_slot_name
+	if save_mgr and save_mgr.has_method("save_avatar_slot"):
+		save_mgr.save_avatar_slot(_editing_slot_idx, final_name, _draft_avatar)
+	elif save_mgr and save_mgr.has_method("set_custom_avatar"):
+		save_mgr.set_custom_avatar(_draft_avatar)
+	var net := get_node_or_null("/root/NetworkManager")
+	if net and net.has_method("request_set_avatar"):
+		net.request_set_avatar(_draft_avatar)
+	_open_customize_slots_hub()

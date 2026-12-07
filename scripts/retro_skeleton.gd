@@ -13,6 +13,15 @@ extends Node3D
 @export var character_name: String = "Syazril"
 @export var is_male: bool = true
 @export var is_dad: bool = false
+@export var custom_avatar: Dictionary = {}
+
+const CUSTOM_SKIN_TONES: Array[Color] = [
+	Color(0.92, 0.77, 0.66), # Fair
+	Color(0.84, 0.65, 0.51), # Warm Light
+	Color(0.70, 0.52, 0.39), # Tan / Medium
+	Color(0.55, 0.38, 0.27), # Brown
+	Color(0.36, 0.24, 0.17), # Deep Brown
+]
 
 const PATH_ALEYSA_FACE   := "res://assets/characters/aleysa_face.png"
 const PATH_AMELYA_FACE   := "res://assets/characters/amelya_face.png"
@@ -61,6 +70,8 @@ var held_item_mount: Node3D = null
 var held_item_model: Node3D = null
 var current_held_mode: String = ""
 var crank_arm_ref: Node3D = null
+var _lockpick_tool_r: Node3D = null
+var _lockpick_tool_l: Node3D = null
 
 var left_hip: Node3D = null
 var left_thigh: Node3D = null
@@ -77,11 +88,15 @@ var right_foot: Node3D = null
 var anim_timer: float = 0.0
 var walk_cycle: float = 0.0
 var base_pelvis_y: float = 0.88
+var _paranoid_outline_meshes: Array[MeshInstance3D] = []
+var _paranoid_aura_mat: ShaderMaterial = null
+var _paranoid_outline_built: bool = false
 
 
-static func create_character(p_name: String) -> RetroSkeleton:
+static func create_character(p_name: String, avatar: Dictionary = {}) -> RetroSkeleton:
 	var skel := RetroSkeleton.new()
 	skel.character_name = p_name
+	skel.custom_avatar = avatar.duplicate()
 	var norm_name := p_name.to_lower()
 	if "dad" in norm_name or "ayah" in norm_name:
 		skel.is_male = true
@@ -91,6 +106,9 @@ static func create_character(p_name: String) -> RetroSkeleton:
 		skel.is_dad = false
 	elif "amelya" in norm_name or "aleysa" in norm_name:
 		skel.is_male = false
+		skel.is_dad = false
+	elif norm_name == "custom" or norm_name == "survivor":
+		skel.is_male = (int(avatar.get("gender", 0)) == 0)
 		skel.is_dad = false
 	else:
 		skel.is_male = true
@@ -108,7 +126,11 @@ func _build_skeleton() -> void:
 	var is_amelya   := ("amelya" in norm)
 	var is_syazril  := ("syazril" in norm)
 	var is_syahirul := ("syahirul" in norm)
+	var is_dad_char := ("dad" in norm or "ayah" in norm)
+	var is_custom   := (norm == "custom" or norm == "survivor") or (not (is_aleysa or is_amelya or is_syazril or is_syahirul or is_dad_char))
 	var is_female   := is_aleysa or is_amelya
+	var is_custom_headscarf := is_custom and int(custom_avatar.get("accessory", 0)) == 1
+	var is_custom_full_head := is_custom and (int(custom_avatar.get("accessory", 0)) in [1, 5, 7, 9])
 
 	# Proportions: Male (~1.82m, Dad ~1.85m), Female (~1.66m)
 	var height_mult: float = 1.05 if is_male else 0.92
@@ -127,9 +149,11 @@ func _build_skeleton() -> void:
 
 	base_pelvis_y = 0.86 * height_mult
 
-	# Select face texture (only face uses photo texture; everything else is simple solid color)
+	# Select face texture (Story Mode characters use photo portraits; Custom Survivor uses procedural retro face)
 	var face_tex: Texture2D = null
-	if is_aleysa:
+	if is_custom:
+		face_tex = null
+	elif is_aleysa:
 		face_tex = _get_tex(PATH_ALEYSA_FACE)
 	elif is_amelya:
 		face_tex = _get_tex(PATH_AMELYA_FACE)
@@ -140,7 +164,7 @@ func _build_skeleton() -> void:
 	else:
 		face_tex = _get_tex(PATH_DAD_FACE)
 
-	var p := _get_palette()
+	var p := _get_custom_palette() if is_custom else _get_palette()
 	var skin_mat   := _make_mat(p.skin)
 	var shirt_mat  := _make_mat(p.shirt)
 	var pants_mat  := _make_mat(p.pants)
@@ -301,13 +325,16 @@ func _build_skeleton() -> void:
 		chest_node.add_child(collar_r)
 		chest_node.add_child(button_strip)
 
+	if is_custom:
+		_build_custom_top_and_accessory(chest_w, chest_h, chest_d, shirt_mat, p)
+
 	# === NECK ===
 	neck_node = Node3D.new()
 	neck_node.name = "Neck"
 	neck_node.position.y = chest_h
 	chest_node.add_child(neck_node)
 
-	var neck_mat := tudung_mat if is_female else skin_mat
+	var neck_mat := tudung_mat if (is_female or is_custom_headscarf) else skin_mat
 	var neck_mesh := _create_cylinder(0.064 * limb_thickness, 0.074 * limb_thickness, 0.095 * height_mult, neck_mat, Vector3(0.0, 0.036 * height_mult, 0.0))
 	neck_node.add_child(neck_mesh)
 
@@ -320,16 +347,20 @@ func _build_skeleton() -> void:
 	var head_scale := 1.0 if is_male else 0.93
 	var head_mesh := _create_sculpted_head(head_scale, face_tex, skin_mat)
 	head_node.add_child(head_mesh)
+	if is_custom:
+		_build_custom_face(head_scale, skin_mat)
 
-	# Ears for male characters (female ears are concealed under the tudung)
-	if not is_female:
+	# Ears for male characters (hidden under headscarf or full-head helmets/masks)
+	if not is_female and not is_custom_full_head:
 		var ear_l := _create_box(Vector3(0.022, 0.052, 0.036) * head_scale, skin_mat, Vector3(-0.095 * head_scale, 0.122 * head_scale, 0.004 * head_scale))
 		var ear_r := _create_box(Vector3(0.022, 0.052, 0.036) * head_scale, skin_mat, Vector3(0.095 * head_scale, 0.122 * head_scale, 0.004 * head_scale))
 		head_node.add_child(ear_l)
 		head_node.add_child(ear_r)
 
 	# === HEADWEAR: SIMPLE-COLORED HIJAB (TUDUNG) OR HAIR + SUNGLASSES ===
-	if is_female:
+	if is_custom:
+		_build_custom_headwear(head_scale, hair_mat, tudung_mat)
+	elif is_female:
 		# Contoured tudung hood hugging the sculpted head & jaw cleanly without boxy blinders or chin gaps
 		var tudung_top := _create_box(
 			Vector3(0.184, 0.056, 0.194) * head_scale,
@@ -795,22 +826,53 @@ func update_held_item(mode: String, is_light_on: bool = false) -> void:
 		crank_arm_ref = held_item_model.get_meta("crank_arm") if held_item_model.has_meta("crank_arm") else null
 
 
-func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0, wake_state: int = 2, wake_progress: float = 1.0) -> void:
+func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0, wake_state: int = 2, wake_progress: float = 1.0, is_paranoid: bool = false, is_dead: bool = false, is_lockpicking: bool = false) -> void:
 	anim_timer += delta
 
-	var has_item: bool = not (held_mode.is_empty() or held_mode == "disabled")
+	var hide_held: bool = is_paranoid or is_dead or is_lockpicking
+	var has_item: bool = (not hide_held) and not (held_mode.is_empty() or held_mode == "disabled")
 	var is_lantern: bool = (held_mode == "lantern")
 	var is_crank_item: bool = (held_mode == "crank")
 
 	# Check and synchronize held item in 3rd person
-	if held_mode != current_held_mode or (has_item and (held_item_model == null or not is_instance_valid(held_item_model))):
+	if hide_held:
+		if held_item_model and is_instance_valid(held_item_model):
+			held_item_model.visible = false
+	elif held_mode != current_held_mode or (has_item and (held_item_model == null or not is_instance_valid(held_item_model))):
 		update_held_item(held_mode, is_light_on)
 	elif held_item_model and is_instance_valid(held_item_model):
+		held_item_model.visible = true
 		ITEM_MODELS_SCRIPT.set_item_light_state(held_item_model, is_light_on, held_mode)
 
+	if is_dead:
+		_update_unconscious_pose(delta)
+		return
+
+	if is_paranoid:
+		_update_paranoid_pose(delta)
+		return
+
 	if wake_state != 2:
+		if _lockpick_tool_r and is_instance_valid(_lockpick_tool_r):
+			_lockpick_tool_r.visible = false
+		if _lockpick_tool_l and is_instance_valid(_lockpick_tool_l):
+			_lockpick_tool_l.visible = false
 		_update_laying_or_waking_pose(delta, wake_state, wake_progress)
 		return
+
+	if is_lockpicking:
+		_ensure_lockpick_tools()
+		if _lockpick_tool_r and is_instance_valid(_lockpick_tool_r):
+			_lockpick_tool_r.visible = true
+		if _lockpick_tool_l and is_instance_valid(_lockpick_tool_l):
+			_lockpick_tool_l.visible = true
+		_update_lockpicking_pose(delta)
+		return
+	else:
+		if _lockpick_tool_r and is_instance_valid(_lockpick_tool_r):
+			_lockpick_tool_r.visible = false
+		if _lockpick_tool_l and is_instance_valid(_lockpick_tool_l):
+			_lockpick_tool_l.visible = false
 
 	# Rotate mechanical crank arm on dynamo model when cranking
 	if is_cranking and crank_arm_ref and is_instance_valid(crank_arm_ref):
@@ -1139,52 +1201,82 @@ func _update_laying_or_waking_pose(delta: float, wake_state: int, wake_progress:
 	var r_el_x := deg_to_rad(24.0) - hand_twitch * 0.8
 
 	if p > 0.0:
-		var mid_pelvis_pos := Vector3(0.0, base_pelvis_y - 0.34, 0.04)
-		var mid_pelvis_rot := Vector3(deg_to_rad(10.0), deg_to_rad(-6.0), 0.0)
-		var mid_chest_rot := Vector3(deg_to_rad(-24.0), deg_to_rad(8.0), 0.0)
-		var mid_neck_rot := Vector3(deg_to_rad(10.0), deg_to_rad(-6.0), 0.0)
-		var mid_head_rot := Vector3(deg_to_rad(14.0), 0.0, deg_to_rad(-5.0))
-		var mid_l_hip := Vector3(deg_to_rad(58.0), 0.0, deg_to_rad(-3.0))
-		var mid_r_hip := Vector3(deg_to_rad(48.0), 0.0, deg_to_rad(3.0))
-		var mid_l_sh := Vector3(deg_to_rad(42.0), deg_to_rad(-10.0), deg_to_rad(-14.0))
-		var mid_r_sh := Vector3(deg_to_rad(48.0), deg_to_rad(10.0), deg_to_rad(14.0))
+		# Keyframe A (p = 0.28): Sit-up onto braced hands behind hips + plant right foot
+		var sit_pelvis_pos := Vector3(0.0, 0.22, 0.02)
+		var sit_pelvis_rot := Vector3(deg_to_rad(56.0), deg_to_rad(-4.0), 0.0)
+		var sit_chest_rot := Vector3(deg_to_rad(-30.0), deg_to_rad(5.0), 0.0)
+		var sit_neck_rot := Vector3(deg_to_rad(-10.0), deg_to_rad(-4.0), 0.0)
+		var sit_head_rot := Vector3(deg_to_rad(-12.0), deg_to_rad(4.0), deg_to_rad(4.0))
+		var sit_l_hip := Vector3(deg_to_rad(18.0), 0.0, deg_to_rad(-4.0))
+		var sit_r_hip := Vector3(deg_to_rad(48.0), 0.0, deg_to_rad(4.0))
+		var sit_l_sh := Vector3(deg_to_rad(-46.0), deg_to_rad(-6.0), deg_to_rad(-18.0))
+		var sit_r_sh := Vector3(deg_to_rad(-44.0), deg_to_rad(6.0), deg_to_rad(18.0))
 
-		if p < 0.45:
-			var u := clampf(p / 0.45, 0.0, 1.0)
+		# Keyframe B (p = 0.62): One-knee lunge pushing up off floor & knee
+		var lunge_pelvis_pos := Vector3(0.0, base_pelvis_y - 0.36, -0.04)
+		var lunge_pelvis_rot := Vector3(deg_to_rad(8.0), deg_to_rad(-5.0), 0.0)
+		var lunge_chest_rot := Vector3(deg_to_rad(-24.0), deg_to_rad(6.0), 0.0)
+		var lunge_neck_rot := Vector3(deg_to_rad(10.0), deg_to_rad(-4.0), 0.0)
+		var lunge_head_rot := Vector3(deg_to_rad(14.0), 0.0, deg_to_rad(-3.0))
+		var lunge_l_hip := Vector3(deg_to_rad(14.0), 0.0, deg_to_rad(-3.0))
+		var lunge_r_hip := Vector3(deg_to_rad(64.0), 0.0, deg_to_rad(3.0))
+		var lunge_l_sh := Vector3(deg_to_rad(44.0), deg_to_rad(-6.0), deg_to_rad(-12.0))
+		var lunge_r_sh := Vector3(deg_to_rad(36.0), deg_to_rad(10.0), deg_to_rad(10.0))
+
+		if p < 0.28:
+			var u := clampf(p / 0.28, 0.0, 1.0)
 			var s := u * u * (3.0 - 2.0 * u)
-			pelvis_pos = pelvis_pos.lerp(mid_pelvis_pos, s)
-			pelvis_rot = pelvis_rot.lerp(mid_pelvis_rot, s)
-			chest_rot = chest_rot.lerp(mid_chest_rot, s)
-			neck_rot = neck_rot.lerp(mid_neck_rot, s)
-			head_rot = head_rot.lerp(mid_head_rot, s)
-			l_hip_rot = l_hip_rot.lerp(mid_l_hip, s)
-			r_hip_rot = r_hip_rot.lerp(mid_r_hip, s)
-			l_knee_x = lerpf(l_knee_x, deg_to_rad(-96.0), s)
-			r_knee_x = lerpf(r_knee_x, deg_to_rad(-82.0), s)
-			l_foot_x = lerpf(l_foot_x, deg_to_rad(28.0), s)
-			r_foot_x = lerpf(r_foot_x, deg_to_rad(24.0), s)
-			l_sh_rot = l_sh_rot.lerp(mid_l_sh, s)
-			r_sh_rot = r_sh_rot.lerp(mid_r_sh, s)
-			l_el_x = lerpf(l_el_x, deg_to_rad(36.0), s)
-			r_el_x = lerpf(r_el_x, deg_to_rad(42.0), s)
+			pelvis_pos = pelvis_pos.lerp(sit_pelvis_pos, s)
+			pelvis_rot = pelvis_rot.lerp(sit_pelvis_rot, s)
+			chest_rot = chest_rot.lerp(sit_chest_rot, s)
+			neck_rot = neck_rot.lerp(sit_neck_rot, s)
+			head_rot = head_rot.lerp(sit_head_rot, s)
+			l_hip_rot = l_hip_rot.lerp(sit_l_hip, s)
+			r_hip_rot = r_hip_rot.lerp(sit_r_hip, s)
+			l_knee_x = lerpf(l_knee_x, deg_to_rad(-24.0), s)
+			r_knee_x = lerpf(r_knee_x, deg_to_rad(-88.0), s)
+			l_foot_x = lerpf(l_foot_x, deg_to_rad(12.0), s)
+			r_foot_x = lerpf(r_foot_x, deg_to_rad(32.0), s)
+			l_sh_rot = l_sh_rot.lerp(sit_l_sh, s)
+			r_sh_rot = r_sh_rot.lerp(sit_r_sh, s)
+			l_el_x = lerpf(l_el_x, deg_to_rad(14.0), s)
+			r_el_x = lerpf(r_el_x, deg_to_rad(16.0), s)
+		elif p < 0.62:
+			var u := clampf((p - 0.28) / 0.34, 0.0, 1.0)
+			var s := u * u * (3.0 - 2.0 * u)
+			pelvis_pos = sit_pelvis_pos.lerp(lunge_pelvis_pos, s)
+			pelvis_rot = sit_pelvis_rot.lerp(lunge_pelvis_rot, s)
+			chest_rot = sit_chest_rot.lerp(lunge_chest_rot, s)
+			neck_rot = sit_neck_rot.lerp(lunge_neck_rot, s)
+			head_rot = sit_head_rot.lerp(lunge_head_rot, s)
+			l_hip_rot = sit_l_hip.lerp(lunge_l_hip, s)
+			r_hip_rot = sit_r_hip.lerp(lunge_r_hip, s)
+			l_knee_x = lerpf(deg_to_rad(-24.0), deg_to_rad(-88.0), s)
+			r_knee_x = lerpf(deg_to_rad(-88.0), deg_to_rad(-84.0), s)
+			l_foot_x = lerpf(deg_to_rad(12.0), deg_to_rad(28.0), s)
+			r_foot_x = lerpf(deg_to_rad(32.0), deg_to_rad(22.0), s)
+			l_sh_rot = sit_l_sh.lerp(lunge_l_sh, s)
+			r_sh_rot = sit_r_sh.lerp(lunge_r_sh, s)
+			l_el_x = lerpf(deg_to_rad(14.0), deg_to_rad(22.0), s)
+			r_el_x = lerpf(deg_to_rad(16.0), deg_to_rad(46.0), s)
 		else:
-			var u := clampf((p - 0.45) / 0.55, 0.0, 1.0)
+			var u := clampf((p - 0.62) / 0.38, 0.0, 1.0)
 			var s := u * u * (3.0 - 2.0 * u)
-			pelvis_pos = mid_pelvis_pos.lerp(Vector3(0.0, base_pelvis_y, 0.0), s)
-			pelvis_rot = mid_pelvis_rot.lerp(Vector3.ZERO, s)
-			chest_rot = mid_chest_rot.lerp(Vector3.ZERO, s)
-			neck_rot = mid_neck_rot.lerp(Vector3.ZERO, s)
-			head_rot = mid_head_rot.lerp(Vector3.ZERO, s)
-			l_hip_rot = mid_l_hip.lerp(Vector3.ZERO, s)
-			r_hip_rot = mid_r_hip.lerp(Vector3.ZERO, s)
-			l_knee_x = lerpf(deg_to_rad(-96.0), 0.0, s)
-			r_knee_x = lerpf(deg_to_rad(-82.0), 0.0, s)
+			pelvis_pos = lunge_pelvis_pos.lerp(Vector3(0.0, base_pelvis_y, 0.0), s)
+			pelvis_rot = lunge_pelvis_rot.lerp(Vector3.ZERO, s)
+			chest_rot = lunge_chest_rot.lerp(Vector3.ZERO, s)
+			neck_rot = lunge_neck_rot.lerp(Vector3.ZERO, s)
+			head_rot = lunge_head_rot.lerp(Vector3.ZERO, s)
+			l_hip_rot = lunge_l_hip.lerp(Vector3.ZERO, s)
+			r_hip_rot = lunge_r_hip.lerp(Vector3.ZERO, s)
+			l_knee_x = lerpf(deg_to_rad(-88.0), 0.0, s)
+			r_knee_x = lerpf(deg_to_rad(-84.0), 0.0, s)
 			l_foot_x = lerpf(deg_to_rad(28.0), 0.0, s)
-			r_foot_x = lerpf(deg_to_rad(24.0), 0.0, s)
-			l_sh_rot = mid_l_sh.lerp(Vector3(0.0, 0.0, deg_to_rad(-7.0)), s)
-			r_sh_rot = mid_r_sh.lerp(Vector3(0.0, 0.0, deg_to_rad(7.0)), s)
-			l_el_x = lerpf(deg_to_rad(36.0), 0.0, s)
-			r_el_x = lerpf(deg_to_rad(42.0), 0.0, s)
+			r_foot_x = lerpf(deg_to_rad(22.0), 0.0, s)
+			l_sh_rot = lunge_l_sh.lerp(Vector3(0.0, 0.0, deg_to_rad(-7.0)), s)
+			r_sh_rot = lunge_r_sh.lerp(Vector3(0.0, 0.0, deg_to_rad(7.0)), s)
+			l_el_x = lerpf(deg_to_rad(22.0), 0.0, s)
+			r_el_x = lerpf(deg_to_rad(46.0), 0.0, s)
 
 	var blend := 1.0 if wake_state == 0 else minf(delta * 14.0, 1.0)
 	if pelvis_node:
@@ -1211,9 +1303,747 @@ func _update_laying_or_waking_pose(delta: float, wake_state: int, wake_progress:
 	if right_hand: right_hand.rotation = right_hand.rotation.lerp(Vector3.ZERO, blend)
 
 
+func _ensure_lockpick_tools() -> void:
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.76, 0.78, 0.82)
+	steel_mat.metallic = 0.72
+	steel_mat.roughness = 0.32
+	var handle_mat := StandardMaterial3D.new()
+	handle_mat.albedo_color = Color(0.14, 0.14, 0.16)
+	handle_mat.roughness = 0.75
+
+	if _lockpick_tool_r == null and right_hand and is_instance_valid(right_hand):
+		_lockpick_tool_r = Node3D.new()
+		_lockpick_tool_r.name = "LockpickToolRight"
+		_lockpick_tool_r.position = Vector3(0.0, -0.055, -0.018)
+		var grip := _create_box(Vector3(0.012, 0.048, 0.012), handle_mat, Vector3(0.0, -0.020, 0.0))
+		var pick_rod := _create_box(Vector3(0.005, 0.082, 0.005), steel_mat, Vector3(0.0, -0.080, 0.0))
+		var pick_tip := _create_box(Vector3(0.005, 0.012, 0.012), steel_mat, Vector3(0.0, -0.120, -0.004))
+		_lockpick_tool_r.add_child(grip)
+		_lockpick_tool_r.add_child(pick_rod)
+		_lockpick_tool_r.add_child(pick_tip)
+		_lockpick_tool_r.visible = false
+		right_hand.add_child(_lockpick_tool_r)
+
+	if _lockpick_tool_l == null and left_hand and is_instance_valid(left_hand):
+		_lockpick_tool_l = Node3D.new()
+		_lockpick_tool_l.name = "LockpickToolLeft"
+		_lockpick_tool_l.position = Vector3(0.0, -0.055, -0.018)
+		var wrench_arm := _create_box(Vector3(0.010, 0.068, 0.008), steel_mat, Vector3(0.0, -0.036, 0.0))
+		var wrench_tip := _create_box(Vector3(0.007, 0.036, 0.007), steel_mat, Vector3(0.010, -0.082, 0.0))
+		wrench_tip.rotation_degrees.z = -18.0
+		_lockpick_tool_l.add_child(wrench_arm)
+		_lockpick_tool_l.add_child(wrench_tip)
+		_lockpick_tool_l.visible = false
+		left_hand.add_child(_lockpick_tool_l)
+
+
+func _update_lockpicking_pose(delta: float) -> void:
+	var t := anim_timer
+	var b := clampf(delta * 10.0, 0.0, 1.0)
+
+	# Deep focused crouch facing forward (-Z) toward the brass padlock (~0.96m height)
+	if pelvis_node:
+		pelvis_node.position = pelvis_node.position.lerp(Vector3(0.0, base_pelvis_y - 0.34, 0.08), b)
+		pelvis_node.rotation = pelvis_node.rotation.lerp(Vector3(deg_to_rad(-6.0), 0.0, 0.0), b)
+	if chest_node:
+		var chest_tgt := Vector3(deg_to_rad(-22.0) + sin(t * 2.8) * 0.025, sin(t * 4.2) * 0.02, 0.0)
+		chest_node.rotation = chest_node.rotation.lerp(chest_tgt, b)
+		chest_node.scale = Vector3.ONE
+	if neck_node:
+		neck_node.rotation = neck_node.rotation.lerp(Vector3(deg_to_rad(-6.0), 0.0, 0.0), b)
+	if head_node:
+		var head_tgt := Vector3(deg_to_rad(-12.0), sin(t * 1.7) * 0.04, sin(t * 2.1) * 0.05)
+		head_node.rotation = head_node.rotation.lerp(head_tgt, b)
+
+	# Asymmetric kneeling / deep squat stance
+	if left_hip:
+		left_hip.rotation = left_hip.rotation.lerp(Vector3(deg_to_rad(52.0), 0.0, deg_to_rad(-3.0)), b)
+	if right_hip:
+		right_hip.rotation = right_hip.rotation.lerp(Vector3(deg_to_rad(44.0), 0.0, deg_to_rad(3.0)), b)
+	if left_knee:
+		left_knee.rotation.x = lerpf(left_knee.rotation.x, deg_to_rad(-92.0), b)
+	if right_knee:
+		right_knee.rotation.x = lerpf(right_knee.rotation.x, deg_to_rad(-84.0), b)
+	if left_foot:
+		left_foot.rotation.x = lerpf(left_foot.rotation.x, deg_to_rad(40.0), b)
+	if right_foot:
+		right_foot.rotation.x = lerpf(right_foot.rotation.x, deg_to_rad(40.0), b)
+
+	# Left arm holds tension wrench steady inside padlock keyway
+	if left_shoulder:
+		var ls_tgt := Vector3(deg_to_rad(46.0) + sin(t * 2.6) * 0.025, deg_to_rad(-24.0), deg_to_rad(-8.0))
+		left_shoulder.rotation = left_shoulder.rotation.lerp(ls_tgt, b)
+	if left_elbow:
+		var le_tgt := Vector3(deg_to_rad(68.0) + sin(t * 3.1) * 0.03, deg_to_rad(10.0), 0.0)
+		left_elbow.rotation = left_elbow.rotation.lerp(le_tgt, b)
+	if left_hand:
+		var lh_tgt := Vector3(deg_to_rad(-8.0), deg_to_rad(10.0), deg_to_rad(12.0) + sin(t * 3.4) * 0.09)
+		left_hand.rotation = left_hand.rotation.lerp(lh_tgt, b)
+
+	# Right arm actively probes and rakes lock pins toward the center padlock
+	var pick_jab: float = sin(t * 11.0) * 0.075 + sin(t * 4.6) * 0.045
+	var pick_twist: float = cos(t * 8.8) * 0.16
+	if right_shoulder:
+		var rs_tgt := Vector3(deg_to_rad(48.0) + pick_jab * 0.60, deg_to_rad(25.0) + sin(t * 3.8) * 0.035, deg_to_rad(8.0))
+		right_shoulder.rotation = right_shoulder.rotation.lerp(rs_tgt, b)
+	if right_elbow:
+		var re_tgt := Vector3(deg_to_rad(70.0) + pick_jab * 1.15, deg_to_rad(-10.0), 0.0)
+		right_elbow.rotation = right_elbow.rotation.lerp(re_tgt, b)
+	if right_hand:
+		var rh_tgt := Vector3(deg_to_rad(-10.0) + pick_jab * 1.4, deg_to_rad(-10.0), deg_to_rad(-10.0) + pick_twist)
+		right_hand.rotation = right_hand.rotation.lerp(rh_tgt, b)
+
+
 func set_first_person(first_person: bool) -> void:
 	# Completely remove player's own 3rd-person body in 1st person view (zero camera clipping, zero visual clutter)
 	visible = not first_person
+
+
+func set_head_visible(vis: bool) -> void:
+	if neck_node and is_instance_valid(neck_node):
+		neck_node.visible = vis
+	if head_node and is_instance_valid(head_node):
+		head_node.visible = vis
+
+
+func apply_seated_pose(is_driver: bool, steering_rad: float, head_yaw: float, head_pitch: float, delta: float, anim_t: float) -> void:
+	anim_timer = anim_t
+	if held_item_model and is_instance_valid(held_item_model):
+		held_item_model.visible = false
+
+	var blend: float = 1.0 if delta <= 0.0 else minf(delta * 7.5, 1.0)
+	var breath: float = sin(anim_t * 2.0) * 0.015
+	var torso_yaw: float = head_yaw * (0.14 if is_driver else 0.28)
+	var neck_yaw: float = head_yaw * 0.34
+	var head_sub_yaw: float = head_yaw * 0.52
+
+	if pelvis_node:
+		pelvis_node.position = pelvis_node.position.lerp(Vector3(0.0, 0.44, 0.04), blend)
+		pelvis_node.rotation = pelvis_node.rotation.lerp(Vector3(deg_to_rad(-6.0), 0.0, 0.0), blend)
+	if chest_node:
+		chest_node.rotation = chest_node.rotation.lerp(Vector3(deg_to_rad(8.0) + breath, torso_yaw, 0.0), blend)
+		chest_node.scale = Vector3.ONE
+	if neck_node:
+		neck_node.rotation = neck_node.rotation.lerp(Vector3(head_pitch * 0.35, neck_yaw, 0.0), blend)
+	if head_node:
+		head_node.rotation = head_node.rotation.lerp(Vector3(head_pitch * 0.65, head_sub_yaw, 0.0), blend)
+
+	if left_hip:
+		left_hip.rotation = left_hip.rotation.lerp(Vector3(deg_to_rad(84.0), 0.0, deg_to_rad(-4.0)), blend)
+	if right_hip:
+		right_hip.rotation = right_hip.rotation.lerp(Vector3(deg_to_rad(84.0), 0.0, deg_to_rad(4.0)), blend)
+	if left_knee:
+		left_knee.rotation.x = lerpf(left_knee.rotation.x, deg_to_rad(-86.0), blend)
+	if right_knee:
+		right_knee.rotation.x = lerpf(right_knee.rotation.x, deg_to_rad(-86.0), blend)
+	if left_foot:
+		left_foot.rotation.x = lerpf(left_foot.rotation.x, deg_to_rad(8.0), blend)
+	if right_foot:
+		right_foot.rotation.x = lerpf(right_foot.rotation.x, deg_to_rad(8.0), blend)
+
+	if is_driver:
+		var l_sh := Vector3(deg_to_rad(62.0) + steering_rad * 0.35, deg_to_rad(-12.0), deg_to_rad(-10.0))
+		var r_sh := Vector3(deg_to_rad(62.0) - steering_rad * 0.35, deg_to_rad(12.0), deg_to_rad(10.0))
+		if left_shoulder:
+			left_shoulder.rotation = left_shoulder.rotation.lerp(l_sh, blend)
+		if right_shoulder:
+			right_shoulder.rotation = right_shoulder.rotation.lerp(r_sh, blend)
+		if left_elbow:
+			left_elbow.rotation = left_elbow.rotation.lerp(Vector3(deg_to_rad(30.0), 0.0, 0.0), blend)
+		if right_elbow:
+			right_elbow.rotation = right_elbow.rotation.lerp(Vector3(deg_to_rad(30.0), 0.0, 0.0), blend)
+		if left_hand:
+			left_hand.rotation = left_hand.rotation.lerp(Vector3.ZERO, blend)
+		if right_hand:
+			right_hand.rotation = right_hand.rotation.lerp(Vector3.ZERO, blend)
+	else:
+		if left_shoulder:
+			left_shoulder.rotation = left_shoulder.rotation.lerp(Vector3(deg_to_rad(28.0), 0.0, deg_to_rad(-10.0)), blend)
+		if right_shoulder:
+			right_shoulder.rotation = right_shoulder.rotation.lerp(Vector3(deg_to_rad(28.0), 0.0, deg_to_rad(10.0)), blend)
+		if left_elbow:
+			left_elbow.rotation = left_elbow.rotation.lerp(Vector3(deg_to_rad(56.0), 0.0, 0.0), blend)
+		if right_elbow:
+			right_elbow.rotation = right_elbow.rotation.lerp(Vector3(deg_to_rad(56.0), 0.0, 0.0), blend)
+		if left_hand:
+			left_hand.rotation = left_hand.rotation.lerp(Vector3.ZERO, blend)
+		if right_hand:
+			right_hand.rotation = right_hand.rotation.lerp(Vector3.ZERO, blend)
+
+
+func set_paranoid_outline(enabled: bool, pulse_t: float = 0.0) -> void:
+	if not _paranoid_outline_built:
+		_paranoid_outline_built = true
+		var sh := Shader.new()
+		sh.code = """shader_type spatial;
+render_mode unshaded, depth_test_disabled, cull_back, blend_mix;
+uniform vec4 rim_color : source_color = vec4(1.0, 0.34, 0.06, 0.92);
+uniform float pulse = 0.5;
+void fragment() {
+	float fresnel = pow(1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), 1.9);
+	float edge = smoothstep(0.16, 0.82, fresnel);
+	ALBEDO = rim_color.rgb * (1.25 + 0.35 * pulse);
+	ALPHA = edge * rim_color.a * (0.65 + 0.35 * pulse);
+}
+"""
+		_paranoid_aura_mat = ShaderMaterial.new()
+		_paranoid_aura_mat.shader = sh
+		_build_skeleton_outline_recursive(self)
+
+	for om in _paranoid_outline_meshes:
+		if is_instance_valid(om):
+			var par := om.get_parent()
+			om.visible = enabled and (par == null or not (par is Node3D) or (par as Node3D).visible)
+	if enabled and _paranoid_aura_mat:
+		var p := 0.5 + 0.5 * sin(pulse_t * 5.0)
+		_paranoid_aura_mat.set_shader_parameter("pulse", p)
+		_paranoid_aura_mat.set_shader_parameter("rim_color", Color(1.0, lerpf(0.22, 0.46, p), 0.05, 0.90))
+
+
+func _build_skeleton_outline_recursive(node: Node) -> void:
+	for child in node.get_children():
+		if child is MeshInstance3D and not child.name.begins_with("SkeletonOutline_"):
+			var src := child as MeshInstance3D
+			if src.mesh != null and src != held_item_model and (held_item_mount == null or not held_item_mount.is_ancestor_of(src)):
+				var om := MeshInstance3D.new()
+				om.name = "SkeletonOutline_" + src.name
+				om.mesh = src.mesh
+				om.position = src.position
+				om.rotation = src.rotation
+				om.scale = src.scale * Vector3(1.16, 1.06, 1.16)
+				om.material_override = _paranoid_aura_mat
+				om.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				om.visible = false
+				node.add_child(om)
+				_paranoid_outline_meshes.append(om)
+		_build_skeleton_outline_recursive(child)
+
+
+func _update_unconscious_pose(delta: float) -> void:
+	## Completely still unconscious body laying flat on the floor.
+	var blend := minf(delta * 10.0, 1.0)
+	if pelvis_node:
+		pelvis_node.position = pelvis_node.position.lerp(Vector3(0.0, 0.14, 0.0), blend)
+		pelvis_node.rotation = pelvis_node.rotation.lerp(Vector3(deg_to_rad(88.0), 0.0, 0.0), blend)
+	if chest_node:
+		chest_node.rotation = chest_node.rotation.lerp(Vector3(deg_to_rad(-3.0), 0.0, 0.0), blend)
+		chest_node.scale = Vector3.ONE
+	if neck_node:
+		neck_node.rotation = neck_node.rotation.lerp(Vector3(deg_to_rad(-10.0), deg_to_rad(14.0), 0.0), blend)
+	if head_node:
+		head_node.rotation = head_node.rotation.lerp(Vector3(deg_to_rad(-8.0), deg_to_rad(18.0), deg_to_rad(16.0)), blend)
+	if left_hip: left_hip.rotation = left_hip.rotation.lerp(Vector3(deg_to_rad(6.0), 0.0, deg_to_rad(-6.0)), blend)
+	if right_hip: right_hip.rotation = right_hip.rotation.lerp(Vector3(deg_to_rad(4.0), 0.0, deg_to_rad(7.0)), blend)
+	if left_knee: left_knee.rotation.x = lerpf(left_knee.rotation.x, deg_to_rad(-10.0), blend)
+	if right_knee: right_knee.rotation.x = lerpf(right_knee.rotation.x, deg_to_rad(-6.0), blend)
+	if left_foot: left_foot.rotation.x = lerpf(left_foot.rotation.x, deg_to_rad(12.0), blend)
+	if right_foot: right_foot.rotation.x = lerpf(right_foot.rotation.x, deg_to_rad(10.0), blend)
+	if left_shoulder: left_shoulder.rotation = left_shoulder.rotation.lerp(Vector3(deg_to_rad(-4.0), 0.0, deg_to_rad(-26.0)), blend)
+	if right_shoulder: right_shoulder.rotation = right_shoulder.rotation.lerp(Vector3(deg_to_rad(4.0), 0.0, deg_to_rad(24.0)), blend)
+	if left_elbow: left_elbow.rotation = left_elbow.rotation.lerp(Vector3(deg_to_rad(12.0), 0.0, 0.0), blend)
+	if right_elbow: right_elbow.rotation = right_elbow.rotation.lerp(Vector3(deg_to_rad(18.0), 0.0, 0.0), blend)
+	if left_hand: left_hand.rotation = left_hand.rotation.lerp(Vector3.ZERO, blend)
+	if right_hand: right_hand.rotation = right_hand.rotation.lerp(Vector3.ZERO, blend)
+
+
+func _update_paranoid_pose(delta: float) -> void:
+	## Frozen in place, hunched/kneeling in terror, both hands raised over face & eyes, violently shaking.
+	var shake_fast := sin(anim_timer * 34.0) * 0.065
+	var shake_mid := cos(anim_timer * 23.0 + 0.7) * 0.055
+	var shake_head := sin(anim_timer * 28.0) * 0.14
+	var breath_panic := sin(anim_timer * 11.0) * 0.04
+	var blend := minf(delta * 16.0, 1.0)
+
+	var pelvis_pos := Vector3(shake_fast * 0.18, base_pelvis_y - 0.30, 0.0)
+	var pelvis_rot := Vector3(deg_to_rad(-8.0), shake_mid * 0.5, shake_fast * 0.4)
+	var chest_rot := Vector3(deg_to_rad(-22.0) + breath_panic, shake_fast * 0.6, shake_mid * 0.6)
+	var neck_rot := Vector3(deg_to_rad(-12.0), shake_head * 0.5, shake_mid * 0.4)
+	var head_rot := Vector3(deg_to_rad(-16.0) + shake_fast * 0.5, shake_head, shake_mid * 0.6)
+
+	var l_hip_rot := Vector3(deg_to_rad(56.0), 0.0, deg_to_rad(-5.0))
+	var r_hip_rot := Vector3(deg_to_rad(52.0), 0.0, deg_to_rad(5.0))
+	var l_knee_x := deg_to_rad(-95.0)
+	var r_knee_x := deg_to_rad(-90.0)
+	var l_foot_x := deg_to_rad(38.0)
+	var r_foot_x := deg_to_rad(36.0)
+
+	# Both arms raised up and inward so hands cover face/eyes
+	var l_sh_rot := Vector3(deg_to_rad(88.0) + shake_fast, deg_to_rad(-18.0), deg_to_rad(14.0) + shake_mid)
+	var r_sh_rot := Vector3(deg_to_rad(88.0) - shake_fast, deg_to_rad(18.0), deg_to_rad(-14.0) - shake_mid)
+	var l_el_rot := Vector3(deg_to_rad(98.0) + shake_mid, deg_to_rad(-12.0), 0.0)
+	var r_el_rot := Vector3(deg_to_rad(98.0) - shake_mid, deg_to_rad(12.0), 0.0)
+	var l_hand_rot := Vector3(deg_to_rad(16.0), deg_to_rad(-10.0), 0.0)
+	var r_hand_rot := Vector3(deg_to_rad(16.0), deg_to_rad(10.0), 0.0)
+
+	if pelvis_node:
+		pelvis_node.position = pelvis_node.position.lerp(pelvis_pos, blend)
+		pelvis_node.rotation = pelvis_node.rotation.lerp(pelvis_rot, blend)
+	if chest_node:
+		chest_node.rotation = chest_node.rotation.lerp(chest_rot, blend)
+		chest_node.scale = Vector3(1.0 + absf(breath_panic) * 0.6, 1.0, 1.0 + absf(breath_panic) * 0.6)
+	if neck_node:
+		neck_node.rotation = neck_node.rotation.lerp(neck_rot, blend)
+	if head_node:
+		head_node.rotation = head_node.rotation.lerp(head_rot, blend)
+	if left_hip: left_hip.rotation = left_hip.rotation.lerp(l_hip_rot, blend)
+	if right_hip: right_hip.rotation = right_hip.rotation.lerp(r_hip_rot, blend)
+	if left_knee: left_knee.rotation.x = lerpf(left_knee.rotation.x, l_knee_x, blend)
+	if right_knee: right_knee.rotation.x = lerpf(right_knee.rotation.x, r_knee_x, blend)
+	if left_foot: left_foot.rotation.x = lerpf(left_foot.rotation.x, l_foot_x, blend)
+	if right_foot: right_foot.rotation.x = lerpf(right_foot.rotation.x, r_foot_x, blend)
+	if left_shoulder: left_shoulder.rotation = left_shoulder.rotation.lerp(l_sh_rot, blend)
+	if right_shoulder: right_shoulder.rotation = right_shoulder.rotation.lerp(r_sh_rot, blend)
+	if left_elbow: left_elbow.rotation = left_elbow.rotation.lerp(l_el_rot, blend)
+	if right_elbow: right_elbow.rotation = right_elbow.rotation.lerp(r_el_rot, blend)
+	if left_hand: left_hand.rotation = left_hand.rotation.lerp(l_hand_rot, blend)
+	if right_hand: right_hand.rotation = right_hand.rotation.lerp(r_hand_rot, blend)
+
+
+func _get_custom_palette() -> Dictionary:
+	var skin_idx: int = clampi(int(custom_avatar.get("skin", 1)), 0, CUSTOM_SKIN_TONES.size() - 1)
+	var fallback_skin := CUSTOM_SKIN_TONES[skin_idx]
+	var skin_col := Color.from_string(str(custom_avatar.get("skin_color", "")), fallback_skin)
+	var hair_col := Color.from_string(str(custom_avatar.get("hair_color", "#1c1c21")), Color(0.11, 0.11, 0.13))
+	var top_col := Color.from_string(str(custom_avatar.get("top_color", "#24344d")), Color(0.14, 0.20, 0.30))
+	var pants_col := Color.from_string(str(custom_avatar.get("pants_color", "#1c2438")), Color(0.11, 0.14, 0.22))
+	return {
+		"skin": skin_col,
+		"shirt": top_col,
+		"pants": pants_col,
+		"shoes": Color(0.86, 0.86, 0.84),
+		"hair": hair_col,
+		"tudung": hair_col,
+	}
+
+
+func _build_custom_face(head_scale: float, skin_mat: StandardMaterial3D) -> void:
+	var face_style: int = clampi(int(custom_avatar.get("face_style", 0)), 0, 10)
+	var eye_mat := _make_mat(Color(0.07, 0.07, 0.09))
+	var white_mat := _make_mat(Color(0.96, 0.96, 0.95))
+	var tongue_mat := _make_mat(Color(0.88, 0.34, 0.42))
+	var brow_mat := _make_mat(Color(0.12, 0.10, 0.10))
+	var mouth_mat := _make_mat(Color(0.45, 0.24, 0.24))
+	var nose_mat := _make_mat(skin_mat.albedo_color.darkened(0.08))
+	var bag_mat := _make_mat(skin_mat.albedo_color.darkened(0.16))
+
+	for sx in [-1.0, 1.0]:
+		var eye_w := 0.022
+		var eye_h := 0.016
+		var eye_y := 0.132
+		var brow_y := 0.152
+		var brow_tilt := 0.0
+		if face_style == 1: # Stern
+			brow_y = 0.148
+			brow_tilt = -sx * 14.0
+		elif face_style == 2: # Tired
+			eye_h = 0.011
+			brow_y = 0.147
+			brow_tilt = sx * 8.0
+			var bag := _create_box(Vector3(0.024, 0.007, 0.008) * head_scale, bag_mat, Vector3(sx * 0.036, 0.119, -0.089) * head_scale)
+			head_node.add_child(bag)
+		elif face_style == 3: # Cheerful
+			brow_y = 0.157
+		elif face_style == 4: # Scared
+			eye_h = 0.022
+			brow_y = 0.160
+			brow_tilt = sx * 12.0
+		elif face_style == 5: # Derp (one giant googly eye, one tiny squint)
+			if sx < 0.0:
+				eye_w = 0.032
+				eye_h = 0.030
+				eye_y = 0.138
+				brow_y = 0.164
+				brow_tilt = 15.0
+				var sclera := _create_box(Vector3(0.034, 0.032, 0.008) * head_scale, white_mat, Vector3(sx * 0.036, eye_y, -0.088) * head_scale)
+				var pupil := _create_box(Vector3(0.013, 0.013, 0.010) * head_scale, eye_mat, Vector3(sx * 0.030, eye_y + 0.004, -0.091) * head_scale)
+				head_node.add_child(sclera)
+				head_node.add_child(pupil)
+			else:
+				eye_w = 0.020
+				eye_h = 0.009
+				eye_y = 0.128
+				brow_y = 0.144
+				brow_tilt = -18.0
+		elif face_style == 6: # Shocked (huge pop-eyes)
+			eye_w = 0.032
+			eye_h = 0.032
+			brow_y = 0.166
+			brow_tilt = sx * 14.0
+			var sclera := _create_box(Vector3(0.034, 0.034, 0.009) * head_scale, white_mat, Vector3(sx * 0.038, eye_y, -0.088) * head_scale)
+			var pupil := _create_box(Vector3(0.011, 0.011, 0.011) * head_scale, eye_mat, Vector3(sx * 0.038, eye_y, -0.091) * head_scale)
+			head_node.add_child(sclera)
+			head_node.add_child(pupil)
+		elif face_style == 7: # Smug (cool half-lids + 1 raised brow)
+			eye_h = 0.010
+			brow_y = 0.160 if sx > 0.0 else 0.146
+			brow_tilt = -12.0 if sx > 0.0 else 4.0
+		elif face_style == 8: # Gremlin (glowing yellow eyes + V-brows)
+			eye_w = 0.025
+			eye_h = 0.014
+			brow_y = 0.148
+			brow_tilt = -sx * 24.0
+			var g_mat := _make_mat(Color(1.0, 0.85, 0.12))
+			g_mat.emission_enabled = true
+			g_mat.emission = Color(1.0, 0.72, 0.08)
+			g_mat.emission_energy_multiplier = 1.4
+			var g_eye := _create_box(Vector3(eye_w, eye_h, 0.010) * head_scale, g_mat, Vector3(sx * 0.036, eye_y, -0.089) * head_scale)
+			head_node.add_child(g_eye)
+		elif face_style == 9: # Silly Wink
+			if sx > 0.0:
+				eye_w = 0.026
+				eye_h = 0.007
+				brow_y = 0.149
+			else:
+				eye_h = 0.020
+				brow_y = 0.158
+		elif face_style == 10: # Dizzy (X eyes)
+			brow_y = 0.156
+			for ang in [-42.0, 42.0]:
+				var bar := _create_box(Vector3(0.028, 0.007, 0.010) * head_scale, eye_mat, Vector3(sx * 0.036, eye_y, -0.089) * head_scale)
+				bar.rotation_degrees.z = ang
+				head_node.add_child(bar)
+
+		if not (face_style in [6, 8, 10]) and not (face_style == 5 and sx < 0.0):
+			var eye := _create_box(Vector3(eye_w, eye_h, 0.010) * head_scale, eye_mat, Vector3(sx * 0.036, eye_y, -0.089) * head_scale)
+			head_node.add_child(eye)
+		var brow := _create_box(Vector3(0.030, 0.009, 0.010) * head_scale, brow_mat, Vector3(sx * 0.036, brow_y, -0.089) * head_scale)
+		brow.rotation_degrees.z = brow_tilt
+		head_node.add_child(brow)
+
+	var nose := _create_box(Vector3(0.016, 0.028, 0.014) * head_scale, nose_mat, Vector3(0.0, 0.112, -0.093) * head_scale)
+	head_node.add_child(nose)
+
+	if face_style == 3: # Cheerful smile
+		var mouth := _create_box(Vector3(0.042, 0.011, 0.008) * head_scale, mouth_mat, Vector3(0.0, 0.072, -0.088) * head_scale)
+		head_node.add_child(mouth)
+		for sx in [-1.0, 1.0]:
+			var corner := _create_box(Vector3(0.010, 0.009, 0.008) * head_scale, mouth_mat, Vector3(sx * 0.022, 0.077, -0.088) * head_scale)
+			head_node.add_child(corner)
+	elif face_style in [4, 6]: # Scared / Shocked gaping mouth
+		var m_w := 0.034 if face_style == 6 else 0.024
+		var m_h := 0.032 if face_style == 6 else 0.022
+		var mouth := _create_box(Vector3(m_w, m_h, 0.009) * head_scale, _make_mat(Color(0.16, 0.08, 0.09)), Vector3(0.0, 0.068, -0.089) * head_scale)
+		head_node.add_child(mouth)
+	elif face_style in [5, 9]: # Derp / Silly Wink (:P tongue sticking out)
+		var mouth := _create_box(Vector3(0.042, 0.010, 0.008) * head_scale, mouth_mat, Vector3(0.0, 0.074, -0.088) * head_scale)
+		var tongue := _create_box(Vector3(0.018, 0.022, 0.010) * head_scale, tongue_mat, Vector3(0.012, 0.062, -0.090) * head_scale)
+		tongue.rotation_degrees.z = -12.0 if face_style == 5 else 0.0
+		head_node.add_child(mouth)
+		head_node.add_child(tongue)
+	elif face_style == 7: # Smug smirk
+		var smirk := _create_box(Vector3(0.038, 0.010, 0.008) * head_scale, mouth_mat, Vector3(0.006, 0.074, -0.088) * head_scale)
+		smirk.rotation_degrees.z = 12.0
+		head_node.add_child(smirk)
+	elif face_style == 8: # Gremlin jagged tooth grin
+		var grin := _create_box(Vector3(0.058, 0.018, 0.009) * head_scale, _make_mat(Color(0.12, 0.06, 0.08)), Vector3(0.0, 0.070, -0.089) * head_scale)
+		head_node.add_child(grin)
+		for fx in [-0.018, 0.0, 0.018]:
+			var fang := _create_box(Vector3(0.009, 0.010, 0.010) * head_scale, white_mat, Vector3(fx, 0.074, -0.090) * head_scale)
+			head_node.add_child(fang)
+	elif face_style == 10: # Dizzy squiggle mouth
+		var sq := _create_box(Vector3(0.042, 0.010, 0.008) * head_scale, mouth_mat, Vector3(0.0, 0.072, -0.088) * head_scale)
+		sq.rotation_degrees.z = -14.0
+		head_node.add_child(sq)
+	else:
+		var mouth := _create_box(Vector3(0.036, 0.010, 0.008) * head_scale, mouth_mat, Vector3(0.0, 0.072, -0.088) * head_scale)
+		head_node.add_child(mouth)
+
+
+func _build_custom_top_and_accessory(chest_w: float, chest_h: float, chest_d: float, shirt_mat: StandardMaterial3D, p: Dictionary) -> void:
+	var top_style: int = int(custom_avatar.get("top_style", 0))
+	if top_style == 1:
+		# Hoodie: folded hood collar at back + drawstrings on front
+		var hood_mat := _make_mat(p.shirt.darkened(0.12))
+		var hood := _create_box(Vector3(chest_w * 0.52, 0.09, 0.11), hood_mat, Vector3(0.0, chest_h - 0.02, chest_d * 0.5 + 0.03))
+		chest_node.add_child(hood)
+		var cord_mat := _make_mat(Color(0.86, 0.86, 0.84))
+		for sx in [-1.0, 1.0]:
+			var cord := _create_box(Vector3(0.012, 0.11, 0.010), cord_mat, Vector3(sx * 0.042, chest_h - 0.07, -chest_d * 0.5 - 0.008))
+			chest_node.add_child(cord)
+	elif top_style == 2:
+		# Jacket: open front lapel + inner tee strip
+		var inner_mat := _make_mat(Color(0.84, 0.84, 0.82))
+		var inner_tee := _create_box(Vector3(0.085, chest_h * 0.88, 0.012), inner_mat, Vector3(0.0, chest_h * 0.48, -chest_d * 0.5 - 0.006))
+		var collar_mat := _make_mat(shirt_mat.albedo_color.darkened(0.18))
+		var collar := _create_box(Vector3(0.20, 0.045, chest_d * 0.86), collar_mat, Vector3(0.0, chest_h - 0.01, 0.01))
+		chest_node.add_child(inner_tee)
+		chest_node.add_child(collar)
+	elif top_style == 3:
+		# Hi-Vis Safety Vest with reflective stripes
+		var vest_mat := _make_mat(Color(0.76, 0.96, 0.12))
+		var stripe_mat := _make_mat(Color(0.94, 0.96, 0.98))
+		stripe_mat.emission_enabled = true
+		stripe_mat.emission = Color(0.8, 0.85, 0.9)
+		stripe_mat.emission_energy_multiplier = 0.35
+		var vest := _create_box(Vector3(chest_w * 1.04, chest_h * 0.82, chest_d * 1.06), vest_mat, Vector3(0.0, chest_h * 0.45, 0.0))
+		var stripe_1 := _create_box(Vector3(chest_w * 1.06, 0.036, chest_d * 1.08), stripe_mat, Vector3(0.0, chest_h * 0.28, 0.0))
+		var stripe_2 := _create_box(Vector3(chest_w * 1.06, 0.036, chest_d * 1.08), stripe_mat, Vector3(0.0, chest_h * 0.55, 0.0))
+		chest_node.add_child(vest)
+		chest_node.add_child(stripe_1)
+		chest_node.add_child(stripe_2)
+	elif top_style == 4:
+		# Tuxedo: white shirt front + bowtie + dark lapels
+		var white_mat := _make_mat(Color(0.94, 0.94, 0.92))
+		var bow_mat := _make_mat(Color(0.75, 0.10, 0.14))
+		var tux_front := _create_box(Vector3(0.11, chest_h * 0.84, 0.014), white_mat, Vector3(0.0, chest_h * 0.50, -chest_d * 0.5 - 0.006))
+		var bowtie := _create_box(Vector3(0.072, 0.030, 0.016), bow_mat, Vector3(0.0, chest_h - 0.04, -chest_d * 0.5 - 0.014))
+		chest_node.add_child(tux_front)
+		chest_node.add_child(bowtie)
+	elif top_style == 5:
+		# Hospital Gown: pale clinical bib + back tie straps
+		var gown_mat := _make_mat(Color(0.68, 0.84, 0.82))
+		var tie_mat := _make_mat(Color(0.90, 0.92, 0.92))
+		var bib := _create_box(Vector3(chest_w * 1.02, chest_h * 0.92, chest_d * 1.04), gown_mat, Vector3(0.0, chest_h * 0.46, 0.0))
+		var tie_top := _create_box(Vector3(0.16, 0.020, 0.014), tie_mat, Vector3(0.0, chest_h * 0.78, chest_d * 0.5 + 0.008))
+		var tie_mid := _create_box(Vector3(0.16, 0.020, 0.014), tie_mat, Vector3(0.0, chest_h * 0.44, chest_d * 0.5 + 0.008))
+		chest_node.add_child(bib)
+		chest_node.add_child(tie_top)
+		chest_node.add_child(tie_mid)
+	elif top_style == 6:
+		# Chaotic Cardboard Armor with duct tape
+		var box_mat := _make_mat(Color(0.66, 0.50, 0.32))
+		var tape_mat := _make_mat(Color(0.62, 0.65, 0.68))
+		var plate := _create_box(Vector3(chest_w * 1.12, chest_h * 0.86, chest_d * 1.16), box_mat, Vector3(0.0, chest_h * 0.48, 0.0))
+		var tape := _create_box(Vector3(chest_w * 1.14, 0.045, chest_d * 1.18), tape_mat, Vector3(0.0, chest_h * 0.50, 0.0))
+		tape.rotation_degrees.z = 14.0
+		chest_node.add_child(plate)
+		chest_node.add_child(tape)
+
+	var acc: int = int(custom_avatar.get("accessory", 0))
+	if acc == 17:
+		# Backpack mounted on back of chest
+		var pack_mat := _make_mat(Color(0.18, 0.19, 0.22))
+		var pack := _create_box(Vector3(chest_w * 0.72, chest_h * 0.68, 0.13), pack_mat, Vector3(0.0, chest_h * 0.48, chest_d * 0.5 + 0.07))
+		var pocket := _create_box(Vector3(chest_w * 0.56, chest_h * 0.28, 0.04), _make_mat(Color(0.26, 0.27, 0.30)), Vector3(0.0, chest_h * 0.34, chest_d * 0.5 + 0.14))
+		chest_node.add_child(pack)
+		chest_node.add_child(pocket)
+	elif acc == 18:
+		# Chaotic Twin-Thruster Jetpack
+		var tank_mat := _make_mat(Color(0.75, 0.18, 0.16))
+		var metal_mat := _make_mat(Color(0.35, 0.38, 0.42))
+		var flame_mat := _make_mat(Color(1.0, 0.55, 0.10))
+		flame_mat.emission_enabled = true
+		flame_mat.emission = Color(1.0, 0.45, 0.05)
+		flame_mat.emission_energy_multiplier = 2.0
+		for sx in [-1.0, 1.0]:
+			var tank := _create_cylinder(0.055, 0.055, 0.28, tank_mat, Vector3(sx * 0.085, chest_h * 0.50, chest_d * 0.5 + 0.065))
+			var noz := _create_cylinder(0.032, 0.048, 0.06, metal_mat, Vector3(sx * 0.085, chest_h * 0.18, chest_d * 0.5 + 0.065))
+			var glow := _create_cylinder(0.026, 0.010, 0.06, flame_mat, Vector3(sx * 0.085, chest_h * 0.10, chest_d * 0.5 + 0.065))
+			chest_node.add_child(tank)
+			chest_node.add_child(noz)
+			chest_node.add_child(glow)
+
+
+func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, scarf_mat: StandardMaterial3D) -> void:
+	var hair_style: int = int(custom_avatar.get("hair_style", 0))
+	var acc: int = int(custom_avatar.get("accessory", 0))
+	var full_head_hat := acc in [1, 5, 7, 9]
+
+	# 1. Hair Layer (12 styles, can overlay under open hats/helmets!)
+	if not full_head_hat and hair_style != 3:  # 3 = Bald
+		if hair_style == 4:
+			# Afro
+			var afro := _create_box(Vector3(0.245, 0.145, 0.245) * head_scale, hair_mat, Vector3(0.0, 0.232 * head_scale, 0.015 * head_scale))
+			head_node.add_child(afro)
+		elif hair_style == 5:
+			# Spiky chaotic punk hair
+			var base_h := _create_box(Vector3(0.184, 0.046, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.214 * head_scale, 0.010 * head_scale))
+			head_node.add_child(base_h)
+			for sx in [-0.055, 0.0, 0.055]:
+				for sz in [-0.055, 0.010, 0.065]:
+					var spike := _create_box(Vector3(0.036, 0.075, 0.036) * head_scale, hair_mat, Vector3(sx, 0.252, sz) * head_scale)
+					spike.rotation_degrees = Vector3(sz * 180.0, 0.0, -sx * 220.0)
+					head_node.add_child(spike)
+		elif hair_style == 6:
+			# Mohawk
+			var mohawk := _create_box(Vector3(0.046, 0.095, 0.185) * head_scale, hair_mat, Vector3(0.0, 0.255 * head_scale, 0.005 * head_scale))
+			head_node.add_child(mohawk)
+		elif hair_style == 7:
+			# Ponytail: sleek cap + tied tail down back
+			var top_p := _create_box(Vector3(0.184, 0.048, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.216 * head_scale, 0.010 * head_scale))
+			var back_p := _create_box(Vector3(0.178, 0.140, 0.044) * head_scale, hair_mat, Vector3(0.0, 0.135 * head_scale, 0.084 * head_scale))
+			var tail := _create_box(Vector3(0.058, 0.220, 0.052) * head_scale, hair_mat, Vector3(0.0, 0.055 * head_scale, 0.120 * head_scale))
+			tail.rotation_degrees.x = 12.0
+			head_node.add_child(top_p)
+			head_node.add_child(back_p)
+			head_node.add_child(tail)
+		elif hair_style == 8:
+			# Twin Pigtails
+			var top_t := _create_box(Vector3(0.184, 0.048, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.216 * head_scale, 0.010 * head_scale))
+			var back_t := _create_box(Vector3(0.178, 0.140, 0.044) * head_scale, hair_mat, Vector3(0.0, 0.135 * head_scale, 0.084 * head_scale))
+			head_node.add_child(top_t)
+			head_node.add_child(back_t)
+			for sx in [-1.0, 1.0]:
+				var pig := _create_box(Vector3(0.048, 0.200, 0.048) * head_scale, hair_mat, Vector3(sx * 0.118, 0.085, 0.020) * head_scale)
+				pig.rotation_degrees.z = sx * 12.0
+				head_node.add_child(pig)
+		elif hair_style == 9:
+			# Curly Bob (rounded fluffy shoulder curls)
+			var bob_top := _create_box(Vector3(0.204, 0.056, 0.204) * head_scale, hair_mat, Vector3(0.0, 0.218 * head_scale, 0.010 * head_scale))
+			var bob_back := _create_box(Vector3(0.208, 0.195, 0.068) * head_scale, hair_mat, Vector3(0.0, 0.115 * head_scale, 0.082 * head_scale))
+			head_node.add_child(bob_top)
+			head_node.add_child(bob_back)
+			for sx in [-1.0, 1.0]:
+				var curl := _create_box(Vector3(0.042, 0.175, 0.125) * head_scale, hair_mat, Vector3(sx * 0.098, 0.125, 0.015) * head_scale)
+				head_node.add_child(curl)
+		elif hair_style == 10:
+			# Pompadour (tall retro swept crest)
+			var base_p := _create_box(Vector3(0.184, 0.046, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.214 * head_scale, 0.010 * head_scale))
+			var back_p := _create_box(Vector3(0.176, 0.145, 0.044) * head_scale, hair_mat, Vector3(0.0, 0.132 * head_scale, 0.084 * head_scale))
+			var pomp := _create_box(Vector3(0.145, 0.082, 0.155) * head_scale, hair_mat, Vector3(0.0, 0.256 * head_scale, -0.025 * head_scale))
+			pomp.rotation_degrees.x = 14.0
+			head_node.add_child(base_p)
+			head_node.add_child(back_p)
+			head_node.add_child(pomp)
+		elif hair_style == 11:
+			# Bowl Cut (goofy flat-rimmed mushroom cut)
+			var bowl := _create_box(Vector3(0.204, 0.074, 0.206) * head_scale, hair_mat, Vector3(0.0, 0.212 * head_scale, 0.002 * head_scale))
+			var back_b := _create_box(Vector3(0.198, 0.110, 0.048) * head_scale, hair_mat, Vector3(0.0, 0.155 * head_scale, 0.082 * head_scale))
+			head_node.add_child(bowl)
+			head_node.add_child(back_b)
+		else:
+			# 0 = Short, 1 = Parted, 2 = Long
+			var hair_top := _create_box(Vector3(0.184, 0.048, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.216 * head_scale, 0.010 * head_scale))
+			var hair_back := _create_box(Vector3(0.180, 0.245 if hair_style == 2 else 0.155, 0.048) * head_scale, hair_mat, Vector3(0.0, (0.088 if hair_style == 2 else 0.130) * head_scale, 0.084 * head_scale))
+			var temple_l := _create_box(Vector3(0.022, 0.185 if hair_style == 2 else 0.105, 0.092) * head_scale, hair_mat, Vector3(-0.084 * head_scale, (0.122 if hair_style == 2 else 0.165) * head_scale, 0.022 * head_scale))
+			var temple_r := _create_box(Vector3(0.022, 0.185 if hair_style == 2 else 0.105, 0.092) * head_scale, hair_mat, Vector3(0.084 * head_scale, (0.122 if hair_style == 2 else 0.165) * head_scale, 0.022 * head_scale))
+			head_node.add_child(hair_top)
+			head_node.add_child(hair_back)
+			head_node.add_child(temple_l)
+			head_node.add_child(temple_r)
+			if hair_style == 1:
+				var fringe := _create_box(Vector3(0.130, 0.032, 0.040) * head_scale, hair_mat, Vector3(0.020 * head_scale, 0.190 * head_scale, -0.078 * head_scale))
+				fringe.rotation_degrees.z = -8.0
+				head_node.add_child(fringe)
+
+	# 2. Unified Accessory Layer (Hats, Helmets, Masks, Glasses, Halo, Horns)
+	match acc:
+		1: # Headscarf
+			var sc_top := _create_box(Vector3(0.188, 0.058, 0.198) * head_scale, scarf_mat, Vector3(0.0, 0.214 * head_scale, 0.008 * head_scale))
+			var sc_back := _create_box(Vector3(0.188, 0.238, 0.066) * head_scale, scarf_mat, Vector3(0.0, 0.105 * head_scale, 0.080 * head_scale))
+			var sc_chin := _create_box(Vector3(0.170, 0.056, 0.176) * head_scale, scarf_mat, Vector3(0.0, -0.004 * head_scale, 0.002 * head_scale))
+			head_node.add_child(sc_top)
+			head_node.add_child(sc_back)
+			head_node.add_child(sc_chin)
+		2: # Beanie
+			var beanie := _create_box(Vector3(0.204, 0.088, 0.212) * head_scale, _make_mat(Color(0.22, 0.24, 0.28)), Vector3(0.0, 0.224 * head_scale, 0.010 * head_scale))
+			var cuff := _create_box(Vector3(0.212, 0.034, 0.220) * head_scale, _make_mat(Color(0.14, 0.16, 0.20)), Vector3(0.0, 0.192 * head_scale, 0.008 * head_scale))
+			head_node.add_child(beanie)
+			head_node.add_child(cuff)
+		3: # Cap
+			var cap_mat := _make_mat(Color(0.16, 0.26, 0.44))
+			var crown := _create_box(Vector3(0.200, 0.072, 0.208) * head_scale, cap_mat, Vector3(0.0, 0.222 * head_scale, 0.010 * head_scale))
+			var brim := _create_box(Vector3(0.182, 0.015, 0.100) * head_scale, _make_mat(Color(0.11, 0.18, 0.32)), Vector3(0.0, 0.194 * head_scale, -0.118 * head_scale))
+			brim.rotation_degrees.x = 8.0
+			head_node.add_child(crown)
+			head_node.add_child(brim)
+		4: # Construction Hardhat
+			var hh_mat := _make_mat(Color(0.95, 0.76, 0.10))
+			var dome := _create_box(Vector3(0.214, 0.086, 0.224) * head_scale, hh_mat, Vector3(0.0, 0.228 * head_scale, 0.008 * head_scale))
+			var ridge := _create_box(Vector3(0.042, 0.020, 0.210) * head_scale, _make_mat(Color(0.98, 0.84, 0.24)), Vector3(0.0, 0.276 * head_scale, 0.008 * head_scale))
+			var brim := _create_box(Vector3(0.228, 0.016, 0.072) * head_scale, hh_mat, Vector3(0.0, 0.196 * head_scale, -0.108 * head_scale))
+			head_node.add_child(dome)
+			head_node.add_child(ridge)
+			head_node.add_child(brim)
+		5: # Motorcycle Helmet (glossy shell + dark tinted visor)
+			var shell_mat := _make_mat(Color(0.78, 0.12, 0.16))
+			shell_mat.roughness = 0.25
+			var visor_mat := _make_mat(Color(0.05, 0.06, 0.08))
+			visor_mat.roughness = 0.12
+			visor_mat.metallic = 0.35
+			var shell := _create_box(Vector3(0.228, 0.245, 0.236) * head_scale, shell_mat, Vector3(0.0, 0.132 * head_scale, 0.004 * head_scale))
+			var visor := _create_box(Vector3(0.190, 0.082, 0.032) * head_scale, visor_mat, Vector3(0.0, 0.145 * head_scale, -0.112 * head_scale))
+			head_node.add_child(shell)
+			head_node.add_child(visor)
+		6: # Tactical Helmet + NVG Mount
+			var tac_mat := _make_mat(Color(0.22, 0.26, 0.19))
+			var shell := _create_box(Vector3(0.218, 0.105, 0.228) * head_scale, tac_mat, Vector3(0.0, 0.215 * head_scale, 0.010 * head_scale))
+			var nvg_mount := _create_box(Vector3(0.048, 0.042, 0.040) * head_scale, _make_mat(Color(0.10, 0.11, 0.12)), Vector3(0.0, 0.210 * head_scale, -0.116 * head_scale))
+			var goggle_l := _create_cylinder(0.018 * head_scale, 0.018 * head_scale, 0.052 * head_scale, _make_mat(Color(0.10, 0.32, 0.18)), Vector3(-0.028 * head_scale, 0.232 * head_scale, -0.125 * head_scale))
+			goggle_l.rotation_degrees.x = 90.0
+			var goggle_r := _create_cylinder(0.018 * head_scale, 0.018 * head_scale, 0.052 * head_scale, _make_mat(Color(0.10, 0.32, 0.18)), Vector3(0.028 * head_scale, 0.232 * head_scale, -0.125 * head_scale))
+			goggle_r.rotation_degrees.x = 90.0
+			head_node.add_child(shell)
+			head_node.add_child(nvg_mount)
+			head_node.add_child(goggle_l)
+			head_node.add_child(goggle_r)
+		7: # Goofy Paper Bag over Head
+			var bag_mat := _make_mat(Color(0.68, 0.52, 0.34))
+			var bag := _create_box(Vector3(0.224, 0.258, 0.224) * head_scale, bag_mat, Vector3(0.0, 0.132 * head_scale, 0.0))
+			head_node.add_child(bag)
+			var hole_mat := _make_mat(Color(0.04, 0.04, 0.05))
+			for sx in [-1.0, 1.0]:
+				var hole := _create_box(Vector3(0.032, 0.028, 0.010) * head_scale, hole_mat, Vector3(sx * 0.042, 0.140, -0.112) * head_scale)
+				head_node.add_child(hole)
+		8: # Chaotic Traffic Cone
+			var cone_mat := _make_mat(Color(0.95, 0.38, 0.06))
+			var stripe_mat := _make_mat(Color(0.94, 0.94, 0.94))
+			var base := _create_box(Vector3(0.240, 0.026, 0.240) * head_scale, cone_mat, Vector3(0.0, 0.210 * head_scale, 0.005 * head_scale))
+			var body := _create_cylinder(0.025 * head_scale, 0.095 * head_scale, 0.320 * head_scale, cone_mat, Vector3(0.0, 0.375 * head_scale, 0.005 * head_scale))
+			var stripe := _create_cylinder(0.050 * head_scale, 0.072 * head_scale, 0.085 * head_scale, stripe_mat, Vector3(0.0, 0.350 * head_scale, 0.005 * head_scale))
+			head_node.add_child(base)
+			head_node.add_child(body)
+			head_node.add_child(stripe)
+		9: # Pumpkin Mask
+			var pump_mat := _make_mat(Color(0.88, 0.42, 0.06))
+			var glow_mat := _make_mat(Color(1.0, 0.78, 0.15))
+			glow_mat.emission_enabled = true
+			glow_mat.emission = Color(1.0, 0.65, 0.10)
+			glow_mat.emission_energy_multiplier = 1.6
+			var pumpkin := _create_box(Vector3(0.245, 0.235, 0.235) * head_scale, pump_mat, Vector3(0.0, 0.132 * head_scale, 0.0))
+			var stem := _create_box(Vector3(0.032, 0.055, 0.032) * head_scale, _make_mat(Color(0.22, 0.36, 0.14)), Vector3(0.0, 0.268 * head_scale, 0.0))
+			head_node.add_child(pumpkin)
+			head_node.add_child(stem)
+			for sx in [-1.0, 1.0]:
+				var eye := _create_box(Vector3(0.036, 0.032, 0.012) * head_scale, glow_mat, Vector3(sx * 0.048, 0.150, -0.118) * head_scale)
+				head_node.add_child(eye)
+			var grin := _create_box(Vector3(0.110, 0.028, 0.012) * head_scale, glow_mat, Vector3(0.0, 0.082, -0.118) * head_scale)
+			head_node.add_child(grin)
+		10: # Glasses
+			var g_mat := _make_mat(Color(0.08, 0.08, 0.10))
+			var bridge := _create_box(Vector3(0.150, 0.010, 0.012) * head_scale, g_mat, Vector3(0.0, 0.136, -0.095) * head_scale)
+			var rim_l := _create_box(Vector3(0.048, 0.030, 0.012) * head_scale, g_mat, Vector3(-0.036, 0.132, -0.094) * head_scale)
+			var rim_r := _create_box(Vector3(0.048, 0.030, 0.012) * head_scale, g_mat, Vector3(0.036, 0.132, -0.094) * head_scale)
+			head_node.add_child(bridge)
+			head_node.add_child(rim_l)
+			head_node.add_child(rim_r)
+		11: # Oversized Cool Shades
+			var s_mat := _make_mat(Color(0.03, 0.03, 0.04))
+			s_mat.roughness = 0.15
+			s_mat.metallic = 0.35
+			var bar := _create_box(Vector3(0.172, 0.034, 0.018) * head_scale, s_mat, Vector3(0.0, 0.134, -0.098) * head_scale)
+			head_node.add_child(bar)
+		12: # Red Clown Nose
+			var c_mat := _make_mat(Color(0.95, 0.12, 0.12))
+			c_mat.roughness = 0.25
+			var nose_ball := _create_box(Vector3(0.034, 0.034, 0.034) * head_scale, c_mat, Vector3(0.0, 0.108, -0.108) * head_scale)
+			head_node.add_child(nose_ball)
+		13: # Surgical Mask
+			var mask_mat := _make_mat(Color(0.68, 0.85, 0.94))
+			var mask := _create_box(Vector3(0.148, 0.068, 0.024) * head_scale, mask_mat, Vector3(0.0, 0.072, -0.088) * head_scale)
+			head_node.add_child(mask)
+		14: # Hockey Mask
+			var h_mat := _make_mat(Color(0.92, 0.90, 0.86))
+			var h_mask := _create_box(Vector3(0.168, 0.175, 0.018) * head_scale, h_mat, Vector3(0.0, 0.112, -0.094) * head_scale)
+			var hole_m := _make_mat(Color(0.05, 0.05, 0.06))
+			head_node.add_child(h_mask)
+			for sx in [-1.0, 1.0]:
+				var eh := _create_box(Vector3(0.030, 0.022, 0.012) * head_scale, hole_m, Vector3(sx * 0.038, 0.134, -0.100) * head_scale)
+				head_node.add_child(eh)
+		15: # Floating Golden Angel Halo
+			var halo_mat := _make_mat(Color(1.0, 0.86, 0.22))
+			halo_mat.emission_enabled = true
+			halo_mat.emission = Color(1.0, 0.80, 0.15)
+			halo_mat.emission_energy_multiplier = 1.6
+			var halo := _create_box(Vector3(0.165, 0.016, 0.165) * head_scale, halo_mat, Vector3(0.0, 0.305 * head_scale, 0.0))
+			head_node.add_child(halo)
+		16: # Devil Horns
+			var horn_mat := _make_mat(Color(0.76, 0.08, 0.10))
+			for sx in [-1.0, 1.0]:
+				var horn := _create_cylinder(0.008 * head_scale, 0.024 * head_scale, 0.095 * head_scale, horn_mat, Vector3(sx * 0.062, 0.242, -0.040) * head_scale)
+				horn.rotation_degrees = Vector3(18.0, 0.0, -sx * 22.0)
+				head_node.add_child(horn)
 
 
 func _get_palette() -> Dictionary:

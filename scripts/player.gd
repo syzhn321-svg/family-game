@@ -45,15 +45,17 @@ const SFX_STEP_2: AudioStream = preload("res://assets/audio/sfx_footstep_wood_2.
 @onready var voice_player_3d: AudioStreamPlayer3D = $nek/head/VoicePlayer3D
 @onready var voice_indicator: Label3D = $VoiceIndicator
 @onready var voice_hud: CanvasLayer = $VoiceHUD
-@onready var voice_mic_icon: Label = get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/MicIcon") if has_node("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/MicIcon") else (get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VoiceRow/MicIcon") if has_node("VoiceHUD/MarginContainer/VoicePanel/VoiceRow/MicIcon") else get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VBoxContainer/VoiceRow/MicIcon"))
-@onready var voice_label: Label = get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/VoiceLabel") if has_node("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/VoiceLabel") else (get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VoiceRow/VoiceLabel") if has_node("VoiceHUD/MarginContainer/VoicePanel/VoiceRow/VoiceLabel") else get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VBoxContainer/VoiceRow/VoiceLabel"))
-@onready var noise_meter_panel: PanelContainer = get_node_or_null("VoiceHUD/VoiceRoot/NoiseMeter") if has_node("VoiceHUD/VoiceRoot/NoiseMeter") else get_node_or_null("VoiceHUD/NoiseMeter")
-@onready var noise_bar: ProgressBar = get_node_or_null("VoiceHUD/VoiceRoot/NoiseMeter/VBoxContainer/NoiseBar") if has_node("VoiceHUD/VoiceRoot/NoiseMeter/VBoxContainer/NoiseBar") else (get_node_or_null("VoiceHUD/NoiseMeter/VBoxContainer/NoiseBar") if has_node("VoiceHUD/NoiseMeter/VBoxContainer/NoiseBar") else get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VBoxContainer/NoiseRow/NoiseBar"))
-@onready var noise_status_label: Label = get_node_or_null("VoiceHUD/VoiceRoot/NoiseMeter/VBoxContainer/NoiseStatusLabel") if has_node("VoiceHUD/VoiceRoot/NoiseMeter/VBoxContainer/NoiseStatusLabel") else (get_node_or_null("VoiceHUD/NoiseMeter/VBoxContainer/NoiseStatusLabel") if has_node("VoiceHUD/NoiseMeter/VBoxContainer/NoiseStatusLabel") else get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VBoxContainer/NoiseRow/NoiseStatusLabel"))
-@onready var noise_icon: Label = get_node_or_null("VoiceHUD/VoiceRoot/NoiseMeter/VBoxContainer/NoiseIcon") if has_node("VoiceHUD/VoiceRoot/NoiseMeter/VBoxContainer/NoiseIcon") else get_node_or_null("VoiceHUD/NoiseMeter/VBoxContainer/NoiseIcon")
+@onready var voice_mic_icon: Label = get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoiceHUDRow/VoicePanel/VoiceRow/MicIcon") if has_node("VoiceHUD/VoiceRoot/MarginContainer/VoiceHUDRow/VoicePanel/VoiceRow/MicIcon") else (get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/MicIcon") if has_node("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/MicIcon") else get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VoiceRow/MicIcon"))
+@onready var voice_label: Label = get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoiceHUDRow/VoicePanel/VoiceRow/VoiceLabel") if has_node("VoiceHUD/VoiceRoot/MarginContainer/VoiceHUDRow/VoicePanel/VoiceRow/VoiceLabel") else (get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/VoiceLabel") if has_node("VoiceHUD/VoiceRoot/MarginContainer/VoicePanel/VoiceRow/VoiceLabel") else get_node_or_null("VoiceHUD/MarginContainer/VoicePanel/VoiceRow/VoiceLabel"))
+@onready var noise_waveform: Control = get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoiceHUDRow/NoiseWaveform")
 @onready var crosshair_layer: CanvasLayer = $CrosshairLayer
 @onready var crosshair_ring: TextureRect = $CrosshairLayer/CenterContainer/CrosshairRing if has_node("CrosshairLayer/CenterContainer/CrosshairRing") else null
 @onready var mobile_controls: CanvasLayer = $MobileControls
+
+var _noise_wave_bars: Array[ColorRect] = []
+var _noise_visual_level: float = 0.0
+var _noise_wave_alpha: float = 0.0
+var _noise_wave_t: float = 0.0
 
 var click_player_3d: AudioStreamPlayer3D = null
 var crouch_player_3d: AudioStreamPlayer3D = null
@@ -68,17 +70,15 @@ var _was_crouching: bool = false
 var _smoothed_aim_dist: float = 12.0
 
 # --- Flashlight HUD Nodes ---
+const SKETCHY_BATTERY_ICON_SCRIPT := preload("res://scripts/sketchy_battery_icon.gd")
 @onready var flashlight_hud: CanvasLayer = $FlashlightHUD
-@onready var flashlight_hud_margin: MarginContainer = $FlashlightHUD/MarginContainer
-@onready var flashlight_icon: Label = $FlashlightHUD/MarginContainer/FlashlightPanel/VBoxContainer/HeaderRow/FlashlightIcon
-@onready var flashlight_mode_label: Label = $FlashlightHUD/MarginContainer/FlashlightPanel/VBoxContainer/HeaderRow/FlashlightModeLabel
-@onready var flashlight_status_label: Label = $FlashlightHUD/MarginContainer/FlashlightPanel/VBoxContainer/HeaderRow/FlashlightStatusLabel
-@onready var flashlight_battery_bar: ProgressBar = $FlashlightHUD/MarginContainer/FlashlightPanel/VBoxContainer/BatteryRow/FlashlightBatteryBar
-@onready var flashlight_battery_label: Label = $FlashlightHUD/MarginContainer/FlashlightPanel/VBoxContainer/BatteryRow/FlashlightBatteryLabel
-@onready var flashlight_prompt_label: Label = $FlashlightHUD/MarginContainer/FlashlightPanel/VBoxContainer/FlashlightPromptLabel
+var _flash_hud_root: Control = null
+var _flash_battery_icon: Control = null
+var _hud_size_preset: String = "Normal"
 
 const VOIP_TRANSMITTER_SCRIPT := preload("res://scripts/voip_transmitter.gd")
 const TWOVOIP_SPEAKER_SCENE: PackedScene = preload("res://addons/twovoip/voiphelper/two_voip_speaker.tscn")
+const MINDSCAPE_REALM_SCRIPT := preload("res://scripts/mindscape_realm.gd")
 
 enum VoiceMode { PUSH_TO_TALK, OPEN_MIC, ALWAYS_ON }
 var voice_mode: VoiceMode = VoiceMode.OPEN_MIC
@@ -96,7 +96,11 @@ var external_interact_text: String = "USE"
 var external_drop_available: bool = false
 var interact_ray_cast: RayCast3D = null
 var interact_prompt_label: Label = null
-var is_lockpicking: bool = false
+@export var is_lockpicking: bool = false
+var _lockpick_target_pos: Vector3 = Vector3.ZERO
+var _has_lockpick_target: bool = false
+var _lockpick_fp_tool_r: Node3D = null
+var _lockpick_fp_tool_l: Node3D = null
 var is_tooltip_open: bool = false
 var _tooltip_layer: CanvasLayer = null
 
@@ -105,17 +109,112 @@ enum WakeState { LAYING = 0, WAKING = 1, AWAKE = 2 }
 @export var wake_state: int = WakeState.AWAKE
 
 enum LifeState { ALIVE = 0, DOWNED = 1, DEAD = 2 }
-@export var life_state: int = LifeState.ALIVE
-const DOWNED_BLEEDOUT_DURATION: float = 25.0
+@export var life_state: int = LifeState.ALIVE:
+	set(val):
+		if life_state == val:
+			return
+		life_state = val
+		if is_inside_tree() and not is_multiplayer_authority():
+			_apply_remote_life_visuals()
+const DOWNED_BLEEDOUT_DURATION: float = 105.0
 var _downed_bleedout: float = DOWNED_BLEEDOUT_DURATION
 var _revives_used_today: int = 0
+var _revive_grace_timer: float = 0.0
+var sanity_pills_count: int = 0
+var _pills_hud_label: Label = null
+var _scream_player_3d: AudioStreamPlayer3D = null
+static var _cached_scream_wav: AudioStreamWAV = null
+var _paranoid_pulse_t: float = 0.0
 var _life_overlay: CanvasLayer = null
 var _life_label: Label = null
 var _life_sub_label: Label = null
+
+const MAX_SANITY: float = 100.0
+const POCONG_SANITY_DRAIN_RATE: float = 28.0
+const POCONG_LOCK_MAX_DIST: float = 24.0
+const POCONG_ENTER_DOT: float = 0.72
+const POCONG_EXIT_DOT: float = 0.42
+const POCONG_EXIT_DOT_MOBILE: float = 0.50
+const POCONG_DRAG_DAMPING: float = 0.68
+const POCONG_DRAG_DAMPING_MOBILE: float = 0.86
+const POCONG_ZOOM_FOV_NEAR: float = 38.0
+const POCONG_ZOOM_FOV_FAR: float = 26.0
+const POCONG_ZOOM_IN_SPEED: float = 5.5
+const POCONG_ZOOM_OUT_SPEED: float = 7.5
+
+@export var sanity: float = MAX_SANITY
+var _base_camera_fov: float = 75.0
+var _pocong_locked: bool = false
+var _pocong_locked_node: Node3D = null
+var _pocong_report_accum: float = 0.0
+var _pocong_resist_timer: float = 0.0
+@export var _pocong_stare_intensity: float = 0.0
+@export var _sync_pos: Vector3 = Vector3.ZERO
+@export var _sync_rot_y: float = 0.0
+@export var _sync_nek_y: float = 0.0
+@export var _sync_head_x: float = 0.0
+var _has_remote_sync_init: bool = false
+var _sanity_overlay_layer: CanvasLayer = null
+var _sanity_overlay_rect: ColorRect = null
+var _sanity_overlay_mat: ShaderMaterial = null
+var _sanity_dread_player: AudioStreamPlayer = null
+var _sanity_anim_t: float = 0.0
+static var _cached_pocong_dread_wav: AudioStreamWAV = null
+var _vitals_sync_accum: float = 0.0
+var _last_synced_sanity: float = -1.0
+var _last_synced_stare: float = -1.0
+var _last_synced_battery: float = -1.0
 var _spectate_cam: Camera3D = null
 var _spectate_idx: int = 0
+var _spectate_target: Node3D = null
+var _spectate_mindscape: Node3D = null
+var _spectate_mindscape_target: Node3D = null
+var _spectated_fp: bool = false
+var _empty_spectate_recheck_timer: float = 0.0
+var _last_spectate_cycle_msec: int = 0
+var _remote_is_moving: bool = false
+var _last_fp_has_flashlight: bool = false
+var _last_fp_mode: String = ""
+var _last_fp_light_on: bool = false
+var _last_fp_slot: int = -1
+var _last_fp_carried: String = ""
+
+enum HotbarSlot { FLASHLIGHT = 0, ITEM = 1 }
+const ITEM_DISPLAY_NAMES := {
+	"sanity_pills": "Sanity Pills",
+}
+
+@export var active_slot: int = HotbarSlot.FLASHLIGHT:
+	set(val):
+		var clamped := clampi(val, HotbarSlot.FLASHLIGHT, HotbarSlot.ITEM)
+		if active_slot == clamped:
+			return
+		active_slot = clamped
+		if is_inside_tree() and not is_multiplayer_authority():
+			_update_light_visibility()
+			_update_fp_item_model()
+
+@export var carried_item_id: String = "":
+	set(val):
+		if carried_item_id == val:
+			return
+		carried_item_id = val
+		sanity_pills_count = 1 if val == "sanity_pills" else 0
+		if is_inside_tree() and not is_multiplayer_authority():
+			_update_light_visibility()
+			_update_fp_item_model()
+var _hotbar_root: Control = null
+var _item_slot_btn: Button = null
+var _item_slot_label: Label = null
+var _slot_corner_rects: Array[ColorRect] = []
+var _hotbar_feedback_label: Label = null
+var _hotbar_feedback_timer: float = 0.0
+var _mindscape: Node3D = null
+var _mindscape_sync_timer: float = 0.0
+var _remote_mindscape_state: Array = []
+var _remote_mindscape_time: float = DOWNED_BLEEDOUT_DURATION
 @export var wake_progress: float = 1.0
-const WAKE_UP_DURATION: float = 2.6
+const WAKE_UP_DURATION: float = 3.2
 var _wake_overlay_layer: CanvasLayer = null
 var _wake_overlay_rect: ColorRect = null
 
@@ -129,13 +228,14 @@ var _wake_overlay_rect: ColorRect = null
 			_update_fp_item_model()
 			if is_multiplayer_authority():
 				_update_flashlight_hud(0.0)
+				_update_inventory_hud()
 
 var mic_threshold: float = -36.0
 var mic_sensitivity: float = 1.0
 var remote_talking_timer: float = 0.0
 
 # --- Identity & Host Sync ---
-var crosshair_enabled: bool = true
+var crosshair_enabled: bool = false
 @export var player_name: String = "Player":
 	set(val):
 		player_name = val
@@ -172,7 +272,7 @@ var crosshair_enabled: bool = true
 @export var is_chased_by_pontianak: bool = false
 var _haunt_light_mult: float = 1.0
 var _haunt_flicker_phase: float = 0.0
-var flashlight_battery: float = 100.0
+@export var flashlight_battery: float = 100.0
 const battery_drain_speed: float = 0.5        # ~3.3 minutes continuous use (Standard battery)
 const crank_battery_drain_speed: float = 0.75  # ~2.2 minutes continuous use (Reduced longevity by 1/3)
 
@@ -231,6 +331,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	add_to_group("players")
 	if synchronizer:
 		synchronizer.set_multiplayer_authority(get_multiplayer_authority())
 
@@ -276,7 +377,7 @@ func _ready() -> void:
 	add_child(footstep_player_3d)
 
 	var net := get_node_or_null("/root/NetworkManager")
-	var crosshair_enabled: bool = true
+	crosshair_enabled = false
 	var v_mode_str: String = "ptt"
 	if net:
 		var settings: Dictionary = net.host_settings
@@ -314,6 +415,9 @@ func _ready() -> void:
 		if lantern_light:
 			lantern_light.visible = false
 
+	if camera_3d:
+		_base_camera_fov = camera_3d.fov
+
 	if is_multiplayer_authority():
 		if not is_in_cutscene:
 			camera_3d.current = true
@@ -329,7 +433,9 @@ func _ready() -> void:
 		if voice_hud:
 			voice_hud.visible = true
 		if crosshair_layer:
-			crosshair_layer.visible = crosshair_enabled
+			crosshair_layer.visible = true
+			if crosshair_ring:
+				crosshair_ring.visible = crosshair_enabled
 			if not interact_prompt_label:
 				interact_prompt_label = Label.new()
 				interact_prompt_label.name = "InteractPromptLabel"
@@ -345,6 +451,8 @@ func _ready() -> void:
 				interact_prompt_label.add_theme_constant_override("outline_size", 4)
 				interact_prompt_label.visible = false
 				crosshair_layer.add_child(interact_prompt_label)
+			_ensure_inventory_hud()
+			_update_inventory_hud()
 		if voice_indicator:
 			voice_indicator.visible = false
 
@@ -375,17 +483,12 @@ func _ready() -> void:
 			interact_ray_cast.name = "InteractRayCast"
 			interact_ray_cast.target_position = Vector3(0.0, 0.0, -2.8)
 			interact_ray_cast.collision_mask = 1 | 2 | 4 | 8
+			interact_ray_cast.collide_with_areas = true
 			interact_ray_cast.enabled = true
 			camera_3d.add_child(interact_ray_cast)
 
-		if flashlight_hud:
-			flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and (flashlight_mode != "disabled")
-		if _is_mobile_profile() and flashlight_hud_margin:
-			# On mobile, anchor Flashlight HUD at the top-right below the mic button
-			flashlight_hud_margin.anchor_top = 0.0
-			flashlight_hud_margin.anchor_bottom = 0.0
-			flashlight_hud_margin.offset_top = 64.0
-			flashlight_hud_margin.offset_bottom = 140.0
+		_ensure_flashlight_hud()
+		_update_flashlight_hud(0.0)
 	else:
 		if flashlight_hud:
 			flashlight_hud.visible = false
@@ -414,13 +517,18 @@ func _ready() -> void:
 	if char_to_use.is_empty() or char_to_use == "random":
 		char_to_use = "Syazril"
 	prev_remote_position = global_position
+	if is_multiplayer_authority() or _sync_pos == Vector3.ZERO:
+		_sync_pos = position
+		_sync_rot_y = rotation.y
+		_sync_nek_y = nek.rotation.y if nek else 0.0
+		_sync_head_x = head.rotation.x if head else 0.0
 	character_name = char_to_use
 	setup_character_model(char_to_use)
 
 
 func setup_character_model(char_name: String) -> void:
 	if char_name.is_empty() or char_name == "random":
-		char_name = "Syazril"
+		char_name = "Custom"
 	if body_mesh:
 		body_mesh.visible = false
 	if head_mesh:
@@ -429,12 +537,27 @@ func setup_character_model(char_name: String) -> void:
 	if retro_skeleton and is_instance_valid(retro_skeleton):
 		retro_skeleton.queue_free()
 
-	retro_skeleton = RETRO_SKELETON_SCRIPT.create_character(char_name)
+	var avatar_dict: Dictionary = {}
+	if has_meta("custom_avatar") and get_meta("custom_avatar") is Dictionary:
+		avatar_dict = get_meta("custom_avatar") as Dictionary
+	if avatar_dict.is_empty():
+		var net := get_node_or_null("/root/NetworkManager")
+		var pid := name.to_int()
+		if pid <= 0:
+			pid = get_multiplayer_authority()
+		if net and net.players.has(pid) and net.players[pid].get("avatar") is Dictionary:
+			avatar_dict = net.players[pid]["avatar"]
+	if avatar_dict.is_empty() and is_multiplayer_authority():
+		var save_mgr := get_node_or_null("/root/SaveManager")
+		if save_mgr and save_mgr.has_method("get_custom_avatar"):
+			avatar_dict = save_mgr.get_custom_avatar()
+
+	retro_skeleton = RETRO_SKELETON_SCRIPT.create_character(char_name, avatar_dict)
 	if visuals:
 		visuals.add_child(retro_skeleton)
 
 	# Male characters are taller/wider than female characters (matched directly to RetroSkeleton geometry)
-	var is_male_char: bool = not (char_name.to_lower() in ["amelya", "aleysa"])
+	var is_male_char: bool = (int(avatar_dict.get("gender", 0)) == 0) if (char_name.to_lower() in ["custom", "survivor"]) else not (char_name.to_lower() in ["amelya", "aleysa"])
 	var col_radius: float = 0.24 if is_male_char else 0.20
 	var stand_h: float = 1.76 if is_male_char else 1.58
 	var crouch_h: float = 1.16 if is_male_char else 1.06
@@ -474,7 +597,7 @@ func setup_character_model(char_name: String) -> void:
 
 
 func _setup_fp_rig() -> void:
-	if not is_multiplayer_authority() or is_in_cutscene:
+	if (not is_multiplayer_authority() and not _spectated_fp) or is_in_cutscene or life_state == LifeState.DEAD:
 		if fp_rig and is_instance_valid(fp_rig):
 			fp_rig.visible = false
 		return
@@ -530,6 +653,25 @@ func _update_fp_item_model() -> void:
 	if lantern_body:
 		lantern_body.visible = false
 
+	if active_slot == HotbarSlot.ITEM:
+		if fp_left_arm:
+			fp_left_arm.visible = false
+		if carried_item_id.is_empty():
+			if fp_right_arm:
+				fp_right_arm.visible = false
+			return
+		if fp_right_arm:
+			fp_right_arm.visible = true
+		fp_item_model = ITEM_MODELS_SCRIPT.create_item(carried_item_id, true, false)
+		if fp_item_model:
+			fp_item_container.add_child(fp_item_model)
+			fp_item_container.position = Vector3(0.20, -0.22, -0.36)
+			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0)
+			if fp_right_arm:
+				fp_right_arm.position = Vector3(0.20, -0.22, -0.36)
+				fp_right_arm.rotation_degrees = Vector3(10.0, -10.0, 2.0)
+		return
+
 	if not has_flashlight or not flashlight_enabled_by_host or flashlight_mode == "disabled":
 		if fp_right_arm:
 			fp_right_arm.visible = false
@@ -577,8 +719,30 @@ func _update_fp_item_model() -> void:
 
 
 func _update_fp_rig(delta: float) -> void:
-	if not is_multiplayer_authority() or is_in_cutscene or not fp_rig or not is_instance_valid(fp_rig):
+	if (not is_multiplayer_authority() and not _spectated_fp) or is_in_cutscene or not fp_rig or not is_instance_valid(fp_rig):
 		return
+
+	if life_state == LifeState.DEAD:
+		fp_rig.visible = false
+		if fp_item_container:
+			fp_item_container.visible = false
+		return
+
+	if life_state == LifeState.DOWNED:
+		_update_paranoid_fp_hands(delta)
+		return
+
+	if is_lockpicking:
+		_update_lockpick_fp_hands(delta)
+		return
+
+	if _lockpick_fp_tool_r and is_instance_valid(_lockpick_fp_tool_r):
+		_lockpick_fp_tool_r.visible = false
+	if _lockpick_fp_tool_l and is_instance_valid(_lockpick_fp_tool_l):
+		_lockpick_fp_tool_l.visible = false
+
+	if fp_item_container and not fp_item_container.visible:
+		fp_item_container.visible = true
 
 	if wake_state != WakeState.AWAKE:
 		if wake_state == WakeState.WAKING:
@@ -599,7 +763,8 @@ func _update_fp_rig(delta: float) -> void:
 	# Movement bobbing in first person
 	var bob_x: float = 0.0
 	var bob_y: float = 0.0
-	if is_on_floor() and walking and velocity.length() > 0.1:
+	var is_moving_fp: bool = (is_on_floor() and walking and velocity.length() > 0.1) if is_multiplayer_authority() else _remote_is_moving
+	if is_moving_fp:
 		var bob_cadence := 9.0
 		var bob_amp := 0.008
 		fp_bob_timer += delta * bob_cadence
@@ -615,8 +780,8 @@ func _update_fp_rig(delta: float) -> void:
 		delta * 12.0
 	)
 
-	# Cranking animation in first person (3-stage visual progression)
-	if flashlight_mode == "crank" and (is_cranking or crank_reach_blend > 0.01):
+	# Cranking animation in first person (3-stage visual progression, only when Flashlight slot is active)
+	if is_flashlight_slot_active() and flashlight_mode == "crank" and (is_cranking or crank_reach_blend > 0.01):
 		if fp_left_arm:
 			fp_left_arm.visible = true
 			var knob_node: Node3D = fp_crank_arm.get_node_or_null("Knob") as Node3D if (fp_crank_arm and is_instance_valid(fp_crank_arm)) else null
@@ -654,9 +819,9 @@ func _process(delta: float) -> void:
 			retro_skeleton.update_pose(0.0, false, false, delta, false, "", false, 0.0, false, 0.0, wake_state, wake_progress)
 		return
 
-	var active_held_mode: String = flashlight_mode if (has_flashlight and flashlight_enabled_by_host and flashlight_mode != "disabled") else ""
+	var active_held_mode: String = carried_item_id if (active_slot == HotbarSlot.ITEM and not carried_item_id.is_empty()) else (flashlight_mode if is_flashlight_slot_active() else "")
 	var head_pitch: float = head.rotation.x if head else 0.0
-	var is_light_active: bool = has_flashlight and flashlight_is_on and flashlight_enabled_by_host and (flashlight_energy > 0.05)
+	var is_light_active: bool = is_flashlight_slot_active() and flashlight_is_on and (flashlight_energy > 0.05)
 
 	if is_multiplayer_authority():
 		_update_fp_rig(delta)
@@ -670,20 +835,50 @@ func _process(delta: float) -> void:
 				delta,
 				false,
 				active_held_mode,
-				is_cranking,
+				is_cranking and is_flashlight_slot_active(),
 				head_pitch,
 				is_light_active,
 				crank_reach_blend,
 				wake_state,
-				wake_progress
+				wake_progress,
+				life_state == LifeState.DOWNED,
+				life_state == LifeState.DEAD,
+				is_lockpicking
 			)
 	else:
+		# Smoothly interpolate remote peer transform & camera orientation from throttled 20Hz sync
+		if _sync_pos != Vector3.ZERO or position == Vector3.ZERO:
+			if not _has_remote_sync_init or position.distance_squared_to(_sync_pos) > 16.0:
+				position = _sync_pos
+				rotation.y = _sync_rot_y
+				if nek:
+					nek.rotation.y = _sync_nek_y
+				if head:
+					head.rotation.x = _sync_head_x
+				prev_remote_position = global_position
+				_has_remote_sync_init = true
+			else:
+				var interp_t := 1.0 - exp(-18.0 * delta)
+				position = position.lerp(_sync_pos, interp_t)
+				rotation.y = lerp_angle(rotation.y, _sync_rot_y, interp_t)
+				if nek:
+					nek.rotation.y = lerp_angle(nek.rotation.y, _sync_nek_y, interp_t)
+				if head:
+					head.rotation.x = lerp_angle(head.rotation.x, _sync_head_x, interp_t)
+
+		if head:
+			if life_state == LifeState.DOWNED:
+				head.position.y = lerpf(head.position.y, -0.35, clampf(delta * 12.0, 0.0, 1.0))
+			elif life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE:
+				head.position.y = lerpf(head.position.y, crouching_depth if crouching else 0.0, clampf(delta * 12.0, 0.0, 1.0))
+
 		if prev_remote_position == Vector3.ZERO:
 			prev_remote_position = global_position
 		var moved_dist := (global_position - prev_remote_position).length()
 		prev_remote_position = global_position
 		var remote_speed: float = moved_dist / maxf(delta, 0.001)
 		var remote_moving: bool = remote_speed > 0.15
+		_remote_is_moving = remote_moving
 
 		# Remote peer footsteps in 3D positional audio
 		if remote_moving and not crouching:
@@ -698,7 +893,11 @@ func _process(delta: float) -> void:
 			_prev_flashlight_on = flashlight_is_on
 			_play_click_sfx()
 
+		if _spectated_fp:
+			_update_fp_rig(delta)
+
 		if retro_skeleton and is_instance_valid(retro_skeleton):
+			_paranoid_pulse_t += delta
 			retro_skeleton.update_pose(
 				remote_speed,
 				remote_moving,
@@ -706,13 +905,17 @@ func _process(delta: float) -> void:
 				delta,
 				false,
 				active_held_mode,
-				is_cranking,
+				is_cranking and is_flashlight_slot_active(),
 				head_pitch,
 				is_light_active,
 				crank_reach_blend,
 				wake_state,
-				wake_progress
+				wake_progress,
+				life_state == LifeState.DOWNED,
+				life_state == LifeState.DEAD,
+				is_lockpicking
 			)
+			retro_skeleton.set_paranoid_outline(life_state == LifeState.DOWNED, _paranoid_pulse_t)
 
 		_sync_light_positions()
 
@@ -735,7 +938,11 @@ func _process(delta: float) -> void:
 		# 14.0m to 18.0m: fade into darkness
 		# Beyond 18.0m: hidden
 		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-		if cam and not is_multiplayer_authority():
+		if life_state == LifeState.DEAD or is_multiplayer_authority() or _spectated_fp:
+			name_tag.visible = false
+			if voice_indicator:
+				voice_indicator.visible = false
+		elif cam:
 			var dist := cam.global_position.distance_to(name_tag.global_position)
 			var net := get_node_or_null("/root/NetworkManager")
 			var show_tags: bool = true
@@ -788,7 +995,7 @@ func _sync_light_positions() -> void:
 	if not flashlight and not lantern_light:
 		return
 
-	if is_multiplayer_authority():
+	if is_multiplayer_authority() or _spectated_fp:
 		# Local First-Person: Lights emanate from first-person viewmodel in camera
 		if fp_item_model and is_instance_valid(fp_item_model) and fp_item_container:
 			var offset: Vector3 = fp_item_model.get_meta("light_offset") if fp_item_model.has_meta("light_offset") else Vector3(0, 0, -0.1)
@@ -880,7 +1087,7 @@ func setup_role(role_name: String) -> void:
 	_update_light_visibility()
 	_update_fp_item_model()
 	if flashlight_hud:
-		flashlight_hud.visible = is_multiplayer_authority() and has_flashlight and flashlight_enabled_by_host and not is_in_cutscene
+		flashlight_hud.visible = is_multiplayer_authority() and has_flashlight and flashlight_enabled_by_host and _is_draining_flashlight_mode(flashlight_mode) and not is_in_cutscene
 	if is_multiplayer_authority() and mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
 		mobile_controls._check_platform_visibility()
 	_update_flashlight_hud(0.0)
@@ -892,6 +1099,7 @@ func pickup_flashlight(mode: String) -> void:
 	flashlight_enabled_by_host = (flashlight_mode != "disabled")
 	has_flashlight = true
 	flashlight_battery = 100.0
+	active_slot = HotbarSlot.FLASHLIGHT
 	_apply_role_profile()
 	flashlight_is_on = true
 	_prev_flashlight_on = true
@@ -901,14 +1109,30 @@ func pickup_flashlight(mode: String) -> void:
 		if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
 			mobile_controls._check_platform_visibility()
 		_update_flashlight_hud(0.0)
+		_update_inventory_hud()
+		_sync_inventory_rpc()
 		_play_click_sfx()
 		_show_flashlight_tooltip(flashlight_mode)
 
 
-func set_lockpicking(active: bool) -> void:
+func set_lockpicking(active: bool, target_pos: Vector3 = Vector3.ZERO) -> void:
 	is_lockpicking = active
 	if active:
 		velocity = Vector3.ZERO
+		walking = false
+		crouching = true
+		if not _was_crouching:
+			_play_crouch_sfx()
+			_was_crouching = true
+		_has_lockpick_target = (target_pos != Vector3.ZERO)
+		_lockpick_target_pos = target_pos
+	else:
+		_has_lockpick_target = false
+		if _lockpick_fp_tool_r and is_instance_valid(_lockpick_fp_tool_r):
+			_lockpick_fp_tool_r.visible = false
+		if _lockpick_fp_tool_l and is_instance_valid(_lockpick_fp_tool_l):
+			_lockpick_fp_tool_l.visible = false
+		_update_fp_item_model()
 	if is_multiplayer_authority():
 		if active:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -931,9 +1155,9 @@ func set_lockpicking(active: bool) -> void:
 				if voice_hud:
 					voice_hud.visible = true
 				if crosshair_layer:
-					crosshair_layer.visible = crosshair_enabled
+					crosshair_layer.visible = true
 				if flashlight_hud:
-					flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and (flashlight_mode != "disabled")
+					flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and _is_draining_flashlight_mode(flashlight_mode)
 				if mobile_controls:
 					mobile_controls._check_platform_visibility()
 
@@ -1079,27 +1303,6 @@ func _show_flashlight_tooltip(mode: String) -> void:
 	underline.color = Color(0.9, 0.9, 0.9, 0.8)
 	title_box.add_child(underline)
 
-	var close_btn := Button.new()
-	close_btn.name = "CloseButton"
-	close_btn.text = "✕"
-	close_btn.custom_minimum_size = Vector2(48, 48) if is_touch else Vector2(34, 34)
-	close_btn.add_theme_font_size_override("font_size", 20 if is_touch else 15)
-	close_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.tooltip_text = "Close"
-	var btn_sb := StyleBoxFlat.new()
-	btn_sb.bg_color = Color(0.05, 0.06, 0.08, 0.85)
-	btn_sb.border_color = Color(0.85, 0.88, 0.92, 0.9)
-	btn_sb.set_border_width_all(1)
-	btn_sb.set_corner_radius_all(4)
-	close_btn.add_theme_stylebox_override("normal", btn_sb)
-	close_btn.add_theme_stylebox_override("hover", btn_sb)
-	close_btn.add_theme_stylebox_override("pressed", btn_sb)
-	close_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	close_btn.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95, 1.0))
-	close_btn.pressed.connect(close_flashlight_tooltip)
-	top_row.add_child(close_btn)
-
 	var hint_lbl := Label.new()
 	hint_lbl.text = "Tap anywhere to continue" if is_touch else "Click or press any key to continue"
 	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1149,8 +1352,8 @@ func set_cutscene_mode(active: bool) -> void:
 			else:
 				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			if voice_hud: voice_hud.visible = true
-			if crosshair_layer: crosshair_layer.visible = crosshair_enabled
-			if flashlight_hud: flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and (flashlight_mode != "disabled")
+			if crosshair_layer: crosshair_layer.visible = true
+			if flashlight_hud: flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and _is_draining_flashlight_mode(flashlight_mode)
 			if mobile_controls: mobile_controls._check_platform_visibility()
 
 
@@ -1190,10 +1393,18 @@ func _update_wake_fp_arms(p: float) -> void:
 	if not fp_rig or not is_instance_valid(fp_rig):
 		return
 	if has_flashlight:
-		fp_rig.visible = (p >= 0.55)
+		if p < 0.52:
+			fp_rig.visible = false
+			return
+		fp_rig.visible = true
+		var raise_u := clampf((p - 0.52) / 0.48, 0.0, 1.0)
+		var raise_s := raise_u * raise_u * (3.0 - 2.0 * raise_u)
+		fp_rig.position = Vector3(lerpf(0.05, 0.0, raise_s), lerpf(-0.34, 0.0, raise_s), lerpf(0.08, 0.0, raise_s))
+		fp_rig.rotation_degrees = Vector3(lerpf(-26.0, 0.0, raise_s), 0.0, lerpf(-6.0, 0.0, raise_s))
 		return
 	fp_rig.visible = (p >= 0.14 and p < 0.98)
 	fp_rig.position = Vector3.ZERO
+	fp_rig.rotation_degrees = Vector3.ZERO
 	if not fp_rig.visible:
 		return
 	# Arms push up from the cold floor during 0.14..0.68, then lower cleanly out of view
@@ -1240,26 +1451,34 @@ func _update_wake_first_person() -> void:
 		var u := clampf(p / 0.30, 0.0, 1.0)
 		var s := u * u * (3.0 - 2.0 * u)
 		if head:
-			head.position.y = lerpf(floor_head_y, floor_head_y + 0.08, s)
-			head.rotation.x = lerpf(deg_to_rad(12.0), deg_to_rad(4.0), s)
+			head.position.x = sin(u * PI) * 0.025
+			head.position.y = lerpf(floor_head_y, floor_head_y + 0.10, s)
+			head.rotation.x = lerpf(deg_to_rad(14.0), deg_to_rad(4.0), s)
 			head.rotation.y = sin(u * PI) * deg_to_rad(-14.0)
 		if eyes:
-			eyes.rotation.z = lerpf(deg_to_rad(18.0), deg_to_rad(6.0), s)
+			eyes.rotation.z = lerpf(deg_to_rad(18.0), deg_to_rad(7.0), s)
 	elif p <= 0.68:
-		# Phase 2: Pushing up off the floor onto knees/hands (looking down at hands/floor)
+		# Phase 2: Pushing up off the floor onto knees/hands
 		var u := clampf((p - 0.30) / 0.38, 0.0, 1.0)
 		var s := u * u * (3.0 - 2.0 * u)
 		if head:
-			head.position.y = lerpf(floor_head_y + 0.08, -0.58, s)
-			head.rotation.x = lerpf(deg_to_rad(4.0), deg_to_rad(-24.0), s)
-			head.rotation.y = lerpf(0.0, deg_to_rad(7.0), sin(u * PI))
+			head.position.x = sin(u * PI) * -0.03
+			head.position.y = lerpf(floor_head_y + 0.10, -0.52, s)
+			head.rotation.x = lerpf(deg_to_rad(4.0), deg_to_rad(-20.0), s)
+			head.rotation.y = sin(u * PI) * deg_to_rad(8.0)
 		if eyes:
-			eyes.rotation.z = lerpf(deg_to_rad(6.0), deg_to_rad(-8.0), s)
+			eyes.rotation.z = lerpf(deg_to_rad(7.0), deg_to_rad(-6.0), s)
 	else:
-		# Phase 3: Standing up to full eye level and steadying balance
+		# Phase 3: Standing up smoothly to full eye level and steadying balance
 		var u := clampf((p - 0.68) / 0.32, 0.0, 1.0)
 		var s := u * u * (3.0 - 2.0 * u)
 		if head:
+			head.position.x = lerpf(0.0, 0.0, s)
+			head.position.y = lerpf(-0.52, 0.0, s)
+			head.rotation.x = lerpf(deg_to_rad(-20.0), 0.0, s)
+			head.rotation.y = 0.0
+		if eyes:
+			eyes.rotation.z = lerpf(deg_to_rad(-6.0), 0.0, s)
 			head.position.y = lerpf(-0.58, 0.0, s) + sin(u * PI) * 0.03
 			head.rotation.x = lerpf(deg_to_rad(-24.0), 0.0, s)
 			head.rotation.y = lerpf(deg_to_rad(7.0) * (1.0 - s), 0.0, s)
@@ -1270,9 +1489,9 @@ func _update_wake_first_person() -> void:
 func _update_light_visibility() -> void:
 	if not is_inside_tree():
 		return
-	var active: bool = has_flashlight and flashlight_is_on and flashlight_enabled_by_host
+	var active: bool = is_flashlight_slot_active() and flashlight_is_on
 	var is_lantern: bool = (flashlight_mode == "lantern")
-	var is_local: bool = is_multiplayer_authority()
+	var is_fp_view: bool = is_multiplayer_authority() or _spectated_fp
 
 	# Spotlight is used by flashlights/torches, disabled for lanterns
 	if flashlight:
@@ -1291,19 +1510,20 @@ func _update_light_visibility() -> void:
 
 	# Flare / Glare & Volumetric Cone:
 	# - Lanterns NEVER have lens flare glare or focused conical beams
-	# - Directional torches hide flare/beam locally (to not blind 1st person), visible to other peers
+	# - Directional torches hide flare/beam in first-person (including when spectated), visible to 3rd-person observers
 	if lens_glow:
-		lens_glow.visible = active and (not is_lantern) and (not is_local)
+		lens_glow.visible = active and (not is_lantern) and (not is_fp_view)
 
 	if beam_mesh:
-		beam_mesh.visible = active and (not is_lantern) and (not is_local)
+		beam_mesh.visible = active and (not is_lantern) and (not is_fp_view)
 
-	# Physical lens/mantle appearance (dark grey/black when off, glowing emissive when on)
+	# Physical lens/mantle appearance (only update when Flashlight slot is held)
 	var is_lit := active and (flashlight_energy > 0.05)
-	if fp_item_model and is_instance_valid(fp_item_model):
-		ITEM_MODELS_SCRIPT.set_item_light_state(fp_item_model, is_lit, flashlight_mode)
-	if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.held_item_model:
-		ITEM_MODELS_SCRIPT.set_item_light_state(retro_skeleton.held_item_model, is_lit, flashlight_mode)
+	if active_slot == HotbarSlot.FLASHLIGHT:
+		if fp_item_model and is_instance_valid(fp_item_model):
+			ITEM_MODELS_SCRIPT.set_item_light_state(fp_item_model, is_lit, flashlight_mode)
+		if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.held_item_model:
+			ITEM_MODELS_SCRIPT.set_item_light_state(retro_skeleton.held_item_model, is_lit, flashlight_mode)
 
 	if mobile_controls and mobile_controls.has_method("update_flashlight_ui"):
 		mobile_controls.update_flashlight_ui(active)
@@ -1447,55 +1667,92 @@ func _input(event: InputEvent) -> void:
 
 	# Interact (E)
 	if event.is_action_pressed("interact") and not event.is_echo():
-		if life_state == LifeState.DEAD:
-			_cycle_spectate_target()
-			get_viewport().set_input_as_handled()
-			return
 		if life_state == LifeState.ALIVE:
 			_perform_interact()
 			get_viewport().set_input_as_handled()
 			return
 
+	if life_state == LifeState.DEAD:
+		var is_touch_ui := _is_mobile_profile()
+		if not is_touch_ui and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_cycle_spectate_target()
+			get_viewport().set_input_as_handled()
+			return
+		if is_touch_ui and event is InputEventScreenTouch and event.pressed:
+			if not (mobile_controls and mobile_controls.has_method("_is_touch_on_interactive_ui") and mobile_controls._is_touch_on_interactive_ui(event.position)):
+				_cycle_spectate_target()
+				get_viewport().set_input_as_handled()
+				return
+
 	if life_state != LifeState.ALIVE:
-		if life_state == LifeState.DOWNED and event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-			rotate_y(deg_to_rad(-event.relative.x * mouse_sens * 0.5))
-			head.rotate_x(deg_to_rad(-event.relative.y * mouse_sens * 0.5))
-			head.rotation.x = clamp(head.rotation.x, deg_to_rad(-45), deg_to_rad(45))
+		if life_state == LifeState.DOWNED and _mindscape and is_instance_valid(_mindscape) and event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+			_mindscape.handle_look(event.relative)
 		return
 
 	# Mouse look logic (only active when cursor is captured)
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		if free_looking:
-			nek.rotate_y(deg_to_rad(-event.relative.x * mouse_sens))
+		if _pocong_locked and event.relative.length_squared() > 2.0:
+			_pocong_resist_timer = 0.18
+		var drag_mult := POCONG_DRAG_DAMPING if _pocong_locked else 1.0
+		if free_looking and not _pocong_locked:
+			nek.rotate_y(deg_to_rad(-event.relative.x * mouse_sens * drag_mult))
 			nek.rotation.y = clamp(nek.rotation.y, deg_to_rad(-120), deg_to_rad(120))
 		else:
-			rotate_y(deg_to_rad(-event.relative.x * mouse_sens))
+			rotate_y(deg_to_rad(-event.relative.x * mouse_sens * drag_mult))
 		
-		head.rotate_x(deg_to_rad(-event.relative.y * mouse_sens))
+		head.rotate_x(deg_to_rad(-event.relative.y * mouse_sens * drag_mult))
 		head.rotation.x = clamp(head.rotation.x, deg_to_rad(-89), deg_to_rad(89))
+
+	# Single Inventory Item Slot (1: Equip Carried Item, G: Drop Item; Flashlight accessed via Light button [F])
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_1:
+			if has_carried_item():
+				select_slot(HotbarSlot.ITEM)
+			get_viewport().set_input_as_handled()
+			return
+		elif event.keycode == KEY_G:
+			drop_carried_item(false)
+			get_viewport().set_input_as_handled()
+			return
+
+	if event is InputEventMouseButton and event.pressed and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if active_slot == HotbarSlot.ITEM and carried_item_id == "sanity_pills":
+				if sanity < MAX_SANITY - 0.5:
+					sanity = MAX_SANITY
+					_update_sanity_overlay(0.0)
+					consume_carried_item()
+					show_hotbar_feedback("Sanity Restored")
+					_play_click_sfx()
+				else:
+					show_hotbar_feedback("Sanity is already full")
+				get_viewport().set_input_as_handled()
+				return
 
 	# Flashlight / Lantern Toggle (F)
 	if event.is_action_pressed("flashlight") and flashlight_enabled_by_host:
 		_toggle_flashlight()
 
-	# Offline / Solo quick role switch testing (1: Battery, 2: Crank, 3: Lantern, 4: UV)
+	# Offline / Solo quick role switch testing (F5: Battery, F6: Crank, F7: Lantern, F8: UV)
 	var net := get_node_or_null("/root/NetworkManager")
 	var is_offline: bool = (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) \
 		or (net == null) \
 		or (net.get("peer") == null and net.get("webrtc_mp") == null)
 	if is_offline and event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_1:
+		if event.keycode == KEY_F5:
 			setup_role("battery")
-		elif event.keycode == KEY_2:
+		elif event.keycode == KEY_F6:
 			setup_role("crank")
-		elif event.keycode == KEY_3:
+		elif event.keycode == KEY_F7:
 			setup_role("lantern")
-		elif event.keycode == KEY_4:
+		elif event.keycode == KEY_F8:
 			setup_role("uv")
 
-	# Hand-Crank / Shake Flashlight (Feedback for non-crank modes)
+	# Hand-Crank / Shake Flashlight (Feedback for non-crank / stowed states)
 	if event.is_action_pressed("crank_flashlight") and flashlight_enabled_by_host:
-		if flashlight_mode in ["normal", "uv", "lantern"]:
+		if not is_flashlight_slot_active() and has_flashlight and flashlight_mode == "crank":
+			show_hotbar_feedback("Equip Light to crank" if _is_mobile_profile() else "Press [F] for Light to crank")
+		elif flashlight_mode in ["normal", "uv", "lantern"]:
 			print("Flashlight: %s has infinite power (no cranking needed)." % flashlight_mode.capitalize())
 		elif flashlight_mode == "battery":
 			print("Flashlight: Standard battery flashlight cannot be hand-cranked.")
@@ -1504,10 +1761,18 @@ func _input(event: InputEvent) -> void:
 func _toggle_flashlight() -> void:
 	if not has_flashlight or not flashlight_enabled_by_host:
 		return
+	if active_slot != HotbarSlot.FLASHLIGHT:
+		flashlight_is_on = true
+		_prev_flashlight_on = true
+		select_slot(HotbarSlot.FLASHLIGHT)
+		noise_impulse = clampf(noise_impulse + 0.38, 0.0, 1.0)
+		noise_level = clampf(noise_level + 0.38, 0.0, 1.0)
+		return
 	flashlight_is_on = not flashlight_is_on
 	_prev_flashlight_on = flashlight_is_on
 	_update_light_visibility()
 	_update_flashlight_hud(0.0)
+	_update_inventory_hud()
 	_play_click_sfx()
 	# Mechanical switch click feeds transient impulse into the loud meter (audible even while walking)
 	noise_impulse = clampf(noise_impulse + 0.38, 0.0, 1.0)
@@ -1526,6 +1791,11 @@ func _perform_interact() -> void:
 		return
 	var downed_mate := _find_nearby_downed_teammate()
 	if downed_mate:
+		if carried_item_id != "sanity_pills":
+			show_hotbar_feedback("Need Sanity Pills")
+			_play_click_sfx()
+			return
+		consume_carried_item()
 		var mate_pid := downed_mate.name.to_int()
 		if mate_pid <= 0:
 			mate_pid = downed_mate.get_multiplayer_authority()
@@ -1541,13 +1811,9 @@ func _perform_interact() -> void:
 
 
 func _trigger_drop() -> void:
-	var ev := InputEventAction.new()
-	ev.action = "interact"
-	ev.pressed = true
-	Input.parse_input_event(ev)
-	var cur_scene := get_tree().current_scene
-	if cur_scene and cur_scene.has_method("_handle_drop_item"):
-		cur_scene._handle_drop_item(self)
+	if wake_state != WakeState.AWAKE or is_in_cutscene or is_lockpicking or life_state != LifeState.ALIVE:
+		return
+	drop_carried_item(false)
 
 
 func set_interact_available(available: bool, prompt_text: String = "USE") -> void:
@@ -1566,8 +1832,17 @@ func set_drop_available(available: bool) -> void:
 func apply_touch_look(relative: Vector2) -> void:
 	if not is_multiplayer_authority() or is_in_cutscene or wake_state != WakeState.AWAKE or is_lockpicking or is_tooltip_open:
 		return
-	rotate_y(deg_to_rad(-relative.x * mouse_sens))
-	head.rotate_x(deg_to_rad(-relative.y * mouse_sens))
+	if life_state == LifeState.DOWNED:
+		if _mindscape and is_instance_valid(_mindscape):
+			_mindscape.handle_look(relative, 1.2)
+		return
+	if life_state != LifeState.ALIVE:
+		return
+	if _pocong_locked and relative.length_squared() > 1.5:
+		_pocong_resist_timer = 0.28
+	var drag_mult := POCONG_DRAG_DAMPING_MOBILE if _pocong_locked else 1.0
+	rotate_y(deg_to_rad(-relative.x * mouse_sens * drag_mult))
+	head.rotate_x(deg_to_rad(-relative.y * mouse_sens * drag_mult))
 	head.rotation.x = clampf(head.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
 
 
@@ -1601,147 +1876,117 @@ func _execute_crank_tick() -> void:
 	print("Flashlight: Crank tick! Battery at %.0f%% (Noise emitted: %.1f)" % [flashlight_battery, noise_level])
 
 
-func _update_flashlight_hud(delta: float) -> void:
+func _is_draining_flashlight_mode(mode: String) -> bool:
+	return mode == "battery" or mode == "crank"
+
+
+func apply_hud_size_preset(preset: String) -> void:
+	if preset not in ["Small", "Normal", "Large"]:
+		preset = "Normal"
+	_hud_size_preset = preset
+	if is_inside_tree():
+		_update_flashlight_hud(0.0)
+
+
+func _ensure_flashlight_hud() -> void:
+	if not is_multiplayer_authority() or not flashlight_hud or not is_instance_valid(flashlight_hud):
+		return
+	if _flash_hud_root and is_instance_valid(_flash_hud_root):
+		return
+
+	var net := get_node_or_null("/root/NetworkManager")
+	if net and net.get("local_settings") != null:
+		var saved_preset := str(net.local_settings.get("touch_size", "Normal"))
+		if saved_preset in ["Small", "Normal", "Large"]:
+			_hud_size_preset = saved_preset
+
+	_flash_hud_root = Control.new()
+	_flash_hud_root.name = "FlashlightBatteryRoot"
+	_flash_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash_hud_root.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	flashlight_hud.add_child(_flash_hud_root)
+
+	_flash_battery_icon = SKETCHY_BATTERY_ICON_SCRIPT.new()
+	_flash_battery_icon.name = "SketchyBatteryIcon"
+	_flash_battery_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flash_hud_root.add_child(_flash_battery_icon)
+
+
+func _update_flashlight_hud(_delta: float) -> void:
 	if not is_multiplayer_authority() or not flashlight_hud:
 		return
 
-	if not has_flashlight or not flashlight_enabled_by_host or flashlight_mode == "disabled":
+	var src: Node = self
+	if life_state == LifeState.DEAD:
+		if _spectate_target and is_instance_valid(_spectate_target) and int(_spectate_target.get("life_state")) == LifeState.ALIVE:
+			src = _spectate_target
+		else:
+			flashlight_hud.visible = false
+			return
+	elif is_in_cutscene or wake_state != WakeState.AWAKE or is_lockpicking:
+		flashlight_hud.visible = false
+		return
+
+	var hud_has_light: bool = bool(src.get("has_flashlight"))
+	var hud_enabled: bool = (src.get("flashlight_enabled_by_host") != false)
+	var hud_mode: String = str(src.get("flashlight_mode"))
+	if not hud_has_light or not hud_enabled or not _is_draining_flashlight_mode(hud_mode):
+		flashlight_hud.visible = false
+		return
+
+	_ensure_flashlight_hud()
+	if not _flash_hud_root or not is_instance_valid(_flash_hud_root):
 		flashlight_hud.visible = false
 		return
 
 	flashlight_hud.visible = true
 
-	# Update ON / OFF status label
-	if flashlight_status_label:
-		if flashlight_is_on:
-			flashlight_status_label.text = "ON"
-			flashlight_status_label.add_theme_color_override("font_color", Color(0.45, 0.9, 0.55))
-		else:
-			flashlight_status_label.text = "OFF"
-			flashlight_status_label.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
-
+	var is_spectating: bool = (src != self)
 	var is_touch: bool = _is_mobile_profile()
+	if is_touch and not is_spectating:
+		var w: float = 114.0
+		var h: float = 54.0
+		var margin_r: float = 22.0
+		var margin_t: float = 26.0
+		match _hud_size_preset:
+			"Small":
+				w = 88.0
+				h = 42.0
+				margin_r = 18.0
+				margin_t = 24.0
+			"Large":
+				w = 140.0
+				h = 66.0
+				margin_r = 24.0
+				margin_t = 28.0
+		_flash_hud_root.anchor_left = 1.0
+		_flash_hud_root.anchor_right = 1.0
+		_flash_hud_root.anchor_top = 0.0
+		_flash_hud_root.anchor_bottom = 0.0
+		_flash_hud_root.offset_left = -(margin_r + w)
+		_flash_hud_root.offset_right = -margin_r
+		_flash_hud_root.offset_top = margin_t
+		_flash_hud_root.offset_bottom = margin_t + h
+	else:
+		var w: float = 96.0
+		var h: float = 44.0
+		var margin_r: float = 20.0
+		var margin_b: float = 20.0
+		_flash_hud_root.anchor_left = 1.0
+		_flash_hud_root.anchor_right = 1.0
+		_flash_hud_root.anchor_top = 1.0
+		_flash_hud_root.anchor_bottom = 1.0
+		_flash_hud_root.offset_left = -(margin_r + w)
+		_flash_hud_root.offset_right = -margin_r
+		_flash_hud_root.offset_top = -(margin_b + h)
+		_flash_hud_root.offset_bottom = -margin_b
 
-	match flashlight_mode:
-		"normal":
-			if flashlight_icon:
-				flashlight_icon.text = ""
-			if flashlight_mode_label:
-				flashlight_mode_label.text = "STANDARD TORCH"
-			if flashlight_battery_bar:
-				flashlight_battery_bar.value = 100.0
-				flashlight_battery_bar.modulate = Color(0.45, 0.85, 0.95)
-			if flashlight_battery_label:
-				flashlight_battery_label.text = "∞"
-				flashlight_battery_label.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
-			if flashlight_prompt_label:
-				flashlight_prompt_label.text = "Tap Light" if is_touch else "[F] Toggle Light"
-				flashlight_prompt_label.add_theme_color_override("font_color", Color(0.6, 0.65, 0.72))
-
-		"crank":
-			if flashlight_icon:
-				flashlight_icon.text = ""
-			if flashlight_mode_label:
-				flashlight_mode_label.text = "HAND-CRANK DYNAMO"
-			if flashlight_battery_bar:
-				flashlight_battery_bar.value = flashlight_battery
-				_apply_battery_bar_color(flashlight_battery)
-			if flashlight_battery_label:
-				flashlight_battery_label.text = "%d%%" % int(flashlight_battery)
-
-			if flashlight_prompt_label:
-				if is_cranking:
-					if flashlight_battery >= 99.5:
-						flashlight_prompt_label.text = "BATTERY FULL (Release)"
-						flashlight_prompt_label.add_theme_color_override("font_color", Color(0.45, 0.9, 0.6))
-					else:
-						var pulse: float = (sin(Time.get_ticks_msec() * 0.015) + 1.0) * 0.5
-						flashlight_prompt_label.text = "CRANKING... (Keep holding)" if not is_touch else "CRANKING... (Hold)"
-						flashlight_prompt_label.add_theme_color_override("font_color", lerp(Color(0.95, 0.85, 0.45), Color(1.0, 1.0, 0.7), pulse))
-				elif crank_hold_timer > 0.0:
-					if crank_hold_timer < CRANK_PHASE_1_DURATION:
-						flashlight_prompt_label.text = "Slowdown... (Hold)" if is_touch else "Decelerating... (Hold [C])"
-						flashlight_prompt_label.add_theme_color_override("font_color", Color(0.75, 0.8, 0.85))
-					else:
-						flashlight_prompt_label.text = "Reaching crank... (Hold)" if is_touch else "Reaching crank... (Hold [C])"
-						flashlight_prompt_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.5))
-				elif flashlight_battery < 25.0:
-					var pulse: float = (sin(Time.get_ticks_msec() * 0.008) + 1.0) * 0.5
-					flashlight_prompt_label.text = "HOLD CRANK!" if is_touch else "HOLD [C] TO CRANK!"
-					flashlight_prompt_label.add_theme_color_override("font_color", lerp(Color(0.95, 0.3, 0.3), Color(1.0, 0.8, 0.4), pulse))
-				elif not flashlight_is_on and flashlight_battery < 60.0:
-					flashlight_prompt_label.text = "Hold Crank to charge" if is_touch else "Hold [C] to Crank"
-					flashlight_prompt_label.add_theme_color_override("font_color", Color(0.65, 0.7, 0.78))
-				else:
-					flashlight_prompt_label.text = "Light / Hold Crank" if is_touch else "[F] Light  |  [C] Hold Crank"
-					flashlight_prompt_label.add_theme_color_override("font_color", Color(0.55, 0.6, 0.68))
-
-		"battery":
-			if flashlight_icon:
-				flashlight_icon.text = ""
-			if flashlight_mode_label:
-				flashlight_mode_label.text = "BATTERY FLASHLIGHT"
-			if flashlight_battery_bar:
-				flashlight_battery_bar.value = flashlight_battery
-				_apply_battery_bar_color(flashlight_battery)
-			if flashlight_battery_label:
-				flashlight_battery_label.text = "%d%%" % int(flashlight_battery)
-
-			if flashlight_prompt_label:
-				if flashlight_battery <= 0.0:
-					flashlight_prompt_label.text = "BATTERY DEAD (Emergency Glow)"
-					flashlight_prompt_label.add_theme_color_override("font_color", Color(0.95, 0.3, 0.3))
-				elif flashlight_battery < 20.0:
-					var pulse: float = (sin(Time.get_ticks_msec() * 0.008) + 1.0) * 0.5
-					flashlight_prompt_label.text = "LOW BATTERY (Flickering)"
-					flashlight_prompt_label.add_theme_color_override("font_color", lerp(Color(0.95, 0.35, 0.35), Color(0.95, 0.7, 0.3), pulse))
-				else:
-					flashlight_prompt_label.text = "Tap Light" if is_touch else "[F] Toggle Light"
-					flashlight_prompt_label.add_theme_color_override("font_color", Color(0.55, 0.6, 0.68))
-
-		"uv":
-			if flashlight_icon:
-				flashlight_icon.text = ""
-			if flashlight_mode_label:
-				flashlight_mode_label.text = "UV BLACKLIGHT"
-			if flashlight_battery_bar:
-				flashlight_battery_bar.value = 100.0
-				flashlight_battery_bar.modulate = Color(0.72, 0.35, 0.95)
-			if flashlight_battery_label:
-				flashlight_battery_label.text = "∞"
-				flashlight_battery_label.add_theme_color_override("font_color", Color(0.85, 0.65, 0.95))
-			if flashlight_prompt_label:
-				flashlight_prompt_label.text = "Tap Light (Reveals Clues)" if is_touch else "[F] UV Light (Reveals Clues)"
-				flashlight_prompt_label.add_theme_color_override("font_color", Color(0.75, 0.65, 0.9))
-
-		"lantern":
-			if flashlight_icon:
-				flashlight_icon.text = ""
-			if flashlight_mode_label:
-				flashlight_mode_label.text = "KEROSENE LANTERN"
-			if flashlight_battery_bar:
-				flashlight_battery_bar.value = 100.0
-				flashlight_battery_bar.modulate = Color(1.0, 0.8, 0.45)
-			if flashlight_battery_label:
-				flashlight_battery_label.text = "∞"
-				flashlight_battery_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.6))
-			if flashlight_prompt_label:
-				flashlight_prompt_label.text = "Tap Light (360° Light)" if is_touch else "[F] Toggle Lantern (360° Light)"
-				flashlight_prompt_label.add_theme_color_override("font_color", Color(0.95, 0.8, 0.55))
-
-
-func _apply_battery_bar_color(val: float) -> void:
-	if not flashlight_battery_bar:
-		return
-	var col: Color = Color(0.45, 0.85, 0.6)  # Green/Cyan (>50%)
-	if val <= 20.0:
-		col = Color(0.95, 0.35, 0.35)  # Critical Red
-	elif val <= 50.0:
-		col = Color(0.95, 0.75, 0.35)  # Amber Warning
-	
-	flashlight_battery_bar.modulate = col
-	if flashlight_battery_label:
-		flashlight_battery_label.add_theme_color_override("font_color", col)
+	var hud_is_on: bool = bool(src.get("flashlight_is_on"))
+	var hud_slot_light: bool = (int(src.get("active_slot")) == HotbarSlot.FLASHLIGHT)
+	var hud_batt: float = clampf(float(src.get("flashlight_battery")), 0.0, 100.0)
+	var hud_cranking: bool = bool(src.get("is_cranking"))
+	if _flash_battery_icon and is_instance_valid(_flash_battery_icon) and _flash_battery_icon.has_method("set_battery_state"):
+		_flash_battery_icon.set_battery_state(hud_batt, hud_is_on and hud_slot_light, hud_cranking)
 
 
 func _physics_process(delta: float) -> void:
@@ -1750,7 +1995,11 @@ func _physics_process(delta: float) -> void:
 
 	if life_state != LifeState.ALIVE:
 		_process_non_alive_state(delta)
+		_publish_sync_transforms()
 		return
+
+	if _revive_grace_timer > 0.0:
+		_revive_grace_timer = maxf(0.0, _revive_grace_timer - delta)
 
 	if wake_state == WakeState.WAKING:
 		_update_noise_hud(delta)
@@ -1759,6 +2008,7 @@ func _physics_process(delta: float) -> void:
 			_update_wake_first_person()
 			velocity = Vector3.ZERO
 			move_and_slide()
+			_publish_sync_transforms()
 			if wake_progress >= 1.0:
 				wake_state = WakeState.AWAKE
 				wake_progress = 1.0
@@ -1775,11 +2025,12 @@ func _physics_process(delta: float) -> void:
 				_update_fp_item_model()
 		return
 
-	# Pontianak proximity / chase light flicker
+	# Pontianak proximity / chase light flicker & Slendrina Pocong gaze lock
 	_update_pontianak_light_haunt(delta)
+	_update_pocong_gaze_lock(delta)
 
-	# Flashlight remote sync & battery processing
-	if flashlight_is_on:
+	# Flashlight remote sync & battery processing (stowed flashlight in Slot 2 does not drain)
+	if is_flashlight_slot_active() and flashlight_is_on:
 		if is_multiplayer_authority():
 			if flashlight_mode in ["normal", "uv", "lantern"]:
 				flashlight_battery = 100.0
@@ -1827,9 +2078,9 @@ func _physics_process(delta: float) -> void:
 	
 	var is_paused: bool = is_lockpicking or is_tooltip_open or (mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open())
 
-	# Hand-crank flashlight 3-stage progression logic (controlling authority only)
+	# Hand-crank flashlight 3-stage progression logic (only when Flashlight slot is active)
 	var wants_to_crank: bool = false
-	if is_multiplayer_authority() and not is_paused and has_flashlight:
+	if is_multiplayer_authority() and not is_paused and is_flashlight_slot_active():
 		wants_to_crank = (Input.is_action_pressed("crank_flashlight") or touch_crank_held) \
 			and flashlight_enabled_by_host \
 			and flashlight_mode == "crank"
@@ -1860,6 +2111,7 @@ func _physics_process(delta: float) -> void:
 			crank_reach_blend = move_toward(crank_reach_blend, 0.0, delta * 4.0)
 
 	_process_voice_chat(delta)
+	_maybe_sync_vitals(delta)
 	_update_flashlight_hud(delta)
 	_update_noise_hud(delta)
 
@@ -1881,7 +2133,21 @@ func _physics_process(delta: float) -> void:
 		current_crank_slowdown = lerpf(1.0, CRANK_SLOWDOWN_FACTOR, decel_progress)
 
 	# --- Crouch & Movement Logic ---
-	var is_crouching_input := (Input.is_action_pressed("crouch") or touch_crouch_active) and not is_paused
+	var is_crouching_input := is_lockpicking or ((Input.is_action_pressed("crouch") or touch_crouch_active) and not is_paused)
+	if is_lockpicking and _has_lockpick_target:
+		var to_lock := _lockpick_target_pos - global_position
+		var horiz := Vector2(to_lock.x, to_lock.z)
+		if horiz.length_squared() > 0.002:
+			var target_yaw := atan2(-to_lock.x, -to_lock.z)
+			rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 12.0))
+			if nek:
+				nek.rotation.y = lerp_angle(nek.rotation.y, 0.0, minf(1.0, delta * 12.0))
+		if head:
+			var eye_world_y: float = global_position.y + 1.50 + crouching_depth
+			var dy: float = _lockpick_target_pos.y - eye_world_y
+			var dist_xz: float = maxf(0.18, horiz.length())
+			var target_pitch := clampf(atan2(dy, dist_xz), deg_to_rad(-45.0), deg_to_rad(25.0))
+			head.rotation.x = lerp_angle(head.rotation.x, target_pitch, minf(1.0, delta * 10.0))
 	if is_crouching_input:
 		if not _was_crouching:
 			_play_crouch_sfx()
@@ -1971,10 +2237,20 @@ func _physics_process(delta: float) -> void:
 	rotation.x = 0.0
 	rotation.z = 0.0
 	move_and_slide()
+	_publish_sync_transforms()
 
 	# --- Mobile Touch HUD & Crosshair Prompt Synchronizations ---
 	var can_interact_now := external_interact_available
 	var prompt_msg := external_interact_text if external_interact_available else ""
+	if not can_interact_now and life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE:
+		var near_downed := _find_nearby_downed_teammate()
+		if near_downed:
+			var m_name: String = str(near_downed.get("player_name")) if near_downed.get("player_name") != null else "Teammate"
+			can_interact_now = true
+			if carried_item_id == "sanity_pills":
+				prompt_msg = "Give Sanity Pills to %s" % m_name
+			else:
+				prompt_msg = "%s is Paranoid (Need Sanity Pills)" % m_name
 	if not can_interact_now and interact_ray_cast and interact_ray_cast.is_colliding():
 		var col = interact_ray_cast.get_collider()
 		if col:
@@ -1988,16 +2264,26 @@ func _physics_process(delta: float) -> void:
 				or "trunk" in c_name or "trunk" in p_name \
 				or "switch" in c_name or "puzzle" in c_name \
 				or "drawer" in c_name or "cabinet" in c_name or "key" in c_name:
-				can_interact_now = true
-				if col.has_method("get_interact_prompt_for"):
-					prompt_msg = str(col.get_interact_prompt_for(self))
-				elif col.has_method("get_interact_prompt"):
-					prompt_msg = str(col.get_interact_prompt())
+				if col.has_method("can_interact_with") and not bool(col.can_interact_with(self)):
+					can_interact_now = false
+					prompt_msg = ""
+				else:
+					can_interact_now = true
+					if col.has_method("get_interact_prompt_for"):
+						prompt_msg = str(col.get_interact_prompt_for(self))
+					elif col.has_method("get_interact_prompt"):
+						prompt_msg = str(col.get_interact_prompt())
 
 	var is_touch_ui: bool = _is_mobile_profile()
+	if _hotbar_feedback_timer > 0.0:
+		_hotbar_feedback_timer = maxf(0.0, _hotbar_feedback_timer - delta)
+		if _hotbar_feedback_timer <= 0.0 and _hotbar_feedback_label and is_instance_valid(_hotbar_feedback_label):
+			_hotbar_feedback_label.visible = false
+	_update_inventory_hud()
 	if is_touch_ui and mobile_controls:
 		mobile_controls.update_crouch_ui(crouching)
-		mobile_controls.set_drop_visible(external_drop_available)
+		var show_drop := external_drop_available or (active_slot == HotbarSlot.ITEM and has_carried_item() and life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE and not is_in_cutscene and not is_lockpicking)
+		mobile_controls.set_drop_visible(show_drop)
 		mobile_controls.set_interact_visible(can_interact_now, prompt_msg if not prompt_msg.is_empty() else "USE")
 
 	if crosshair_ring and is_multiplayer_authority():
@@ -2076,6 +2362,8 @@ func _on_voip_peer_connected(peer_id: int) -> void:
 
 
 func _on_voice_control_packet_ready(packet: PackedByteArray) -> void:
+	if life_state == LifeState.DEAD:
+		return
 	if not is_inside_tree() or not multiplayer or not multiplayer.multiplayer_peer:
 		return
 	if multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
@@ -2088,6 +2376,8 @@ func _on_voice_control_packet_ready(packet: PackedByteArray) -> void:
 
 
 func _on_voice_audio_packet_ready(packet: PackedByteArray) -> void:
+	if life_state == LifeState.DEAD:
+		return
 	if not is_inside_tree() or not multiplayer or not multiplayer.multiplayer_peer:
 		return
 	if multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
@@ -2108,6 +2398,11 @@ func _on_voice_level_updated(current_db: float, rms: float, _speech_prob: float,
 
 func _process_voice_chat(delta: float) -> void:
 	if not is_multiplayer_authority():
+		if life_state == LifeState.DEAD or _spectated_fp:
+			remote_talking_timer = 0.0
+			if voice_indicator:
+				voice_indicator.visible = false
+			return
 		var actively_playing: bool = false
 		if voice_speaker and voice_speaker.get("inopusstream") == true:
 			actively_playing = true
@@ -2124,7 +2419,7 @@ func _process_voice_chat(delta: float) -> void:
 
 	if voice_transmitter:
 		voice_transmitter.ptt_held = Input.is_action_pressed("push_to_talk")
-		voice_transmitter.is_muted = is_mic_muted
+		voice_transmitter.is_muted = is_mic_muted or (life_state == LifeState.DEAD)
 
 
 @rpc("any_peer", "call_remote", "reliable", 1)
@@ -2137,6 +2432,10 @@ func receive_voice_control_packet(packet: PackedByteArray) -> void:
 		return
 	voice_speaker.receive_audio_packet(packet)
 	if voice_indicator:
+		if life_state == LifeState.DEAD or _spectated_fp:
+			voice_indicator.visible = false
+			remote_talking_timer = 0.0
+			return
 		var ctrl := TwoVoipPacket.decode_control_packet(packet)
 		if not ctrl.is_empty():
 			if ctrl[0] == TwoVoipPacket.TYPE_START:
@@ -2155,12 +2454,16 @@ func receive_voice_audio_packet(packet: PackedByteArray) -> void:
 	if not is_instance_valid(voice_speaker):
 		return
 	if voice_indicator:
-		voice_indicator.visible = true
-		remote_talking_timer = 0.45
+		if life_state == LifeState.DEAD or _spectated_fp:
+			voice_indicator.visible = false
+			remote_talking_timer = 0.0
+		else:
+			voice_indicator.visible = true
+			remote_talking_timer = 0.45
 	voice_speaker.receive_audio_packet(packet)
 
 
-func _update_voice_hud_status(is_transmitting: bool, volume: float) -> void:
+func _update_voice_hud_status(is_transmitting: bool, _volume: float) -> void:
 	if not voice_hud or not voice_hud.visible or not voice_label or not voice_mic_icon:
 		return
 	
@@ -2178,14 +2481,7 @@ func _update_voice_hud_status(is_transmitting: bool, volume: float) -> void:
 	
 	if is_transmitting:
 		voice_mic_icon.modulate = Color(0.9, 0.88, 0.8, 0.85)
-		var bars := ""
-		if volume > 0.08:
-			bars = " |||"
-		elif volume > 0.04:
-			bars = " ||"
-		elif volume > 0.015:
-			bars = " |"
-		voice_label.text = "VOICE: ACTIVE%s" % bars
+		voice_label.text = "VOICE: ACTIVE"
 		voice_label.add_theme_color_override("font_color", Color(0.92, 0.9, 0.82, 0.9))
 	else:
 		voice_mic_icon.modulate = Color(0.6, 0.62, 0.66, 0.45)
@@ -2219,55 +2515,89 @@ func _play_crank_sfx() -> void:
 		crank_player_3d.play()
 
 
+func _ensure_noise_waveform_bars() -> void:
+	if not noise_waveform or not is_instance_valid(noise_waveform):
+		return
+	if _noise_wave_bars.size() == 5 and is_instance_valid(_noise_wave_bars[0]):
+		return
+	_noise_wave_bars.clear()
+	for child in noise_waveform.get_children():
+		child.queue_free()
+	for i in range(5):
+		var bar := ColorRect.new()
+		bar.name = "WaveBar_%d" % i
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.color = Color(0.45, 0.85, 0.68, 0.92)
+		bar.position = Vector2(float(i) * 6.0, 9.0)
+		bar.size = Vector2(3.0, 2.0)
+		noise_waveform.add_child(bar)
+		_noise_wave_bars.append(bar)
+
+
 func _update_noise_hud(delta: float) -> void:
-	if not is_multiplayer_authority() or not is_inside_tree():
-		if noise_meter_panel and is_instance_valid(noise_meter_panel):
-			noise_meter_panel.visible = false
+	if not is_multiplayer_authority() or not is_inside_tree() or life_state != LifeState.ALIVE:
+		if noise_waveform and is_instance_valid(noise_waveform):
+			noise_waveform.visible = false
 		return
 
-	if not noise_bar or not is_instance_valid(noise_bar):
+	if not noise_waveform or not is_instance_valid(noise_waveform):
 		return
 
-	if noise_meter_panel and is_instance_valid(noise_meter_panel):
-		noise_meter_panel.visible = true
+	_ensure_noise_waveform_bars()
+	if _noise_wave_bars.size() < 5:
+		return
 
-	# Map noise_level (0.0 to 1.0) to 0-100% standing volume bar
-	var target_pct := clampf(noise_level * 100.0, 0.0, 100.0)
-	noise_bar.value = lerpf(noise_bar.value, target_pct, delta * 22.0)
+	var target_level: float = clampf(noise_level, 0.0, 1.0)
+	var rise_rate: float = delta * (20.0 if target_level >= _noise_visual_level else 10.0)
+	_noise_visual_level = lerpf(_noise_visual_level, target_level, clampf(rise_rate, 0.0, 1.0))
 
-	var col: Color = Color(0.35, 0.72, 0.65, 0.7)  # Silent teal
-	var status_text := "SILENT"
-	var icon_text := "MIC"
-	var icon_col := Color(0.5, 0.6, 0.7, 0.6)
+	var target_alpha: float = 0.0 if _noise_visual_level < 0.05 else clampf((_noise_visual_level - 0.05) / 0.09, 0.0, 1.0)
+	var alpha_rate: float = delta * (16.0 if target_alpha >= _noise_wave_alpha else 4.5)
+	_noise_wave_alpha = lerpf(_noise_wave_alpha, target_alpha, clampf(alpha_rate, 0.0, 1.0))
+	noise_waveform.modulate = Color(1.0, 1.0, 1.0, _noise_wave_alpha)
+	noise_waveform.visible = _noise_wave_alpha > 0.01
 
-	if noise_bar.value >= 68.0:
-		col = Color(1.0, 0.25, 0.2, 1.0)  # Alert Red / Danger
-		status_text = "LOUD!"
-		icon_text = "MIC"
-		icon_col = Color(1.0, 0.35, 0.3, 1.0)
-	elif noise_bar.value >= 32.0:
-		col = Color(1.0, 0.82, 0.25, 0.95)  # Amber / Normal walking
-		status_text = "NORMAL"
-		icon_text = "MIC"
-		icon_col = Color(0.95, 0.88, 0.45, 0.9)
-	elif noise_bar.value >= 10.0:
-		col = Color(0.55, 0.88, 0.45, 0.85)  # Soft Lime / Quiet
-		status_text = "QUIET"
-		icon_text = "MIC"
-		icon_col = Color(0.65, 0.85, 0.6, 0.8)
+	if not noise_waveform.visible:
+		return
 
-	noise_bar.modulate = col
-	if noise_status_label and is_instance_valid(noise_status_label):
-		noise_status_label.text = status_text
-		noise_status_label.add_theme_color_override("font_color", col)
-	if noise_icon and is_instance_valid(noise_icon):
-		noise_icon.text = icon_text
-		noise_icon.modulate = icon_col
+	_noise_wave_t += delta * lerpf(7.0, 22.0, _noise_visual_level)
+
+	var is_danger: bool = _noise_visual_level >= 0.65
+	var bar_color: Color = Color(0.45, 0.85, 0.68, 0.92)
+	if is_danger:
+		var danger_pulse: float = 0.88 + 0.12 * sin(_noise_wave_t * 1.4)
+		bar_color = Color(1.0, 0.24 * danger_pulse, 0.20 * danger_pulse, 1.0)
+	elif _noise_visual_level >= 0.30:
+		bar_color = Color(0.98, 0.78, 0.28, 0.96)
+
+	var weights: Array[float] = [0.48, 0.82, 1.0, 0.78, 0.45]
+	var freqs: Array[float] = [1.15, 1.45, 1.0, 1.65, 1.25]
+	var phases: Array[float] = [0.0, 1.35, 2.6, 3.85, 5.1]
+
+	for i in range(5):
+		var bar := _noise_wave_bars[i]
+		if not is_instance_valid(bar):
+			continue
+		var wave: float = 0.65 + 0.35 * sin(_noise_wave_t * freqs[i] + phases[i])
+		var bar_h: float = clampf(2.0 + _noise_visual_level * 16.0 * weights[i] * wave, 2.0, 18.0)
+		var jitter_y: float = sin(_noise_wave_t * 3.1 + float(i) * 2.1) * 0.8 if is_danger else 0.0
+		var bar_y: float = clampf((20.0 - bar_h) * 0.5 + jitter_y, 0.0, 20.0 - bar_h)
+		bar.color = bar_color
+		bar.position = Vector2(float(i) * 6.0, bar_y)
+		bar.size = Vector2(3.0, bar_h)
 
 
 @rpc("any_peer", "call_local", "reliable")
 func receive_caught_by_pontianak() -> void:
-	if not is_multiplayer_authority() or life_state != LifeState.ALIVE:
+	_handle_caught_by_enemy("pontianak")
+
+
+func receive_caught_by_pocong() -> void:
+	_handle_caught_by_enemy("pocong")
+
+
+func _handle_caught_by_enemy(enemy_type: String) -> void:
+	if not is_multiplayer_authority() or life_state != LifeState.ALIVE or _revive_grace_timer > 0.0:
 		return
 	if has_method("apply_jumpscare_shake"):
 		call("apply_jumpscare_shake", 0.65)
@@ -2276,12 +2606,19 @@ func receive_caught_by_pontianak() -> void:
 	var net := get_node_or_null("/root/NetworkManager")
 	var rev_limit: int = int(net.host_settings.get("revives_per_day", 1)) if net else 1
 	var can_revive := (rev_limit < 0) or (rev_limit > 0 and _revives_used_today < rev_limit)
-	var has_alive_mate := _get_alive_teammates().size() > 0
 
-	if can_revive and has_alive_mate:
-		_enter_downed_state()
+	if can_revive:
+		_enter_downed_state(enemy_type)
 	else:
 		_enter_dead_state()
+
+
+func _set_body_collision_enabled(enabled: bool) -> void:
+	collision_layer = 1 if enabled else 0
+	if standing_collision_shape:
+		standing_collision_shape.disabled = not enabled
+	if crouching_collision_shape:
+		crouching_collision_shape.disabled = true
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -2290,15 +2627,35 @@ func request_revive() -> void:
 		return
 	_revives_used_today += 1
 	life_state = LifeState.ALIVE
+	sanity = MAX_SANITY
+	_clear_pocong_lock()
+	_update_sanity_overlay(0.0)
+	if camera_3d and is_instance_valid(camera_3d):
+		camera_3d.fov = _base_camera_fov
+	_maybe_sync_vitals(0.0, true)
 	_downed_bleedout = DOWNED_BLEEDOUT_DURATION
+	_revive_grace_timer = 5.0
+	_set_body_collision_enabled(true)
+	for enemy in get_tree().get_nodes_in_group("pontianak"):
+		if is_instance_valid(enemy) and enemy is Node3D and global_position.distance_to((enemy as Node3D).global_position) < 5.5:
+			if enemy.has_method("reset_to_roam"):
+				enemy.reset_to_roam()
+	_set_screaming_active(false)
+	_cleanup_mindscape(true)
 	if head:
-		head.position.y = 0.0
+		head.position = Vector3.ZERO
 		head.rotation.x = 0.0
+	if eyes:
+		eyes.rotation.z = 0.0
+	if fp_item_container:
+		fp_item_container.visible = true
+	_update_fp_item_model()
 	if fp_rig and is_instance_valid(fp_rig):
 		fp_rig.visible = true
 	_clear_life_overlay()
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		_sync_life_state.rpc(LifeState.ALIVE)
+	_notify_main_life_changed()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -2307,13 +2664,28 @@ func _sync_life_state(new_state: int) -> void:
 	_apply_remote_life_visuals()
 
 
-func _enter_downed_state() -> void:
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _sync_mindscape_state(state: Array, remaining_sec: float) -> void:
+	_remote_mindscape_state = state
+	_remote_mindscape_time = remaining_sec
+
+
+func _enter_downed_state(enemy_type: String = "pontianak") -> void:
+	_clear_pocong_lock()
+	_pocong_stare_intensity = 0.0
+	if camera_3d and is_instance_valid(camera_3d):
+		camera_3d.fov = _base_camera_fov
+	_update_sanity_overlay(0.0)
 	life_state = LifeState.DOWNED
 	_downed_bleedout = DOWNED_BLEEDOUT_DURATION
 	if head:
-		head.position.y = -0.85
+		head.position.y = -0.35
 	if fp_rig and is_instance_valid(fp_rig):
-		fp_rig.visible = false
+		fp_rig.visible = true
+	if fp_item_container:
+		fp_item_container.visible = false
+	_set_screaming_active(true)
+	_start_mindscape(enemy_type)
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		_sync_life_state.rpc(LifeState.DOWNED)
 	_update_life_overlay()
@@ -2321,24 +2693,95 @@ func _enter_downed_state() -> void:
 
 
 func _enter_dead_state() -> void:
+	_clear_pocong_lock()
+	_pocong_stare_intensity = 0.0
+	if camera_3d and is_instance_valid(camera_3d):
+		camera_3d.fov = _base_camera_fov
+	_update_sanity_overlay(0.0)
+	if is_multiplayer_authority() and has_carried_item():
+		drop_carried_item(true)
 	life_state = LifeState.DEAD
+	_set_body_collision_enabled(false)
+	flashlight_is_on = false
+	_update_light_visibility()
+	if torch_body:
+		torch_body.visible = false
+	if lantern_body:
+		lantern_body.visible = false
+	if interact_ray_cast:
+		interact_ray_cast.enabled = false
+	close_flashlight_tooltip()
+	crouching = false
+	walking = false
+	is_cranking = false
+	crank_reach_blend = 0.0
+	noise_level = 0.0
+	velocity = Vector3.ZERO
+	touch_move_vector = Vector2.ZERO
+	touch_crouch_active = false
+	touch_crank_held = false
+	_set_screaming_active(false)
+	if _scream_player_3d and is_instance_valid(_scream_player_3d):
+		_scream_player_3d.queue_free()
+	_scream_player_3d = null
+	_cleanup_mindscape(false)
+	if head:
+		head.position = Vector3.ZERO
+	if eyes:
+		eyes.rotation.z = 0.0
 	if fp_rig and is_instance_valid(fp_rig):
 		fp_rig.visible = false
+	if fp_item_container and is_instance_valid(fp_item_container):
+		fp_item_container.visible = false
+	if voice_transmitter and is_instance_valid(voice_transmitter):
+		voice_transmitter.is_muted = true
+	if is_multiplayer_authority():
+		if mobile_controls:
+			mobile_controls.visible = false
+		if crosshair_layer:
+			crosshair_layer.visible = false
+		if flashlight_hud:
+			flashlight_hud.visible = false
+		if voice_hud:
+			voice_hud.visible = false
 	if retro_skeleton and is_instance_valid(retro_skeleton):
-		retro_skeleton.visible = false
+		retro_skeleton.set_paranoid_outline(false)
+		retro_skeleton.set_first_person(false)
+		retro_skeleton.visible = true
+	if name_tag:
+		name_tag.visible = false
+	if voice_indicator:
+		voice_indicator.visible = false
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		_sync_life_state.rpc(LifeState.DEAD)
 	_setup_spectate_camera()
+	_update_spectate_camera(0.0)
+	_update_sanity_overlay(0.0)
+	_update_flashlight_hud(0.0)
+	_update_inventory_hud()
 	_update_life_overlay()
 	_notify_main_life_changed()
 
 
 func _apply_remote_life_visuals() -> void:
+	_set_body_collision_enabled(life_state != LifeState.DEAD)
 	if retro_skeleton and is_instance_valid(retro_skeleton):
-		retro_skeleton.visible = (life_state != LifeState.DEAD)
-		retro_skeleton.position.y = -0.75 if (life_state == LifeState.DOWNED) else 0.0
-	if life_state == LifeState.DEAD:
+		retro_skeleton.visible = true
+		retro_skeleton.position.y = 0.0
+		retro_skeleton.rotation_degrees.x = 0.0
+		retro_skeleton.set_paranoid_outline(life_state == LifeState.DOWNED, _paranoid_pulse_t)
+	_set_screaming_active(life_state == LifeState.DOWNED)
+	if life_state != LifeState.ALIVE:
 		flashlight_is_on = false
+		_update_light_visibility()
+		if torch_body:
+			torch_body.visible = false
+		if lantern_body:
+			lantern_body.visible = false
+	if name_tag and not is_multiplayer_authority():
+		var net := get_node_or_null("/root/NetworkManager")
+		var show_tags: bool = bool(net.host_settings.get("show_name_tags", true)) if net else true
+		name_tag.visible = show_tags and (life_state != LifeState.DEAD)
 
 
 func _notify_main_life_changed() -> void:
@@ -2351,26 +2794,61 @@ func _notify_main_life_changed() -> void:
 
 
 func _process_non_alive_state(delta: float) -> void:
+	_clear_pocong_lock()
+	_pocong_stare_intensity = move_toward(_pocong_stare_intensity, 0.0, delta * 3.5)
 	velocity = Vector3.ZERO
-	move_and_slide()
+	if life_state != LifeState.DEAD:
+		move_and_slide()
 	if not is_multiplayer_authority():
 		return
 	if life_state == LifeState.DOWNED:
+		_update_sanity_overlay(delta)
 		_downed_bleedout -= delta
+		_paranoid_pulse_t += delta
+		_mindscape_sync_timer += delta
+		if _mindscape_sync_timer >= 0.055:
+			_mindscape_sync_timer = 0.0
+			if _mindscape and is_instance_valid(_mindscape) and _mindscape.is_in_mindscape_phase():
+				if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+					_sync_mindscape_state.rpc(_mindscape.get_sync_state(), _downed_bleedout)
+		if head:
+			head.position.x = sin(_paranoid_pulse_t * 36.0) * 0.016
+			head.position.y = -0.35 + cos(_paranoid_pulse_t * 29.0) * 0.014
+		if eyes:
+			eyes.rotation.z = sin(_paranoid_pulse_t * 24.0) * 0.045
 		_update_life_overlay()
 		if _downed_bleedout <= 0.0:
 			_enter_dead_state()
 	elif life_state == LifeState.DEAD:
 		_update_spectate_camera(delta)
+		_update_sanity_overlay(delta)
+		_update_flashlight_hud(delta)
+		_update_inventory_hud()
 
 
 func _get_alive_teammates() -> Array[Node3D]:
 	var res: Array[Node3D] = []
 	for n in get_tree().get_nodes_in_group("players"):
-		if n == self or not (n is Node3D) or not is_instance_valid(n):
+		if n == self or not (n is Node3D) or not is_instance_valid(n) or n.is_queued_for_deletion() or not n.is_inside_tree():
 			continue
 		if int(n.get("life_state")) == LifeState.ALIVE:
 			res.append(n)
+	return res
+
+
+func _get_downed_teammates() -> Array[Node3D]:
+	var res: Array[Node3D] = []
+	for n in get_tree().get_nodes_in_group("players"):
+		if n == self or not (n is Node3D) or not is_instance_valid(n) or n.is_queued_for_deletion() or not n.is_inside_tree():
+			continue
+		if int(n.get("life_state")) == LifeState.DOWNED:
+			res.append(n)
+	return res
+
+
+func _get_spectate_targets() -> Array[Node3D]:
+	var res := _get_alive_teammates()
+	res.append_array(_get_downed_teammates())
 	return res
 
 
@@ -2400,21 +2878,163 @@ func _setup_spectate_camera() -> void:
 
 
 func _cycle_spectate_target() -> void:
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - _last_spectate_cycle_msec < 120:
+		return
+	_last_spectate_cycle_msec = now_msec
 	_spectate_idx += 1
 	_update_life_overlay()
 
 
-func _update_spectate_camera(delta: float) -> void:
-	var mates := _get_alive_teammates()
-	if mates.is_empty():
+func set_spectated_first_person(enabled: bool, _delta: float = 0.0) -> void:
+	var state_changed := (_spectated_fp != enabled)
+	_spectated_fp = enabled
+	if not enabled:
+		if fp_rig and is_instance_valid(fp_rig):
+			fp_rig.visible = false
+		if state_changed:
+			_update_light_visibility()
+			_sync_light_positions()
 		return
+	var need_refresh := state_changed
+	if fp_rig == null or not is_instance_valid(fp_rig):
+		_setup_fp_rig()
+		_last_fp_has_flashlight = has_flashlight
+		_last_fp_mode = flashlight_mode
+		_last_fp_light_on = flashlight_is_on
+		_last_fp_slot = active_slot
+		_last_fp_carried = carried_item_id
+		need_refresh = true
+	elif has_flashlight != _last_fp_has_flashlight or flashlight_mode != _last_fp_mode or flashlight_is_on != _last_fp_light_on or active_slot != _last_fp_slot or carried_item_id != _last_fp_carried:
+		_last_fp_has_flashlight = has_flashlight
+		_last_fp_mode = flashlight_mode
+		_last_fp_light_on = flashlight_is_on
+		_last_fp_slot = active_slot
+		_last_fp_carried = carried_item_id
+		_update_fp_item_model()
+		need_refresh = true
+	if need_refresh:
+		_update_fp_rig(0.0)
+		_sync_light_positions()
+		_update_light_visibility()
+
+
+func _restore_spectate_target_body() -> void:
+	if _spectate_target and is_instance_valid(_spectate_target):
+		if not _spectate_target.is_multiplayer_authority():
+			var old_cam: Camera3D = _spectate_target.get("camera_3d") as Camera3D
+			if old_cam and is_instance_valid(old_cam):
+				old_cam.current = false
+				var old_base_fov: float = float(_spectate_target.get("_base_camera_fov")) if _spectate_target.get("_base_camera_fov") != null else 75.0
+				old_cam.fov = old_base_fov
+		if _spectate_target.has_method("set_spectated_first_person"):
+			_spectate_target.set_spectated_first_person(false)
+		var skel: Variant = _spectate_target.get("retro_skeleton")
+		if skel and is_instance_valid(skel):
+			skel.set_first_person(false)
+		if _spectate_target.has_method("_apply_remote_life_visuals"):
+			_spectate_target._apply_remote_life_visuals()
+	_spectate_target = null
+	if life_state == LifeState.DEAD and _spectate_cam and is_instance_valid(_spectate_cam):
+		_spectate_cam.current = true
+
+
+func _cleanup_spectate_mindscape() -> void:
+	if _spectate_mindscape and is_instance_valid(_spectate_mindscape):
+		_spectate_mindscape.queue_free()
+	_spectate_mindscape = null
+	_spectate_mindscape_target = null
+
+
+func _update_spectate_camera(delta: float) -> void:
+	if _spectate_target != null and (not is_instance_valid(_spectate_target) or _spectate_target.is_queued_for_deletion()):
+		_spectate_target = null
+	var mates := _get_spectate_targets()
+	if mates.is_empty():
+		_restore_spectate_target_body()
+		_cleanup_spectate_mindscape()
+		if _spectate_cam and is_instance_valid(_spectate_cam):
+			_spectate_cam.current = true
+		if not _life_label or _life_label.text.begins_with("SPECTATING:") or _life_label.text.is_empty():
+			_update_life_overlay()
+		_empty_spectate_recheck_timer += delta
+		if _empty_spectate_recheck_timer >= 1.5:
+			_empty_spectate_recheck_timer = 0.0
+			var scene := get_tree().current_scene
+			var trans_active: bool = bool(scene.get("_day_transition_active")) if scene else false
+			if not trans_active:
+				_notify_main_life_changed()
+		return
+	_empty_spectate_recheck_timer = 0.0
 	_spectate_idx = _spectate_idx % mates.size()
 	var target := mates[_spectate_idx]
-	if _spectate_cam and is_instance_valid(_spectate_cam):
-		var back_dir := target.global_transform.basis.z.normalized()
-		var desired_pos := target.global_position + Vector3(0.0, 1.85, 0.0) + back_dir * 2.4
-		_spectate_cam.global_position = _spectate_cam.global_position.lerp(desired_pos, minf(1.0, delta * 8.0))
-		_spectate_cam.look_at(target.global_position + Vector3(0.0, 1.35, 0.0), Vector3.UP)
+	if _spectate_target != target:
+		_restore_spectate_target_body()
+		_spectate_target = target
+		_update_life_overlay()
+
+	var has_alive := not _get_alive_teammates().is_empty()
+	var target_is_downed := int(target.get("life_state")) == LifeState.DOWNED
+	var show_mindscape := target_is_downed and (not has_alive)
+
+	if show_mindscape:
+		if _spectate_mindscape_target != target or not (_spectate_mindscape and is_instance_valid(_spectate_mindscape)):
+			_cleanup_spectate_mindscape()
+			var parent_scene := get_tree().current_scene
+			if parent_scene:
+				_spectate_mindscape = MINDSCAPE_REALM_SCRIPT.new()
+				_spectate_mindscape.name = "SpectatorMindscape_%d" % target.get_multiplayer_authority()
+				parent_scene.add_child(_spectate_mindscape)
+				_spectate_mindscape.setup_spectator(target)
+				_spectate_mindscape_target = target
+				_update_life_overlay()
+		if _spectate_mindscape and is_instance_valid(_spectate_mindscape):
+			var st: Variant = target.get("_remote_mindscape_state")
+			if st is Array:
+				_spectate_mindscape.apply_spectator_state(st, delta)
+		_update_life_overlay()
+		return
+
+	_cleanup_spectate_mindscape()
+	if _spectate_target and is_instance_valid(_spectate_target):
+		if _spectate_target.has_method("set_spectated_first_person"):
+			_spectate_target.set_spectated_first_person(not target_is_downed, delta)
+		var t_skel: Variant = _spectate_target.get("retro_skeleton")
+		if t_skel and is_instance_valid(t_skel):
+			t_skel.set_first_person(not target_is_downed)
+		var t_nt: Variant = _spectate_target.get("name_tag")
+		if t_nt and is_instance_valid(t_nt):
+			t_nt.visible = false
+		var t_vi: Variant = _spectate_target.get("voice_indicator")
+		if t_vi and is_instance_valid(t_vi):
+			t_vi.visible = false
+
+	var t_cam: Camera3D = target.get("camera_3d") as Camera3D
+	if target_is_downed:
+		if t_cam and is_instance_valid(t_cam) and not target.is_multiplayer_authority():
+			t_cam.current = false
+		if _spectate_cam and is_instance_valid(_spectate_cam):
+			_spectate_cam.current = true
+			var back_dir := target.global_transform.basis.z.normalized()
+			var desired_pos := target.global_position + Vector3(0.0, 1.55, 0.0) + back_dir * 2.0
+			_spectate_cam.global_position = _spectate_cam.global_position.lerp(desired_pos, minf(1.0, delta * 8.0))
+			_spectate_cam.look_at(target.global_position + Vector3(0.0, 0.90, 0.0), Vector3.UP)
+			_spectate_cam.fov = 68.0
+	else:
+		if t_cam and is_instance_valid(t_cam):
+			if _spectate_cam and is_instance_valid(_spectate_cam):
+				_spectate_cam.current = false
+			var t_base_fov: float = float(target.get("_base_camera_fov")) if target.get("_base_camera_fov") != null else 75.0
+			var t_stare: float = clampf(float(target.get("_pocong_stare_intensity")), 0.0, 1.0)
+			var t_target_fov: float = lerpf(t_base_fov, 32.0, t_stare)
+			t_cam.fov = lerpf(t_cam.fov, t_target_fov, clampf(delta * (POCONG_ZOOM_IN_SPEED if t_stare > 0.05 else POCONG_ZOOM_OUT_SPEED), 0.0, 1.0))
+			if absf(t_cam.fov - t_base_fov) < 0.05 and t_stare <= 0.01:
+				t_cam.fov = t_base_fov
+			t_cam.current = true
+		elif _spectate_cam and is_instance_valid(_spectate_cam):
+			_spectate_cam.current = true
+			_spectate_cam.global_position = target.global_position + Vector3(0.0, 1.55, 0.0)
+			_spectate_cam.global_rotation = target.global_rotation
 
 
 func _update_life_overlay() -> void:
@@ -2449,52 +3069,952 @@ func _update_life_overlay() -> void:
 		vbox.add_child(_life_sub_label)
 
 	if life_state == LifeState.DOWNED:
-		_life_label.text = "KNOCKED DOWN (%ds)" % int(ceilf(_downed_bleedout))
-		_life_sub_label.text = "Call for a teammate to revive you."
+		if _life_label:
+			_life_label.add_theme_color_override("font_color", Color(0.95, 0.22, 0.22))
+		var rem_total := maxi(0, int(ceilf(_downed_bleedout)))
+		_life_label.text = "PARANOID MINDSCAPE (%d:%02d)" % [rem_total / 60, rem_total % 60]
+		_life_sub_label.text = "Reach the glowing Reality Anchor to wake up, or wait for Sanity Pills."
 	elif life_state == LifeState.DEAD:
-		var mates := _get_alive_teammates()
-		var net := get_node_or_null("/root/NetworkManager")
-		var is_mob := bool(net.is_mobile_ui()) if (net and net.has_method("is_mobile_ui")) else false
+		var mates := _get_spectate_targets()
 		if mates.is_empty():
-			_life_label.text = "YOU DIED"
+			_life_label.add_theme_color_override("font_color", Color(0.95, 0.22, 0.22))
+			_life_label.text = "UNCONSCIOUS"
 			_life_sub_label.text = "Waiting for the next day..."
 		else:
 			var t := mates[_spectate_idx % mates.size()]
-			var t_name: String = str(t.get("player_name")) if t.get("player_name") != null else "Survivor"
+			var t_name: String = str(t.get("player_name")) if t.get("player_name") != null else "Player"
+			_life_label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
 			_life_label.text = "SPECTATING: %s" % t_name
-			_life_sub_label.text = "Tap Interact to switch camera." if is_mob else "Press E to switch teammate."
+			_life_sub_label.text = ""
 
 
 func _clear_life_overlay() -> void:
+	_restore_spectate_target_body()
+	_cleanup_spectate_mindscape()
 	if _life_overlay and is_instance_valid(_life_overlay):
 		_life_overlay.queue_free()
 	_life_overlay = null
 	_life_label = null
 	_life_sub_label = null
 	if _spectate_cam and is_instance_valid(_spectate_cam):
+		_spectate_cam.current = false
 		_spectate_cam.queue_free()
 	_spectate_cam = null
 	if camera_3d and is_instance_valid(camera_3d) and is_multiplayer_authority():
 		camera_3d.current = true
+		if crosshair_layer:
+			crosshair_layer.visible = true
+		if voice_hud:
+			voice_hud.visible = true
+		if flashlight_hud:
+			flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and _is_draining_flashlight_mode(flashlight_mode)
+		if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+			mobile_controls._check_platform_visibility()
 
 
 func reset_for_new_day(spawn_pos: Vector3) -> void:
 	life_state = LifeState.ALIVE
+	sanity = MAX_SANITY
+	active_slot = HotbarSlot.FLASHLIGHT
+	carried_item_id = ""
+	sanity_pills_count = 0
+	_clear_pocong_lock()
+	_pocong_stare_intensity = 0.0
+	if camera_3d and is_instance_valid(camera_3d):
+		camera_3d.fov = _base_camera_fov
+	_update_sanity_overlay(0.0)
+	_set_body_collision_enabled(true)
 	_downed_bleedout = DOWNED_BLEEDOUT_DURATION
 	_revives_used_today = 0
+	_empty_spectate_recheck_timer = 0.0
+	_set_screaming_active(false)
+	_cleanup_mindscape(true)
+	_cleanup_spectate_mindscape()
+	_restore_spectate_target_body()
 	wake_state = WakeState.LAYING
 	wake_progress = 0.0
+	crouching = false
+	walking = false
+	is_cranking = false
+	crank_reach_blend = 0.0
+	noise_level = 0.0
+	touch_move_vector = Vector2.ZERO
+	touch_crouch_active = false
+	touch_crank_held = false
 	flashlight_is_on = false
+	flashlight_energy = 100.0
+	flashlight_battery = 100.0
+	_update_light_visibility()
 	global_position = spawn_pos
+	_sync_pos = position
+	_sync_rot_y = rotation.y
+	_sync_nek_y = 0.0
+	_sync_head_x = 0.0
 	velocity = Vector3.ZERO
+	if interact_ray_cast and is_multiplayer_authority():
+		interact_ray_cast.enabled = true
 	if head:
-		head.position.y = 0.0
+		head.position = Vector3.ZERO
 		head.rotation.x = 0.0
+		head.rotation.y = 0.0
+	if eyes:
+		eyes.rotation.z = 0.0
+	if fp_item_container:
+		fp_item_container.visible = true
 	if retro_skeleton and is_instance_valid(retro_skeleton):
+		retro_skeleton.set_paranoid_outline(false)
 		retro_skeleton.visible = true
 		retro_skeleton.position.y = 0.0
+		retro_skeleton.rotation_degrees.x = 0.0
+		retro_skeleton.set_first_person(is_multiplayer_authority())
 	_clear_life_overlay()
 	if is_multiplayer_authority():
+		if voice_transmitter and is_instance_valid(voice_transmitter):
+			voice_transmitter.is_muted = is_mic_muted
+		_setup_fp_rig()
+		_update_flashlight_hud(0.0)
+		_update_inventory_hud()
+		_update_sanity_pills_hud()
+		_maybe_sync_vitals(0.0, true)
 		if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 			_sync_life_state.rpc(LifeState.ALIVE)
-		wake_state = WakeState.WAKING
+		start_wake_up()
+
+
+func pickup_sanity_pills(_amount: int = 1) -> bool:
+	return pickup_item("sanity_pills")
+
+
+func _update_sanity_pills_hud() -> void:
+	_update_inventory_hud()
+
+
+func get_item_display_name(item_id: String) -> String:
+	return str(ITEM_DISPLAY_NAMES.get(item_id, item_id.replace("_", " ").capitalize()))
+
+
+func is_flashlight_slot_active() -> bool:
+	return active_slot == HotbarSlot.FLASHLIGHT and has_flashlight and flashlight_enabled_by_host and (flashlight_mode != "disabled")
+
+
+func has_carried_item() -> bool:
+	return not carried_item_id.is_empty()
+
+
+func can_pickup_item() -> bool:
+	return carried_item_id.is_empty()
+
+
+func select_slot(slot: int) -> void:
+	if not is_multiplayer_authority():
+		return
+	if is_in_cutscene or wake_state != WakeState.AWAKE or life_state != LifeState.ALIVE or is_lockpicking:
+		return
+	var target_slot := clampi(slot, HotbarSlot.FLASHLIGHT, HotbarSlot.ITEM)
+	if active_slot == target_slot:
+		return
+	active_slot = target_slot
+	if active_slot != HotbarSlot.FLASHLIGHT:
+		is_cranking = false
+		crank_hold_timer = 0.0
+		crank_reach_blend = 0.0
+	_update_light_visibility()
+	_update_fp_item_model()
+	_update_flashlight_hud(0.0)
+	_update_inventory_hud()
+	if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+		mobile_controls._check_platform_visibility()
+	_sync_inventory_rpc()
+	_play_click_sfx()
+
+
+func pickup_item(item_id: String) -> bool:
+	if not is_multiplayer_authority() or item_id.is_empty():
+		return false
+	if not can_pickup_item():
+		show_hotbar_feedback("Hands full (drop item first)")
+		_play_click_sfx()
+		return false
+	carried_item_id = item_id
+	sanity_pills_count = 1 if item_id == "sanity_pills" else 0
+	active_slot = HotbarSlot.ITEM
+	is_cranking = false
+	crank_hold_timer = 0.0
+	crank_reach_blend = 0.0
+	_update_light_visibility()
+	_update_fp_item_model()
+	_update_flashlight_hud(0.0)
+	_update_inventory_hud()
+	if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+		mobile_controls._check_platform_visibility()
+	_sync_inventory_rpc()
+	_play_click_sfx()
+	return true
+
+
+func consume_carried_item() -> String:
+	var prev := carried_item_id
+	carried_item_id = ""
+	sanity_pills_count = 0
+	active_slot = HotbarSlot.FLASHLIGHT
+	_update_light_visibility()
+	_update_fp_item_model()
+	_update_flashlight_hud(0.0)
+	_update_inventory_hud()
+	if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+		mobile_controls._check_platform_visibility()
+	_sync_inventory_rpc()
+	_maybe_sync_vitals(0.0, true)
+	return prev
+
+
+func drop_carried_item(force_drop: bool = false) -> bool:
+	if not is_multiplayer_authority():
+		return false
+	if not force_drop and (active_slot != HotbarSlot.ITEM or not has_carried_item()):
+		return false
+	if not has_carried_item():
+		return false
+	var dropped_id := carried_item_id
+	var cur_scene := get_tree().current_scene
+	if cur_scene and cur_scene.has_method("_handle_drop_item"):
+		cur_scene._handle_drop_item(self, dropped_id)
+	carried_item_id = ""
+	sanity_pills_count = 0
+	active_slot = HotbarSlot.FLASHLIGHT
+	noise_impulse = clampf(noise_impulse + 0.28, 0.0, 1.0)
+	noise_level = clampf(noise_level + 0.28, 0.0, 1.0)
+	_update_light_visibility()
+	_update_fp_item_model()
+	_update_flashlight_hud(0.0)
+	_update_inventory_hud()
+	if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+		mobile_controls._check_platform_visibility()
+	_sync_inventory_rpc()
+	_play_click_sfx()
+	return true
+
+
+func show_hotbar_feedback(msg: String, duration: float = 2.0) -> void:
+	if not is_multiplayer_authority():
+		return
+	_ensure_inventory_hud()
+	if _hotbar_feedback_label and is_instance_valid(_hotbar_feedback_label):
+		_hotbar_feedback_label.text = msg
+		_hotbar_feedback_label.visible = true
+		_hotbar_feedback_timer = duration
+
+
+func _sync_inventory_rpc() -> void:
+	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+		_sync_inventory_state.rpc(active_slot, carried_item_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _sync_inventory_state(slot: int, item_id: String) -> void:
+	active_slot = clampi(slot, HotbarSlot.FLASHLIGHT, HotbarSlot.ITEM)
+	carried_item_id = item_id
+	sanity_pills_count = 1 if item_id == "sanity_pills" else 0
+	_update_light_visibility()
+	_update_fp_item_model()
+
+
+func _ensure_inventory_hud() -> void:
+	if not is_multiplayer_authority() or not crosshair_layer or not is_instance_valid(crosshair_layer):
+		return
+	if _hotbar_root and is_instance_valid(_hotbar_root):
+		return
+
+	const SLOT_SZ: float = 76.0
+	const ARM_LEN: float = 14.0
+	const ARM_THICK: float = 2.0
+
+	_hotbar_root = Control.new()
+	_hotbar_root.name = "HotbarRoot"
+	_hotbar_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hotbar_root.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hotbar_root.offset_left = -SLOT_SZ * 0.5
+	_hotbar_root.offset_right = SLOT_SZ * 0.5
+	_hotbar_root.offset_top = -94.0
+	_hotbar_root.offset_bottom = -18.0
+	crosshair_layer.add_child(_hotbar_root)
+
+	_hotbar_feedback_label = Label.new()
+	_hotbar_feedback_label.name = "HotbarFeedback"
+	_hotbar_feedback_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_hotbar_feedback_label.offset_left = -150.0
+	_hotbar_feedback_label.offset_right = 150.0
+	_hotbar_feedback_label.offset_top = -28.0
+	_hotbar_feedback_label.offset_bottom = -4.0
+	_hotbar_feedback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hotbar_feedback_label.add_theme_font_size_override("font_size", 13)
+	_hotbar_feedback_label.add_theme_color_override("font_color", Color(1.0, 0.65, 0.35))
+	_hotbar_feedback_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
+	_hotbar_feedback_label.add_theme_constant_override("outline_size", 4)
+	_hotbar_feedback_label.visible = false
+	_hotbar_root.add_child(_hotbar_feedback_label)
+
+	var empty_sb := StyleBoxEmpty.new()
+	_item_slot_btn = Button.new()
+	_item_slot_btn.name = "ItemSlotBtn"
+	_item_slot_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_item_slot_btn.focus_mode = Control.FOCUS_NONE
+	_item_slot_btn.add_theme_stylebox_override("normal", empty_sb)
+	_item_slot_btn.add_theme_stylebox_override("hover", empty_sb)
+	_item_slot_btn.add_theme_stylebox_override("pressed", empty_sb)
+	_item_slot_btn.add_theme_stylebox_override("focus", empty_sb)
+	_item_slot_btn.pressed.connect(func() -> void:
+		if not has_carried_item():
+			return
+		if active_slot == HotbarSlot.ITEM and carried_item_id == "sanity_pills" and sanity < MAX_SANITY - 0.5:
+			sanity = MAX_SANITY
+			_update_sanity_overlay(0.0)
+			consume_carried_item()
+			show_hotbar_feedback("Sanity Restored")
+			_play_click_sfx()
+		else:
+			select_slot(HotbarSlot.ITEM)
+	)
+	_hotbar_root.add_child(_item_slot_btn)
+
+	# Four upside-down / upright L corners forming a clean square bracket frame
+	_slot_corner_rects.clear()
+	var corner_specs: Array[Rect2] = [
+		Rect2(0.0, 0.0, ARM_LEN, ARM_THICK),
+		Rect2(0.0, 0.0, ARM_THICK, ARM_LEN),
+		Rect2(SLOT_SZ - ARM_LEN, 0.0, ARM_LEN, ARM_THICK),
+		Rect2(SLOT_SZ - ARM_THICK, 0.0, ARM_THICK, ARM_LEN),
+		Rect2(0.0, SLOT_SZ - ARM_THICK, ARM_LEN, ARM_THICK),
+		Rect2(0.0, SLOT_SZ - ARM_LEN, ARM_THICK, ARM_LEN),
+		Rect2(SLOT_SZ - ARM_LEN, SLOT_SZ - ARM_THICK, ARM_LEN, ARM_THICK),
+		Rect2(SLOT_SZ - ARM_THICK, SLOT_SZ - ARM_LEN, ARM_THICK, ARM_LEN),
+	]
+	for spec in corner_specs:
+		var cr := ColorRect.new()
+		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cr.position = spec.position
+		cr.size = spec.size
+		cr.color = Color(0.68, 0.70, 0.75, 0.34)
+		_item_slot_btn.add_child(cr)
+		_slot_corner_rects.append(cr)
+
+	_item_slot_label = Label.new()
+	_item_slot_label.name = "ItemSlotLabel"
+	_item_slot_label.position = Vector2(6.0, 6.0)
+	_item_slot_label.size = Vector2(SLOT_SZ - 12.0, SLOT_SZ - 12.0)
+	_item_slot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_item_slot_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_item_slot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_item_slot_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_item_slot_label.add_theme_font_size_override("font_size", 12)
+	_item_slot_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72, 1.0))
+	_item_slot_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
+	_item_slot_label.add_theme_constant_override("outline_size", 3)
+	_item_slot_btn.add_child(_item_slot_label)
+
+
+func _style_item_slot_frame(corner_col: Color) -> void:
+	for cr in _slot_corner_rects:
+		if is_instance_valid(cr):
+			cr.color = corner_col
+
+
+func _update_inventory_hud() -> void:
+	if not is_multiplayer_authority():
+		return
+	if not _hotbar_root or not is_instance_valid(_hotbar_root):
+		_ensure_inventory_hud()
+	if not _hotbar_root or not is_instance_valid(_hotbar_root):
+		return
+
+	var src: Node = self
+	var is_spectating := false
+	if life_state == LifeState.DEAD:
+		if _spectate_target and is_instance_valid(_spectate_target) and int(_spectate_target.get("life_state")) == LifeState.ALIVE:
+			src = _spectate_target
+			is_spectating = true
+			if crosshair_layer:
+				crosshair_layer.visible = true
+			if crosshair_ring:
+				crosshair_ring.visible = false
+			if interact_prompt_label:
+				interact_prompt_label.visible = false
+		else:
+			_hotbar_root.visible = false
+			return
+	else:
+		var should_show := not is_in_cutscene and wake_state == WakeState.AWAKE and life_state == LifeState.ALIVE and not is_lockpicking
+		_hotbar_root.visible = should_show
+		if not should_show:
+			return
+
+	_hotbar_root.visible = true
+
+	var src_slot := int(src.get("active_slot"))
+	var src_carried := str(src.get("carried_item_id"))
+	var src_has_carried := not src_carried.is_empty()
+
+	var is_touch := _is_mobile_profile()
+	_hotbar_root.offset_left = -38.0
+	_hotbar_root.offset_right = 38.0
+	_hotbar_root.offset_top = -158.0 if (is_touch and not is_spectating) else -94.0
+	_hotbar_root.offset_bottom = -82.0 if (is_touch and not is_spectating) else -18.0
+
+	if src_has_carried:
+		if src_slot == HotbarSlot.ITEM:
+			_style_item_slot_frame(Color(0.95, 0.80, 0.46, 0.96))
+			if _item_slot_label:
+				_item_slot_label.text = get_item_display_name(src_carried)
+				_item_slot_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72, 1.0))
+		else:
+			_style_item_slot_frame(Color(0.76, 0.78, 0.82, 0.65))
+			if _item_slot_label:
+				_item_slot_label.text = get_item_display_name(src_carried)
+				_item_slot_label.add_theme_color_override("font_color", Color(0.84, 0.86, 0.90, 0.82))
+	else:
+		_style_item_slot_frame(Color(0.68, 0.70, 0.75, 0.34))
+		if _item_slot_label:
+			_item_slot_label.text = ""
+
+
+func _ensure_fp_lockpick_tools() -> void:
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.80, 0.82, 0.86)
+	steel_mat.metallic = 0.75
+	steel_mat.roughness = 0.28
+	var handle_mat := StandardMaterial3D.new()
+	handle_mat.albedo_color = Color(0.14, 0.14, 0.16)
+	handle_mat.roughness = 0.72
+
+	if _lockpick_fp_tool_r == null and fp_right_arm and is_instance_valid(fp_right_arm):
+		_lockpick_fp_tool_r = Node3D.new()
+		_lockpick_fp_tool_r.name = "FPLockpickToolRight"
+		_lockpick_fp_tool_r.position = Vector3(0.0, 0.0, -0.065)
+		var grip_m := MeshInstance3D.new()
+		var grip_box := BoxMesh.new()
+		grip_box.size = Vector3(0.010, 0.010, 0.042)
+		grip_box.material = handle_mat
+		grip_m.mesh = grip_box
+		grip_m.position = Vector3(0.0, 0.0, -0.015)
+		var rod_m := MeshInstance3D.new()
+		var rod_box := BoxMesh.new()
+		rod_box.size = Vector3(0.004, 0.004, 0.075)
+		rod_box.material = steel_mat
+		rod_m.mesh = rod_box
+		rod_m.position = Vector3(0.0, 0.0, -0.072)
+		_lockpick_fp_tool_r.add_child(grip_m)
+		_lockpick_fp_tool_r.add_child(rod_m)
+		_lockpick_fp_tool_r.visible = false
+		fp_right_arm.add_child(_lockpick_fp_tool_r)
+
+	if _lockpick_fp_tool_l == null and fp_left_arm and is_instance_valid(fp_left_arm):
+		_lockpick_fp_tool_l = Node3D.new()
+		_lockpick_fp_tool_l.name = "FPLockpickToolLeft"
+		_lockpick_fp_tool_l.position = Vector3(0.0, 0.0, -0.065)
+		var bar_m := MeshInstance3D.new()
+		var bar_box := BoxMesh.new()
+		bar_box.size = Vector3(0.008, 0.006, 0.068)
+		bar_box.material = steel_mat
+		bar_m.mesh = bar_box
+		bar_m.position = Vector3(0.0, 0.0, -0.032)
+		var tip_m := MeshInstance3D.new()
+		var tip_box := BoxMesh.new()
+		tip_box.size = Vector3(0.005, 0.005, 0.032)
+		tip_box.material = steel_mat
+		tip_m.mesh = tip_box
+		tip_m.position = Vector3(0.008, 0.0, -0.076)
+		tip_m.rotation_degrees.y = -22.0
+		_lockpick_fp_tool_l.add_child(bar_m)
+		_lockpick_fp_tool_l.add_child(tip_m)
+		_lockpick_fp_tool_l.visible = false
+		fp_left_arm.add_child(_lockpick_fp_tool_l)
+
+
+func _update_lockpick_fp_hands(delta: float) -> void:
+	if not fp_rig or not is_instance_valid(fp_rig):
+		return
+	fp_rig.visible = true
+	fp_rig.position = fp_rig.position.lerp(Vector3(0.0, -0.03, 0.0), minf(1.0, delta * 10.0))
+	if fp_item_container:
+		fp_item_container.visible = false
+	_ensure_fp_lockpick_tools()
+	if _lockpick_fp_tool_r and is_instance_valid(_lockpick_fp_tool_r):
+		_lockpick_fp_tool_r.visible = true
+	if _lockpick_fp_tool_l and is_instance_valid(_lockpick_fp_tool_l):
+		_lockpick_fp_tool_l.visible = true
+
+	var t := Time.get_ticks_msec() * 0.001
+	var jab_z := sin(t * 11.0) * 0.018 + sin(t * 4.5) * 0.010
+	var jab_y := cos(t * 7.2) * 0.009
+	var twist_z := sin(t * 8.6) * 8.5
+
+	if fp_left_arm and is_instance_valid(fp_left_arm):
+		fp_left_arm.visible = true
+		var l_pos := Vector3(-0.085, -0.070 + sin(t * 2.8) * 0.004, -0.31)
+		fp_left_arm.position = fp_left_arm.position.lerp(l_pos, minf(1.0, delta * 14.0))
+		fp_left_arm.rotation_degrees = Vector3(18.0 + sin(t * 3.1) * 2.0, -24.0, -14.0 + sin(t * 3.6) * 5.0)
+	if fp_right_arm and is_instance_valid(fp_right_arm):
+		fp_right_arm.visible = true
+		var r_pos := Vector3(0.085, -0.062 + jab_y, -0.31 - jab_z)
+		fp_right_arm.position = fp_right_arm.position.lerp(r_pos, minf(1.0, delta * 16.0))
+		fp_right_arm.rotation_degrees = Vector3(18.0 + sin(t * 9.5) * 5.0, 24.0 + cos(t * 6.0) * 4.0, 12.0 + twist_z)
+
+
+func _update_paranoid_fp_hands(delta: float) -> void:
+	if not fp_rig or not is_instance_valid(fp_rig):
+		return
+	fp_rig.visible = true
+	if fp_item_container:
+		fp_item_container.visible = false
+	var t := Time.get_ticks_msec() * 0.001
+	var jx := sin(t * 38.0) * 0.012
+	var jy := cos(t * 31.0) * 0.012
+	if fp_left_arm and is_instance_valid(fp_left_arm):
+		fp_left_arm.visible = true
+		fp_left_arm.position = fp_left_arm.position.lerp(Vector3(-0.13 + jx, -0.02 + jy, -0.23), minf(1.0, delta * 16.0))
+		fp_left_arm.rotation_degrees = Vector3(68.0 + sin(t * 29.0) * 4.5, 26.0, -28.0 + cos(t * 24.0) * 3.5)
+	if fp_right_arm and is_instance_valid(fp_right_arm):
+		fp_right_arm.visible = true
+		fp_right_arm.position = fp_right_arm.position.lerp(Vector3(0.13 - jx, -0.02 - jy, -0.23), minf(1.0, delta * 16.0))
+		fp_right_arm.rotation_degrees = Vector3(68.0 - sin(t * 27.0) * 4.5, -26.0, 28.0 - cos(t * 25.0) * 3.5)
+
+
+func _ensure_scream_player() -> void:
+	if _scream_player_3d and is_instance_valid(_scream_player_3d):
+		return
+	_scream_player_3d = AudioStreamPlayer3D.new()
+	_scream_player_3d.name = "ParanoidScreamPlayer3D"
+	_scream_player_3d.position = Vector3(0.0, 1.4, 0.0)
+	_scream_player_3d.max_distance = 18.0
+	_scream_player_3d.unit_size = 3.5
+	_scream_player_3d.volume_db = -7.0
+	_scream_player_3d.stream = _get_or_build_scream_wav()
+	add_child(_scream_player_3d)
+
+
+func _set_screaming_active(active: bool) -> void:
+	if active:
+		_ensure_scream_player()
+		if _scream_player_3d and is_instance_valid(_scream_player_3d) and not _scream_player_3d.playing:
+			_scream_player_3d.play()
+	else:
+		if _scream_player_3d and is_instance_valid(_scream_player_3d) and _scream_player_3d.playing:
+			_scream_player_3d.stop()
+
+
+static func _get_or_build_scream_wav() -> AudioStreamWAV:
+	if _cached_scream_wav != null:
+		return _cached_scream_wav
+	var sample_rate := 16000
+	var duration := 2.4
+	var total_samples := int(sample_rate * duration)
+	var data := PackedByteArray()
+	data.resize(total_samples * 2)
+
+	var phase1 := 0.0
+	var phase2 := 0.0
+	var phase3 := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 44091
+
+	for i in range(total_samples):
+		var t := float(i) / float(sample_rate)
+		# Two panicked scream/gasp swells per 2.4s loop
+		var cycle := fmod(t, 1.2) / 1.2
+		var env := sin(cycle * PI)
+		env = pow(maxf(env, 0.0), 1.35)
+		var tremor := 1.0 + 0.12 * sin(t * 26.0 * TAU)
+		var freq := (390.0 - 95.0 * cycle + 28.0 * sin(t * 17.0 * TAU)) * tremor
+
+		phase1 += freq / float(sample_rate)
+		phase2 += (freq * 2.02) / float(sample_rate)
+		phase3 += (freq * 3.05) / float(sample_rate)
+
+		var vocal := sin(phase1 * TAU) * 0.55 + sin(phase2 * TAU) * 0.28 + sin(phase3 * TAU) * 0.14
+		var breath_noise := rng.randf_range(-0.35, 0.35)
+		var sample_f := clampf((vocal * 0.68 + breath_noise * 0.32) * env * 0.52, -0.95, 0.95)
+		var s16 := int(sample_f * 32767.0)
+		data[i * 2] = s16 & 0xFF
+		data[i * 2 + 1] = (s16 >> 8) & 0xFF
+
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = total_samples
+	wav.data = data
+	_cached_scream_wav = wav
+	return wav
+
+
+func _start_mindscape(enemy_type: String = "pontianak") -> void:
+	_cleanup_mindscape(false)
+	var parent_scene := get_tree().current_scene
+	if not parent_scene:
+		return
+	_mindscape = MINDSCAPE_REALM_SCRIPT.new()
+	_mindscape.name = "LocalMindscape_%d" % get_multiplayer_authority()
+	parent_scene.add_child(_mindscape)
+	_mindscape.escaped_mindscape.connect(_on_mindscape_escaped)
+	_mindscape.hallucination_hit.connect(_on_mindscape_hit)
+	_mindscape.setup(self, enemy_type)
+
+
+func _cleanup_mindscape(restore_player_cam: bool) -> void:
+	if _mindscape and is_instance_valid(_mindscape):
+		_mindscape.queue_free()
+	_mindscape = null
+	if restore_player_cam and camera_3d and is_instance_valid(camera_3d) and is_multiplayer_authority():
+		camera_3d.current = true
+
+
+func _on_mindscape_escaped() -> void:
+	if life_state == LifeState.DOWNED and is_multiplayer_authority():
+		request_revive()
+
+
+func _on_mindscape_hit(penalty_seconds: float) -> void:
+	if life_state != LifeState.DOWNED or not is_multiplayer_authority():
+		return
+	_downed_bleedout = maxf(0.0, _downed_bleedout - penalty_seconds)
+	_update_life_overlay()
+	if _downed_bleedout <= 0.0:
+		_enter_dead_state()
+
+
+func _update_pocong_gaze_lock(delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
+
+	if is_in_cutscene or wake_state != WakeState.AWAKE or life_state != LifeState.ALIVE or _revive_grace_timer > 0.0:
+		_clear_pocong_lock()
+		_pocong_stare_intensity = move_toward(_pocong_stare_intensity, 0.0, delta * 4.0)
+		if camera_3d and is_instance_valid(camera_3d):
+			if is_in_cutscene or life_state != LifeState.ALIVE:
+				camera_3d.fov = _base_camera_fov
+			elif absf(camera_3d.fov - _base_camera_fov) >= 0.05:
+				camera_3d.fov = lerpf(camera_3d.fov, _base_camera_fov, clampf(delta * POCONG_ZOOM_OUT_SPEED, 0.0, 1.0))
+			else:
+				camera_3d.fov = _base_camera_fov
+		_update_sanity_overlay(delta)
+		return
+
+	if not camera_3d or not is_instance_valid(camera_3d):
+		_clear_pocong_lock()
+		_update_sanity_overlay(delta)
+		return
+
+	var cam_pos := camera_3d.global_position
+	var cam_fwd := -camera_3d.global_transform.basis.z.normalized()
+	var my_pid := name.to_int()
+	if my_pid <= 0:
+		my_pid = get_multiplayer_authority()
+	if my_pid <= 0:
+		my_pid = 1
+
+	var locked_poc: Node3D = null
+	var locked_face_pos := Vector3.ZERO
+	var locked_dist: float = 0.0
+	var best_dot := -2.0
+
+	var is_mob: bool = _is_mobile_profile()
+	_pocong_resist_timer = maxf(0.0, _pocong_resist_timer - delta)
+	var exit_dot: float = POCONG_EXIT_DOT_MOBILE if is_mob else POCONG_EXIT_DOT
+
+	for node in get_tree().get_nodes_in_group("pocong"):
+		if not (node is Node3D) or not is_instance_valid(node):
+			continue
+		var poc := node as Node3D
+		var manifested := bool(poc.call("is_currently_manifested")) if poc.has_method("is_currently_manifested") else (bool(poc.get("is_active")) and bool(poc.get("is_manifested")) and not bool(poc.get("cutscene_controlled")))
+		if not manifested:
+			continue
+
+		var face_pos: Vector3 = poc.call("get_face_world_position") if poc.has_method("get_face_world_position") else (poc.global_position + Vector3(0.0, 1.48, 0.0))
+		var to_face := face_pos - cam_pos
+		var dist := to_face.length()
+		if dist > POCONG_LOCK_MAX_DIST or dist < 0.05:
+			continue
+
+		var dot_val := cam_fwd.dot(to_face / dist)
+		var threshold := exit_dot if (_pocong_locked and _pocong_locked_node == poc) else POCONG_ENTER_DOT
+		if dot_val >= threshold and _has_pocong_los(cam_pos, face_pos, poc):
+			if dot_val > best_dot:
+				best_dot = dot_val
+				locked_poc = poc
+				locked_face_pos = face_pos
+				locked_dist = dist
+
+	if locked_poc:
+		var switched := _pocong_locked and _pocong_locked_node != locked_poc
+		if switched and is_instance_valid(_pocong_locked_node) and _pocong_locked_node.has_method("report_player_staring"):
+			_send_pocong_stare_report(_pocong_locked_node, my_pid, false)
+
+		if not _pocong_locked or switched:
+			_pocong_locked = true
+			_pocong_locked_node = locked_poc
+			_pocong_report_accum = 0.0
+			_send_pocong_stare_report(locked_poc, my_pid, true)
+		else:
+			_pocong_report_accum += delta
+			if _pocong_report_accum >= 0.40:
+				_pocong_report_accum = 0.0
+				_send_pocong_stare_report(locked_poc, my_pid, true)
+
+		# Camera magnet pull toward the Pocong's face (noticeable lock, lightened on mobile & while turning away)
+		if free_looking and nek:
+			free_looking = false
+			nek.rotation.y = lerp_angle(nek.rotation.y, 0.0, clampf(delta * 16.0, 0.0, 1.0))
+
+		var resist_scale: float = (0.22 if is_mob else 0.32) if _pocong_resist_timer > 0.0 else 1.0
+		var yaw_gain: float = 1.8 if is_mob else 2.8
+		var pitch_gain: float = 1.5 if is_mob else 2.4
+		var max_yaw_deg: float = 38.0 if is_mob else 62.0
+		var max_pitch_deg: float = 28.0 if is_mob else 46.0
+
+		var horiz := Vector3(locked_face_pos.x - global_position.x, 0.0, locked_face_pos.z - global_position.z)
+		if horiz.length_squared() > 0.002:
+			var target_yaw := atan2(-horiz.x, -horiz.z)
+			var yaw_diff := wrapf(target_yaw - rotation.y, -PI, PI)
+			var max_yaw_step := deg_to_rad(max_yaw_deg) * resist_scale * delta
+			rotation.y += clampf(yaw_diff * clampf(delta * yaw_gain * resist_scale, 0.0, 1.0), -max_yaw_step, max_yaw_step)
+
+		if head:
+			var head_to_face := locked_face_pos - head.global_position
+			var horiz_len := maxf(Vector2(head_to_face.x, head_to_face.z).length(), 0.001)
+			var target_pitch := clampf(atan2(head_to_face.y, horiz_len), deg_to_rad(-80.0), deg_to_rad(80.0))
+			var pitch_diff := target_pitch - head.rotation.x
+			var max_pitch_step := deg_to_rad(max_pitch_deg) * resist_scale * delta
+			head.rotation.x = clampf(head.rotation.x + clampf(pitch_diff * clampf(delta * pitch_gain * resist_scale, 0.0, 1.0), -max_pitch_step, max_pitch_step), deg_to_rad(-89.0), deg_to_rad(89.0))
+
+		_pocong_stare_intensity = move_toward(_pocong_stare_intensity, 1.0, delta * 6.0)
+		var dist_t: float = clampf((locked_dist - 7.0) / 11.0, 0.0, 1.0)
+		var target_fov: float = minf(_base_camera_fov, lerpf(POCONG_ZOOM_FOV_NEAR, POCONG_ZOOM_FOV_FAR, dist_t))
+		camera_3d.fov = lerpf(camera_3d.fov, target_fov, clampf(delta * POCONG_ZOOM_IN_SPEED, 0.0, 1.0))
+		if eyes:
+			eyes.rotation.z = sin(_sanity_anim_t * 34.0) * 0.032 * _pocong_stare_intensity
+
+		_set_dread_audio_active(true)
+		sanity = maxf(0.0, sanity - POCONG_SANITY_DRAIN_RATE * delta)
+		_update_sanity_overlay(delta)
+
+		if sanity <= 0.0:
+			_clear_pocong_lock()
+			_pocong_stare_intensity = 0.0
+			receive_caught_by_pocong()
+	else:
+		if _pocong_locked:
+			_clear_pocong_lock()
+		if absf(camera_3d.fov - _base_camera_fov) >= 0.05:
+			camera_3d.fov = lerpf(camera_3d.fov, _base_camera_fov, clampf(delta * POCONG_ZOOM_OUT_SPEED, 0.0, 1.0))
+		else:
+			camera_3d.fov = _base_camera_fov
+		if eyes and absf(eyes.rotation.z) > 0.0005:
+			eyes.rotation.z = lerpf(eyes.rotation.z, 0.0, clampf(delta * 10.0, 0.0, 1.0))
+		_pocong_stare_intensity = move_toward(_pocong_stare_intensity, 0.0, delta * 3.5)
+		_set_dread_audio_active(false)
+		_update_sanity_overlay(delta)
+
+
+func _clear_pocong_lock() -> void:
+	if _pocong_locked and _pocong_locked_node and is_instance_valid(_pocong_locked_node):
+		var my_pid := name.to_int()
+		if my_pid <= 0:
+			my_pid = get_multiplayer_authority()
+		if my_pid <= 0:
+			my_pid = 1
+		_send_pocong_stare_report(_pocong_locked_node, my_pid, false)
+	_pocong_locked = false
+	_pocong_locked_node = null
+	_pocong_report_accum = 0.0
+	_pocong_resist_timer = 0.0
+	_set_dread_audio_active(false)
+
+
+func _send_pocong_stare_report(poc: Node3D, my_pid: int, staring: bool) -> void:
+	if not poc or not is_instance_valid(poc) or not poc.has_method("report_player_staring"):
+		return
+	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) and not is_multiplayer_authority():
+		return
+	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) and not multiplayer.is_server():
+		poc.report_player_staring.rpc_id(1, my_pid, staring)
+	else:
+		poc.report_player_staring(my_pid, staring)
+
+
+func _has_pocong_los(from_pos: Vector3, to_pos: Vector3, poc: Node3D) -> bool:
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(from_pos, to_pos, 1)
+	query.exclude = [self, poc]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return true
+	var hit_pos: Vector3 = hit.get("position", from_pos)
+	return hit_pos.distance_to(to_pos) < 0.45
+
+
+func _ensure_sanity_overlay() -> void:
+	if _sanity_overlay_layer and is_instance_valid(_sanity_overlay_layer):
+		return
+	var shader_code := """shader_type canvas_item;
+uniform float sanity_loss : hint_range(0.0, 1.0) = 0.0;
+uniform float stare_intensity : hint_range(0.0, 1.0) = 0.0;
+uniform float pulse_time = 0.0;
+
+float hash21(vec2 p) {
+	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+void fragment() {
+	vec2 centered = UV - vec2(0.5);
+	vec2 ellip = vec2(centered.x * 1.15, centered.y * 1.05);
+	float dist = length(ellip);
+	vec2 rdir = normalize(centered + vec2(0.0001));
+
+	float n1 = vnoise(UV * 7.5 + vec2(0.0, pulse_time * 0.07));
+	float n2 = vnoise(UV * 19.0 - vec2(pulse_time * 0.05, 0.0));
+	float vein_n = vnoise(rdir * 4.2 + vec2(dist * 7.5 - pulse_time * 0.14, n1 * 1.6));
+	float splatter = n1 * 0.48 + n2 * 0.28 + vein_n * 0.34;
+
+	float hb = 0.5 + 0.5 * sin(pulse_time * mix(4.2, 11.5, max(sanity_loss, stare_intensity)));
+	float creep = clamp(sanity_loss * 0.88 + stare_intensity * 0.32, 0.0, 1.0);
+	float inner_clear = mix(0.66, 0.24, pow(creep, 0.85));
+	float edge_mask = smoothstep(inner_clear - 0.22, inner_clear + 0.26, dist + (splatter - 0.48) * 0.22);
+
+	float drop_mask = smoothstep(0.62 - sanity_loss * 0.24, 0.90, splatter + (dist - 0.36) * 0.85);
+	float alpha = clamp((edge_mask * 0.72 + drop_mask * 0.40 * creep) * (0.72 + 0.28 * hb) * smoothstep(0.01, 0.14, creep), 0.0, 0.88);
+
+	vec3 fresh_blood = vec3(0.56, 0.02, 0.02);
+	vec3 dark_clot = vec3(0.16, 0.01, 0.015);
+	vec3 col = mix(dark_clot, fresh_blood, clamp(hb * 0.45 + stare_intensity * 0.55, 0.0, 1.0));
+	COLOR = vec4(col, alpha);
+}
+"""
+	var sh := Shader.new()
+	sh.code = shader_code
+	_sanity_overlay_mat = ShaderMaterial.new()
+	_sanity_overlay_mat.shader = sh
+
+	_sanity_overlay_layer = CanvasLayer.new()
+	_sanity_overlay_layer.name = "SanityBloodOverlay"
+	_sanity_overlay_layer.layer = 18
+
+	_sanity_overlay_rect = ColorRect.new()
+	_sanity_overlay_rect.name = "BloodVignette"
+	_sanity_overlay_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sanity_overlay_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sanity_overlay_rect.material = _sanity_overlay_mat
+	_sanity_overlay_rect.visible = false
+	_sanity_overlay_layer.add_child(_sanity_overlay_rect)
+	add_child(_sanity_overlay_layer)
+
+
+func _publish_sync_transforms() -> void:
+	if not is_multiplayer_authority():
+		return
+	_sync_pos = position
+	_sync_rot_y = rotation.y
+	_sync_nek_y = nek.rotation.y if nek else 0.0
+	_sync_head_x = head.rotation.x if head else 0.0
+
+
+func _maybe_sync_vitals(_delta: float, force: bool = false) -> void:
+	if not force or not is_multiplayer_authority():
+		return
+	if multiplayer.multiplayer_peer == null or multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		return
+	_sync_vitals.rpc(sanity, _pocong_stare_intensity, flashlight_battery)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _sync_vitals(s: float, stare: float, batt: float) -> void:
+	sanity = clampf(s, 0.0, MAX_SANITY)
+	_pocong_stare_intensity = clampf(stare, 0.0, 1.0)
+	flashlight_battery = clampf(batt, 0.0, 100.0)
+
+
+func _update_sanity_overlay(delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
+	_sanity_anim_t += delta
+	var view_sanity := MAX_SANITY
+	var view_stare := 0.0
+	if life_state == LifeState.ALIVE:
+		view_sanity = sanity
+		view_stare = _pocong_stare_intensity
+	elif life_state == LifeState.DEAD:
+		if _spectate_target and is_instance_valid(_spectate_target) and int(_spectate_target.get("life_state")) == LifeState.ALIVE:
+			view_sanity = float(_spectate_target.get("sanity"))
+			view_stare = float(_spectate_target.get("_pocong_stare_intensity"))
+
+	var sanity_loss := clampf(1.0 - (view_sanity / MAX_SANITY), 0.0, 1.0)
+	if sanity_loss <= 0.005 and view_stare <= 0.01:
+		if _sanity_overlay_rect and is_instance_valid(_sanity_overlay_rect):
+			_sanity_overlay_rect.visible = false
+		return
+
+	_ensure_sanity_overlay()
+	if _sanity_overlay_rect and is_instance_valid(_sanity_overlay_rect):
+		_sanity_overlay_rect.visible = true
+	if _sanity_overlay_mat:
+		_sanity_overlay_mat.set_shader_parameter("sanity_loss", sanity_loss)
+		_sanity_overlay_mat.set_shader_parameter("stare_intensity", view_stare)
+		_sanity_overlay_mat.set_shader_parameter("pulse_time", _sanity_anim_t)
+
+
+func _set_dread_audio_active(active: bool) -> void:
+	if active:
+		if not _sanity_dread_player or not is_instance_valid(_sanity_dread_player):
+			_sanity_dread_player = AudioStreamPlayer.new()
+			_sanity_dread_player.name = "PocongDreadAudio"
+			_sanity_dread_player.stream = _get_or_build_pocong_dread_wav()
+			_sanity_dread_player.volume_db = -8.0
+			add_child(_sanity_dread_player)
+		if not _sanity_dread_player.playing:
+			_sanity_dread_player.play()
+		var loss := clampf(1.0 - (sanity / MAX_SANITY), 0.0, 1.0)
+		_sanity_dread_player.volume_db = lerpf(-11.0, -2.5, maxf(loss, _pocong_stare_intensity * 0.5))
+		_sanity_dread_player.pitch_scale = lerpf(0.95, 1.24, loss)
+	else:
+		if _sanity_dread_player and is_instance_valid(_sanity_dread_player) and _sanity_dread_player.playing:
+			_sanity_dread_player.stop()
+
+
+static func _get_or_build_pocong_dread_wav() -> AudioStreamWAV:
+	if _cached_pocong_dread_wav != null:
+		return _cached_pocong_dread_wav
+	var sample_rate := 16000
+	var duration := 1.6
+	var total := int(sample_rate * duration)
+	var data := PackedByteArray()
+	data.resize(total * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77319
+	for i in range(total):
+		var t := float(i) / float(sample_rate)
+		var sub := sin(t * TAU * 44.0) * 0.42 + sin(t * TAU * 66.5) * 0.25
+		var ring := sin(t * TAU * (215.0 + 18.0 * sin(t * TAU * 3.5))) * 0.22
+		var hiss := rng.randf_range(-0.18, 0.18)
+		var s := clampf((sub + ring + hiss) * 0.55, -0.92, 0.92)
+		data.encode_s16(i * 2, int(s * 32767.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = total
+	wav.data = data
+	_cached_pocong_dread_wav = wav
+	return wav

@@ -42,6 +42,14 @@ const ICON_CROUCH := preload("res://assets/ui/crouch_icon.png")
 @onready var btn_size_smallest: Button = $TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnSmallest
 @onready var btn_size_medium: Button = $TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnMedium
 @onready var btn_size_large: Button = $TouchRoot/OptionsModal/MoreOptionsContainer/SizeHBox/BtnLarge
+@onready var main_menu_button: Button = $TouchRoot/OptionsModal/MainMenuButton
+
+var _disconnect_confirm_backdrop: ColorRect = null
+var _disconnect_confirm_panel: Panel = null
+var _disconnect_confirm_msg: Label = null
+var _disconnect_confirm_btn: Button = null
+var _disconnect_cancel_btn: Button = null
+var _is_returning_to_menu: bool = false
 
 # --- State ---
 var player_ref: Node = null
@@ -81,6 +89,12 @@ func _ready() -> void:
 		crank_button.button_down.connect(_on_crank_button_down)
 		crank_button.button_up.connect(_on_crank_button_up)
 
+	if main_menu_button:
+		main_menu_button.text = "Main Menu"
+	_apply_bw_hud_modal_theme()
+	_update_size_buttons_ui(current_touch_size)
+	_build_disconnect_confirm_modal()
+
 
 func _on_ui_profile_changed(_is_mobile: bool) -> void:
 	_check_platform_visibility()
@@ -112,10 +126,11 @@ func _check_platform_visibility() -> void:
 	var has_light: bool = (player_ref != null and player_ref.get("has_flashlight") == true)
 	var f_mode: String = str(player_ref.get("flashlight_mode")) if player_ref else ""
 	var light_enabled: bool = (player_ref == null) or (player_ref.get("flashlight_enabled_by_host") != false)
+	var slot_is_light: bool = (player_ref == null) or (int(player_ref.get("active_slot")) == 0)
 	if flashlight_button:
 		flashlight_button.visible = is_touch_active and has_light and light_enabled and (f_mode != "disabled")
 	if crank_button:
-		crank_button.visible = is_touch_active and has_light and light_enabled and (f_mode == "crank")
+		crank_button.visible = is_touch_active and has_light and light_enabled and (f_mode == "crank") and slot_is_light
 
 	# Touch Controls Size options are only visible on mobile touch devices
 	if more_options_button:
@@ -125,6 +140,8 @@ func _check_platform_visibility() -> void:
 func setup(player: Node) -> void:
 	player_ref = player
 	_check_platform_visibility()
+	if player_ref and is_instance_valid(player_ref) and player_ref.has_method("apply_hud_size_preset"):
+		player_ref.apply_hud_size_preset(current_touch_size)
 
 
 # --- Touch Size Presets ("Small", "Normal", "Large") ---
@@ -147,6 +164,8 @@ func apply_touch_size_preset(preset: String) -> void:
 			_apply_size_normal()
 	
 	_update_size_buttons_ui(preset)
+	if player_ref and is_instance_valid(player_ref) and player_ref.has_method("apply_hud_size_preset"):
+		player_ref.apply_hud_size_preset(preset)
 
 
 func _apply_size_small() -> void:
@@ -280,6 +299,104 @@ func _set_crank_size(sz: float, radius: int, l: float, t: float, r: float, b: fl
 		crank_button.add_theme_stylebox_override("hover", sb)
 
 
+func _make_bw_btn_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 14.0
+	sb.content_margin_right = 14.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+
+func _style_bw_button(btn: Button, primary_inverted: bool = false) -> void:
+	if not btn:
+		return
+	var focus_empty := StyleBoxEmpty.new()
+	if primary_inverted:
+		var sb_n := _make_bw_btn_style(Color(0.94, 0.94, 0.94, 0.98), Color(1.0, 1.0, 1.0, 1.0))
+		var sb_h := _make_bw_btn_style(Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0))
+		var sb_p := _make_bw_btn_style(Color(0.76, 0.76, 0.76, 1.0), Color(0.90, 0.90, 0.90, 1.0))
+		btn.add_theme_stylebox_override("normal", sb_n)
+		btn.add_theme_stylebox_override("hover", sb_h)
+		btn.add_theme_stylebox_override("pressed", sb_p)
+		btn.add_theme_stylebox_override("focus", focus_empty)
+		btn.add_theme_color_override("font_color", Color(0.04, 0.04, 0.04, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(0.02, 0.02, 0.02, 1.0))
+		btn.add_theme_color_override("font_pressed_color", Color(0.02, 0.02, 0.02, 1.0))
+	else:
+		var sb_n := _make_bw_btn_style(Color(0.04, 0.04, 0.04, 0.92), Color(0.88, 0.88, 0.88, 0.78))
+		var sb_h := _make_bw_btn_style(Color(0.15, 0.15, 0.15, 0.96), Color(1.0, 1.0, 1.0, 0.95))
+		var sb_p := _make_bw_btn_style(Color(0.94, 0.94, 0.94, 0.98), Color(1.0, 1.0, 1.0, 1.0))
+		btn.add_theme_stylebox_override("normal", sb_n)
+		btn.add_theme_stylebox_override("hover", sb_h)
+		btn.add_theme_stylebox_override("pressed", sb_p)
+		btn.add_theme_stylebox_override("focus", focus_empty)
+		btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
+		btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
+
+
+func _add_corner_brackets(target: Control, arm_len: float = 16.0, thick: float = 2.0, col: Color = Color(0.96, 0.96, 0.96, 0.92)) -> void:
+	if not target or target.get_node_or_null("CornerBracketsOverlay") != null:
+		return
+	var holder := Control.new()
+	holder.name = "CornerBracketsOverlay"
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	target.add_child(holder)
+
+	var specs: Array = [
+		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": arm_len, "b": thick},
+		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": thick, "b": arm_len},
+		{"ax": 1.0, "ay": 0.0, "l": -arm_len, "t": 0.0, "r": 0.0, "b": thick},
+		{"ax": 1.0, "ay": 0.0, "l": -thick, "t": 0.0, "r": 0.0, "b": arm_len},
+		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -thick, "r": arm_len, "b": 0.0},
+		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -arm_len, "r": thick, "b": 0.0},
+		{"ax": 1.0, "ay": 1.0, "l": -arm_len, "t": -thick, "r": 0.0, "b": 0.0},
+		{"ax": 1.0, "ay": 1.0, "l": -thick, "t": -arm_len, "r": 0.0, "b": 0.0},
+	]
+	for s in specs:
+		var cr := ColorRect.new()
+		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cr.color = col
+		cr.anchor_left = float(s["ax"])
+		cr.anchor_right = float(s["ax"])
+		cr.anchor_top = float(s["ay"])
+		cr.anchor_bottom = float(s["ay"])
+		cr.offset_left = float(s["l"])
+		cr.offset_top = float(s["t"])
+		cr.offset_right = float(s["r"])
+		cr.offset_bottom = float(s["b"])
+		holder.add_child(cr)
+
+
+func _apply_bw_hud_modal_theme() -> void:
+	if not options_modal:
+		return
+	var panel_sb := StyleBoxFlat.new()
+	panel_sb.bg_color = Color(0.03, 0.03, 0.03, 0.94)
+	panel_sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
+	panel_sb.set_border_width_all(1)
+	panel_sb.set_corner_radius_all(0)
+	options_modal.add_theme_stylebox_override("panel", panel_sb)
+	_add_corner_brackets(options_modal, 16.0, 2.0, Color(0.96, 0.96, 0.96, 0.92))
+
+	var underline := options_modal.get_node_or_null("Underline") as ColorRect
+	if underline:
+		underline.color = Color(1.0, 1.0, 1.0, 0.78)
+
+	for btn in [
+		main_menu_button,
+		more_options_button,
+		options_modal.get_node_or_null("ResumeButton") as Button
+	]:
+		_style_bw_button(btn, false)
+
+
 func _update_size_buttons_ui(active_preset: String) -> void:
 	var btns := {
 		"Small": btn_size_smallest,
@@ -289,10 +406,12 @@ func _update_size_buttons_ui(active_preset: String) -> void:
 	for k in btns.keys():
 		var b: Button = btns[k]
 		if b:
+			b.modulate = Color(1.0, 1.0, 1.0, 1.0)
 			if k == active_preset:
-				b.modulate = Color(1.0, 0.95, 0.65, 1.0)
+				_style_bw_button(b, true)
 			else:
-				b.modulate = Color(0.7, 0.72, 0.76, 0.7)
+				_style_bw_button(b, false)
+				b.add_theme_color_override("font_color", Color(0.76, 0.76, 0.76, 0.88))
 
 
 # --- Input Handling & Drag / Look ---
@@ -301,7 +420,7 @@ func _input(event: InputEvent) -> void:
 	if not visible:
 		return
 
-	if options_modal and options_modal.visible:
+	if is_menu_open():
 		return
 
 	if event is InputEventScreenTouch:
@@ -424,13 +543,25 @@ func update_crouch_ui(active: bool) -> void:
 
 # --- Settings / Options Modal Logic ---
 
+func is_disconnect_confirm_open() -> bool:
+	return _disconnect_confirm_backdrop != null and _disconnect_confirm_backdrop.visible
+
+
 func is_menu_open() -> bool:
-	return options_modal != null and options_modal.visible
+	return (options_modal != null and options_modal.visible) or is_disconnect_confirm_open()
 
 
 func open_options_modal() -> void:
 	if not options_modal:
 		return
+	close_disconnect_confirm_modal()
+	joystick_active = false
+	joystick_touch_id = -1
+	look_active = false
+	look_touch_id = -1
+	move_vector = Vector2.ZERO
+	move_vector_changed.emit(Vector2.ZERO)
+	_reset_joystick_visuals()
 	options_modal.visible = true
 	_set_more_options_expanded(false)
 	if more_options_button:
@@ -449,6 +580,7 @@ func open_options_modal() -> void:
 
 
 func close_options_modal() -> void:
+	close_disconnect_confirm_modal()
 	if not options_modal:
 		return
 	options_modal.visible = false
@@ -457,6 +589,9 @@ func close_options_modal() -> void:
 
 
 func toggle_options_modal() -> void:
+	if is_disconnect_confirm_open():
+		close_disconnect_confirm_modal()
+		return
 	if is_menu_open():
 		close_options_modal()
 	else:
@@ -476,16 +611,148 @@ func _on_resume_button_pressed() -> void:
 	close_options_modal()
 
 
-func _on_main_menu_button_pressed() -> void:
+func _build_disconnect_confirm_modal() -> void:
+	if not touch_root or _disconnect_confirm_backdrop != null:
+		return
+
+	_disconnect_confirm_backdrop = ColorRect.new()
+	_disconnect_confirm_backdrop.name = "DisconnectConfirmBackdrop"
+	_disconnect_confirm_backdrop.process_mode = Node.PROCESS_MODE_ALWAYS
+	_disconnect_confirm_backdrop.visible = false
+	_disconnect_confirm_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_disconnect_confirm_backdrop.color = Color(0.0, 0.0, 0.0, 0.72)
+	_disconnect_confirm_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	touch_root.add_child(_disconnect_confirm_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_STOP
+	_disconnect_confirm_backdrop.add_child(center)
+
+	_disconnect_confirm_panel = Panel.new()
+	_disconnect_confirm_panel.name = "DisconnectConfirmModal"
+	_disconnect_confirm_panel.custom_minimum_size = Vector2(440, 210)
+	var panel_sb := StyleBoxFlat.new()
+	panel_sb.bg_color = Color(0.03, 0.03, 0.03, 0.96)
+	panel_sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
+	panel_sb.set_border_width_all(1)
+	panel_sb.set_corner_radius_all(0)
+	_disconnect_confirm_panel.add_theme_stylebox_override("panel", panel_sb)
+	center.add_child(_disconnect_confirm_panel)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 26)
+	margin.add_theme_constant_override("margin_right", 26)
+	margin.add_theme_constant_override("margin_top", 22)
+	margin.add_theme_constant_override("margin_bottom", 22)
+	_disconnect_confirm_panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	margin.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "MAIN MENU"
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
+	vbox.add_child(title)
+
+	var divider := ColorRect.new()
+	divider.custom_minimum_size = Vector2(0, 2)
+	divider.color = Color(1.0, 1.0, 1.0, 0.75)
+	vbox.add_child(divider)
+
+	_disconnect_confirm_msg = Label.new()
+	_disconnect_confirm_msg.text = "Return to the Main Menu and disconnect from the current game?"
+	_disconnect_confirm_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_disconnect_confirm_msg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_disconnect_confirm_msg.add_theme_font_size_override("font_size", 15)
+	_disconnect_confirm_msg.add_theme_color_override("font_color", Color(0.88, 0.88, 0.88, 0.94))
+	vbox.add_child(_disconnect_confirm_msg)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 18)
+	vbox.add_child(btn_row)
+
+	_disconnect_cancel_btn = Button.new()
+	_disconnect_cancel_btn.name = "CancelDisconnectButton"
+	_disconnect_cancel_btn.text = "Cancel"
+	_disconnect_cancel_btn.custom_minimum_size = Vector2(150, 44)
+	_disconnect_cancel_btn.focus_mode = Control.FOCUS_NONE
+	_disconnect_cancel_btn.add_theme_font_size_override("font_size", 15)
+	_style_bw_button(_disconnect_cancel_btn, false)
+	_disconnect_cancel_btn.pressed.connect(_on_cancel_disconnect_pressed)
+	btn_row.add_child(_disconnect_cancel_btn)
+
+	_disconnect_confirm_btn = Button.new()
+	_disconnect_confirm_btn.name = "ConfirmDisconnectButton"
+	_disconnect_confirm_btn.text = "Main Menu"
+	_disconnect_confirm_btn.custom_minimum_size = Vector2(150, 44)
+	_disconnect_confirm_btn.focus_mode = Control.FOCUS_NONE
+	_disconnect_confirm_btn.add_theme_font_size_override("font_size", 15)
+	_style_bw_button(_disconnect_confirm_btn, true)
+	_disconnect_confirm_btn.pressed.connect(_on_confirm_disconnect_pressed)
+	btn_row.add_child(_disconnect_confirm_btn)
+
+	_add_corner_brackets(_disconnect_confirm_panel, 16.0, 2.0, Color(0.96, 0.96, 0.96, 0.94))
+
+
+func open_disconnect_confirm_modal() -> void:
+	if _is_returning_to_menu or _disconnect_confirm_backdrop == null:
+		return
+	var is_mp_host: bool = false
+	var net: Node = get_node_or_null("/root/NetworkManager")
+	if net and not bool(net.get("is_singleplayer")):
+		if multiplayer and multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+			if multiplayer.is_server() and multiplayer.get_peers().size() > 0:
+				is_mp_host = true
+	if _disconnect_confirm_msg:
+		if is_mp_host:
+			_disconnect_confirm_msg.text = "Return to the Main Menu and disconnect from the current game?\nAs host, this will end the session for all players."
+		else:
+			_disconnect_confirm_msg.text = "Return to the Main Menu and disconnect from the current game?"
+	if _disconnect_confirm_btn:
+		_disconnect_confirm_btn.disabled = false
+	_disconnect_confirm_backdrop.visible = true
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	get_tree().paused = false
+
+
+func close_disconnect_confirm_modal() -> void:
+	if _disconnect_confirm_backdrop:
+		_disconnect_confirm_backdrop.visible = false
+
+
+func _on_main_menu_button_pressed() -> void:
+	open_disconnect_confirm_modal()
+
+
+func _on_cancel_disconnect_pressed() -> void:
+	close_disconnect_confirm_modal()
+
+
+func _on_confirm_disconnect_pressed() -> void:
+	if _is_returning_to_menu:
+		return
+	_is_returning_to_menu = true
+	if _disconnect_confirm_btn:
+		_disconnect_confirm_btn.disabled = true
+	close_disconnect_confirm_modal()
+	if options_modal:
+		options_modal.visible = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var tree := get_tree()
+	if tree == null:
+		return
+	tree.paused = false
 	var net: Node = get_node_or_null("/root/NetworkManager")
 	if net:
 		if net.has_method("leave_game_gracefully"):
 			net.leave_game_gracefully("Left the game.")
 		elif net.has_method("disconnect_game"):
 			net.disconnect_game()
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	tree.call_deferred("change_scene_to_file", "res://scenes/main_menu.tscn")
 
 
 func _on_sens_slider_value_changed(value: float) -> void:

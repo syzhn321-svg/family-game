@@ -1,6 +1,14 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/pocong.gd" id="1_pocong"]
 
-[node name="Pocong" type="Node3D"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_pocong"]
+radius = 0.32
+height = 1.85
+
+[node name="Pocong" type="CharacterBody3D"]
 script = ExtResource("1_pocong")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
+shape = SubResource("CapsuleShape3D_pocong")
