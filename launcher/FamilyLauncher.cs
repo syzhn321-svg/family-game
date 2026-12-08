@@ -1365,7 +1365,7 @@ namespace FamilyLauncherApp
             FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(700, 428);
+            ClientSize = new Size(700, 442);
             BackColor = _bgDeep;
             ForeColor = Color.FromArgb(236, 236, 240);
             Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
@@ -1671,13 +1671,14 @@ namespace FamilyLauncherApp
             // Status / Hover Tooltip & Minimal Progress Bar
             _statusLabel = new Label();
             _statusLabel.Text = _defaultStatusText;
-            _statusLabel.Bounds = new Rectangle(leftMargin, bodyBottom - 34, leftColW, 18);
+            _statusLabel.Bounds = new Rectangle(leftMargin, bodyBottom - 50, leftColW, 40);
+            _statusLabel.TextAlign = ContentAlignment.TopLeft;
             _statusLabel.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
             _statusLabel.ForeColor = Color.FromArgb(156, 156, 166);
             Controls.Add(_statusLabel);
 
             _progressBar = new VhsProgressBar();
-            _progressBar.Bounds = new Rectangle(leftMargin, bodyBottom - 8, leftColW, 4);
+            _progressBar.Bounds = new Rectangle(leftMargin, bodyBottom - 4, leftColW, 4);
             _progressBar.Visible = false;
             Controls.Add(_progressBar);
 
