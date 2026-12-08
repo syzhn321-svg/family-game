@@ -8,12 +8,20 @@ using System.Drawing.Text;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Family Launcher")]
+[assembly: AssemblyDescription("PC Launcher and Updater for Family")]
+[assembly: AssemblyProduct("Family")]
+[assembly: AssemblyCompany("Family Project")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 
 namespace FamilyLauncherApp
 {
@@ -28,16 +36,11 @@ namespace FamilyLauncherApp
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
 
             string previewOutPath = null;
-            bool skipSelfUpdate = false;
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "--self-test", StringComparison.OrdinalIgnoreCase))
                 {
                     return RunSelfTest() ? 0 : 1;
-                }
-                if (string.Equals(args[i], "--skip-self-update", StringComparison.OrdinalIgnoreCase))
-                {
-                    skipSelfUpdate = true;
                 }
                 if (string.Equals(args[i], "--render-preview", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                 {
@@ -61,8 +64,7 @@ namespace FamilyLauncherApp
                 return RenderPreviewPng(previewOutPath) ? 0 : 1;
             }
 
-            LauncherLogic.CleanupStaleLauncherFiles(Application.ExecutablePath);
-            Application.Run(new LauncherForm(false, skipSelfUpdate));
+            Application.Run(new LauncherForm(false));
             return 0;
         }
 
@@ -75,7 +77,7 @@ namespace FamilyLauncherApp
                 {
                     Directory.CreateDirectory(dir);
                 }
-                using (LauncherForm form = new LauncherForm(true, true))
+                using (LauncherForm form = new LauncherForm(true))
                 {
                     form.StartPosition = FormStartPosition.Manual;
                     form.Location = new Point(-20000, -20000);
@@ -109,14 +111,12 @@ namespace FamilyLauncherApp
                 cfg.PlayerName = "TestSurvivor";
                 cfg.InstallDir = "C:/Games/Family House";
                 cfg.InstalledVersion = "v0.2.0-pre-alpha";
-                cfg.LauncherAssetId = "849104740";
                 cfg.Save(cfgPath);
 
                 LauncherConfig loaded = LauncherConfig.Load(cfgPath);
                 if (loaded.PlayerName != cfg.PlayerName ||
                     loaded.InstallDir != cfg.InstallDir ||
-                    loaded.InstalledVersion != cfg.InstalledVersion ||
-                    loaded.LauncherAssetId != cfg.LauncherAssetId)
+                    loaded.InstalledVersion != cfg.InstalledVersion)
                 {
                     Console.Error.WriteLine("Config round-trip mismatch.");
                     return false;
@@ -127,8 +127,6 @@ namespace FamilyLauncherApp
                 if (parsed == null ||
                     parsed.TagName != "v0.2.0-pre-alpha" ||
                     parsed.ZipUrl != "https://example.com/win.zip" ||
-                    parsed.LauncherUrl != "https://example.com/FamilyLauncher.exe" ||
-                    parsed.LauncherAssetId != "849104740" ||
                     parsed.LauncherSize != 37888 ||
                     parsed.LauncherSha256 != "aabbccdd")
                 {
@@ -136,70 +134,32 @@ namespace FamilyLauncherApp
                     return false;
                 }
 
-                // Self-update SHA-256 & swap tests
-                string exeDir = Path.Combine(tempDir, "launcher_swap");
-                Directory.CreateDirectory(exeDir);
-                string curExe = Path.Combine(exeDir, "FamilyLauncher.exe");
-                string newExe = curExe + ".new";
-                string badExe = curExe + ".bad";
-
-                byte[] oldBytes = new byte[4500];
-                oldBytes[0] = (byte)'M';
-                oldBytes[1] = (byte)'Z';
-                oldBytes[10] = 1;
-                File.WriteAllBytes(curExe, oldBytes);
-
-                byte[] newBytes = new byte[4600];
-                newBytes[0] = (byte)'M';
-                newBytes[1] = (byte)'Z';
-                newBytes[10] = 2;
-                File.WriteAllBytes(newExe, newBytes);
-
-                byte[] badBytes = new byte[4600];
-                badBytes[0] = (byte)'N';
-                badBytes[1] = (byte)'O';
-                File.WriteAllBytes(badExe, badBytes);
+                // Read-only launcher SHA-256 detection test
+                string hashDir = Path.Combine(tempDir, "launcher_hash");
+                Directory.CreateDirectory(hashDir);
+                string curExe = Path.Combine(hashDir, "FamilyLauncher.exe");
+                byte[] sampleBytes = new byte[4500];
+                sampleBytes[0] = 77;
+                sampleBytes[1] = 90;
+                sampleBytes[10] = 1;
+                File.WriteAllBytes(curExe, sampleBytes);
 
                 string curHash = LauncherLogic.ComputeFileSha256(curExe);
-                string newHash = LauncherLogic.ComputeFileSha256(newExe);
-
                 ReleaseInfo matchInfo = new ReleaseInfo();
-                matchInfo.LauncherUrl = "https://example.com/FamilyLauncher.exe";
-                matchInfo.LauncherAssetId = "900";
-                matchInfo.LauncherSize = oldBytes.Length;
+                matchInfo.LauncherSize = sampleBytes.Length;
                 matchInfo.LauncherSha256 = curHash;
-                if (LauncherLogic.NeedsLauncherSelfUpdate(curExe, matchInfo, ""))
+                if (LauncherLogic.IsNewerLauncherAvailable(curExe, matchInfo))
                 {
-                    Console.Error.WriteLine("Self-update triggered unexpectedly when SHA-256 matched.");
+                    Console.Error.WriteLine("Launcher update check triggered unexpectedly when SHA-256 matched.");
                     return false;
                 }
 
-                ReleaseInfo updateInfo = new ReleaseInfo();
-                updateInfo.LauncherUrl = "https://example.com/FamilyLauncher.exe";
-                updateInfo.LauncherAssetId = "901";
-                updateInfo.LauncherSize = newBytes.Length;
-                updateInfo.LauncherSha256 = newHash;
-                if (!LauncherLogic.NeedsLauncherSelfUpdate(curExe, updateInfo, "900"))
+                ReleaseInfo diffInfo = new ReleaseInfo();
+                diffInfo.LauncherSize = 4600;
+                diffInfo.LauncherSha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+                if (!LauncherLogic.IsNewerLauncherAvailable(curExe, diffInfo))
                 {
-                    Console.Error.WriteLine("Self-update failed to detect SHA-256 difference.");
-                    return false;
-                }
-
-                if (LauncherLogic.SwapLauncherExecutable(curExe, badExe, updateInfo))
-                {
-                    Console.Error.WriteLine("Swap accepted invalid non-MZ file.");
-                    return false;
-                }
-
-                if (!LauncherLogic.SwapLauncherExecutable(curExe, newExe, updateInfo))
-                {
-                    Console.Error.WriteLine("Swap rejected valid new launcher executable.");
-                    return false;
-                }
-
-                if (!string.Equals(LauncherLogic.ComputeFileSha256(curExe), newHash, StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.Error.WriteLine("Swapped executable SHA-256 mismatch.");
+                    Console.Error.WriteLine("Launcher update check failed to detect SHA-256 difference.");
                     return false;
                 }
 
@@ -248,8 +208,6 @@ namespace FamilyLauncherApp
         public string TagName = "";
         public string HtmlUrl = "";
         public string ZipUrl = "";
-        public string LauncherUrl = "";
-        public string LauncherAssetId = "";
         public long LauncherSize = 0;
         public string LauncherSha256 = "";
     }
@@ -259,7 +217,6 @@ namespace FamilyLauncherApp
         public string PlayerName = "";
         public string InstallDir = "";
         public string InstalledVersion = "";
-        public string LauncherAssetId = "";
 
         public static LauncherConfig Load(string cfgPath)
         {
@@ -300,7 +257,6 @@ namespace FamilyLauncherApp
                     if (key == "player_name") cfg.PlayerName = val;
                     else if (key == "install_dir") cfg.InstallDir = val;
                     else if (key == "installed_version") cfg.InstalledVersion = val;
-                    else if (key == "launcher_asset_id") cfg.LauncherAssetId = val;
                 }
             }
             catch
@@ -322,7 +278,6 @@ namespace FamilyLauncherApp
             sb.Append("player_name=").AppendLine(QuoteCfgValue(PlayerName ?? ""));
             sb.Append("install_dir=").AppendLine(QuoteCfgValue((InstallDir ?? "").Replace('\\', '/')));
             sb.Append("installed_version=").AppendLine(QuoteCfgValue(InstalledVersion ?? ""));
-            sb.Append("launcher_asset_id=").AppendLine(QuoteCfgValue(LauncherAssetId ?? ""));
             File.WriteAllText(cfgPath, sb.ToString(), new UTF8Encoding(false));
         }
 
@@ -351,50 +306,6 @@ namespace FamilyLauncherApp
         public const string GameExeName = "Family.exe";
         public const string LauncherExeName = "FamilyLauncher.exe";
 
-        public static void CleanupStaleLauncherFiles(string currentExePath)
-        {
-            if (string.IsNullOrEmpty(currentExePath)) return;
-            string[] stale = new string[] { currentExePath + ".old", currentExePath + ".new" };
-            for (int i = 0; i < stale.Length; i++)
-            {
-                string path = stale[i];
-                if (!File.Exists(path)) continue;
-                try
-                {
-                    File.Delete(path);
-                }
-                catch
-                {
-                    try
-                    {
-                        Thread.Sleep(150);
-                        if (File.Exists(path)) File.Delete(path);
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
-        }
-
-        public static bool CanWriteDirectory(string dirPath)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(dirPath) || !Directory.Exists(dirPath)) return false;
-                string probe = Path.Combine(dirPath, ".write_probe_" + Guid.NewGuid().ToString("N"));
-                using (FileStream fs = File.Create(probe))
-                {
-                }
-                File.Delete(probe);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
         public static string ComputeFileSha256(string filePath)
         {
             using (SHA256 sha = SHA256.Create())
@@ -410,13 +321,9 @@ namespace FamilyLauncherApp
             }
         }
 
-        public static bool NeedsLauncherSelfUpdate(string currentExePath, ReleaseInfo info, string savedAssetId)
+        public static bool IsNewerLauncherAvailable(string currentExePath, ReleaseInfo info)
         {
-            if (info == null || string.IsNullOrEmpty(info.LauncherUrl) || string.IsNullOrEmpty(currentExePath))
-            {
-                return false;
-            }
-            if (!File.Exists(currentExePath))
+            if (info == null || string.IsNullOrEmpty(currentExePath) || !File.Exists(currentExePath))
             {
                 return false;
             }
@@ -432,10 +339,6 @@ namespace FamilyLauncherApp
                     return false;
                 }
             }
-            if (!string.IsNullOrEmpty(info.LauncherAssetId) && !string.IsNullOrEmpty(savedAssetId))
-            {
-                return !string.Equals(info.LauncherAssetId, savedAssetId, StringComparison.Ordinal);
-            }
             if (info.LauncherSize > 0)
             {
                 try
@@ -448,81 +351,6 @@ namespace FamilyLauncherApp
                 }
             }
             return false;
-        }
-
-        public static bool SwapLauncherExecutable(string currentExePath, string downloadedNewPath, ReleaseInfo info)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(currentExePath) || string.IsNullOrEmpty(downloadedNewPath))
-                {
-                    return false;
-                }
-                if (!File.Exists(downloadedNewPath))
-                {
-                    return false;
-                }
-
-                FileInfo fi = new FileInfo(downloadedNewPath);
-                if (fi.Length < 4096)
-                {
-                    return false;
-                }
-                if (info != null && info.LauncherSize > 0 && fi.Length != info.LauncherSize)
-                {
-                    return false;
-                }
-
-                using (FileStream fs = new FileStream(downloadedNewPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                {
-                    int b0 = fs.ReadByte();
-                    int b1 = fs.ReadByte();
-                    if (b0 != 'M' || b1 != 'Z')
-                    {
-                        return false;
-                    }
-                }
-
-                if (info != null && !string.IsNullOrEmpty(info.LauncherSha256))
-                {
-                    string gotHash = ComputeFileSha256(downloadedNewPath);
-                    if (!string.Equals(gotHash, info.LauncherSha256, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return false;
-                    }
-                }
-
-                string oldPath = currentExePath + ".old";
-                if (File.Exists(oldPath))
-                {
-                    File.Delete(oldPath);
-                }
-
-                File.Move(currentExePath, oldPath);
-                try
-                {
-                    File.Move(downloadedNewPath, currentExePath);
-                }
-                catch
-                {
-                    try
-                    {
-                        if (!File.Exists(currentExePath) && File.Exists(oldPath))
-                        {
-                            File.Move(oldPath, currentExePath);
-                        }
-                    }
-                    catch
-                    {
-                    }
-                    return false;
-                }
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         public static string GetBaseDir()
@@ -635,8 +463,6 @@ namespace FamilyLauncherApp
                         }
                         if (string.Equals(assetName, LauncherExeName, StringComparison.OrdinalIgnoreCase))
                         {
-                            info.LauncherUrl = GetDictString(asset, "browser_download_url");
-                            info.LauncherAssetId = GetDictString(asset, "id");
                             object sizeObj;
                             if (asset.TryGetValue("size", out sizeObj) && sizeObj != null)
                             {
@@ -1235,7 +1061,6 @@ namespace FamilyLauncherApp
         private const int EM_SETCUEBANNER = 0x1501;
 
         private readonly bool _previewMode;
-        private readonly bool _skipSelfUpdate;
         private System.Windows.Forms.Timer _vhsTimer;
         private int _tickCount = 0;
         private bool _recDotVisible = true;
@@ -1254,17 +1079,17 @@ namespace FamilyLauncherApp
         private BwButton _playBtn;
         private BwButton _checkBtn;
         private BwButton _openFolderBtn;
+        private BwButton _getLauncherBtn;
 
         private string _customInstallDir = "";
         private string _installedVersion = "";
-        private string _launcherAssetId = "";
         private string _remoteVersion = "";
         private string _remoteZipUrl = "";
         private string _remoteHtmlUrl = "";
         private bool _isChecking = false;
         private bool _isDownloading = false;
-        private bool _isUpdatingLauncher = false;
         private bool _updateNeeded = false;
+        private bool _launcherUpdateAvailable = false;
         private bool _launchAfterInstall = false;
         private bool _loadingUi = true;
 
@@ -1274,10 +1099,9 @@ namespace FamilyLauncherApp
         private readonly Color _borderDim = Color.FromArgb(90, 90, 96);
         private readonly Color _borderBright = Color.FromArgb(245, 245, 248);
 
-        public LauncherForm(bool previewMode, bool skipSelfUpdate)
+        public LauncherForm(bool previewMode)
         {
             _previewMode = previewMode;
-            _skipSelfUpdate = skipSelfUpdate;
             Text = "FAMILY // PC LAUNCHER";
             FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = false;
@@ -1340,7 +1164,7 @@ namespace FamilyLauncherApp
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Escape && !_isDownloading && !_isUpdatingLauncher)
+            if (e.KeyCode == Keys.Escape && !_isDownloading)
             {
                 Close();
                 e.Handled = true;
@@ -1410,7 +1234,7 @@ namespace FamilyLauncherApp
                 }
                 if (_cassettePanel != null)
                 {
-                    if (_isDownloading || _isUpdatingLauncher)
+                    if (_isDownloading)
                     {
                         _cassettePanel.AdvanceReels(9.0f);
                     }
@@ -1448,7 +1272,7 @@ namespace FamilyLauncherApp
             {
                 Graphics g = pe.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                Color dotCol = (_isDownloading || _isUpdatingLauncher)
+                Color dotCol = _isDownloading
                     ? Color.FromArgb(245, 245, 245)
                     : (_recDotVisible ? Color.FromArgb(220, 38, 38) : Color.FromArgb(68, 18, 18));
                 using (SolidBrush dotBrush = new SolidBrush(dotCol))
@@ -1504,7 +1328,7 @@ namespace FamilyLauncherApp
             closeBtn.Bounds = new Rectangle(_headerBar.Width - 34, 7, 26, 24);
             closeBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
             closeBtn.DrawBrackets = false;
-            closeBtn.Click += delegate { if (!_isDownloading && !_isUpdatingLauncher) Close(); };
+            closeBtn.Click += delegate { if (!_isDownloading) Close(); };
             _headerBar.Controls.Add(closeBtn);
 
             int bodyTop = _headerBar.Bottom + 16;
@@ -1639,12 +1463,21 @@ namespace FamilyLauncherApp
             _openFolderBtn.Click += delegate { OnOpenFolderPressed(); };
             Controls.Add(_openFolderBtn);
 
+            _getLauncherBtn = new BwButton();
+            _getLauncherBtn.BracketArm = 9;
+            _getLauncherBtn.Text = "GET LAUNCHER";
+            _getLauncherBtn.Bounds = new Rectangle(rightColX, bodyTop + 172, rightColW, 42);
+            _getLauncherBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
+            _getLauncherBtn.Visible = false;
+            _getLauncherBtn.Click += delegate { OnGetLauncherPressed(); };
+            Controls.Add(_getLauncherBtn);
+
             BwButton ejectBtn = new BwButton();
             ejectBtn.BracketArm = 9;
             ejectBtn.Text = "EJECT";
             ejectBtn.Bounds = new Rectangle(rightColX, bodyBottom - 42, rightColW, 42);
             ejectBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
-            ejectBtn.Click += delegate { if (!_isDownloading && !_isUpdatingLauncher) Close(); };
+            ejectBtn.Click += delegate { if (!_isDownloading) Close(); };
             Controls.Add(ejectBtn);
 
             AcceptButton = _playBtn;
@@ -1659,7 +1492,6 @@ namespace FamilyLauncherApp
             }
             _customInstallDir = cfg.InstallDir;
             _installedVersion = cfg.InstalledVersion;
-            _launcherAssetId = cfg.LauncherAssetId;
         }
 
         private void SaveConfig()
@@ -1668,7 +1500,6 @@ namespace FamilyLauncherApp
             cfg.PlayerName = _nameInput != null ? _nameInput.Text.Trim() : "";
             cfg.InstallDir = _customInstallDir;
             cfg.InstalledVersion = _installedVersion;
-            cfg.LauncherAssetId = _launcherAssetId;
             cfg.Save(LauncherLogic.GetConfigPath());
         }
 
@@ -1704,13 +1535,19 @@ namespace FamilyLauncherApp
             if (_checkBtn != null)
             {
                 _checkBtn.Visible = exeExists;
-                _checkBtn.Enabled = !_isChecking && !_isDownloading && !_isUpdatingLauncher;
+                _checkBtn.Enabled = !_isChecking && !_isDownloading;
                 _openFolderBtn.Top = exeExists ? (_checkBtn.Bottom + 10) : (_playBtn.Bottom + 12);
+            }
+
+            if (_getLauncherBtn != null)
+            {
+                _getLauncherBtn.Visible = _launcherUpdateAvailable && !string.IsNullOrEmpty(_remoteHtmlUrl);
+                _getLauncherBtn.Top = _openFolderBtn.Bottom + 10;
             }
 
             if (_recLabel != null)
             {
-                if (_isDownloading || _isUpdatingLauncher)
+                if (_isDownloading)
                 {
                     _recLabel.Text = "LOAD //  SP  CH-03";
                 }
@@ -1722,13 +1559,6 @@ namespace FamilyLauncherApp
                 {
                     _recLabel.Text = "REC  //  SP  CH-03";
                 }
-            }
-
-            if (_isUpdatingLauncher)
-            {
-                _playBtn.Enabled = false;
-                _playBtn.Text = "UPDATING DECK...";
-                return;
             }
 
             if (_isDownloading)
@@ -1755,7 +1585,7 @@ namespace FamilyLauncherApp
 
         private void OnBrowsePressed()
         {
-            if (_isDownloading || _isUpdatingLauncher) return;
+            if (_isDownloading) return;
             using (FolderBrowserDialog dlg = new FolderBrowserDialog())
             {
                 dlg.Description = "Select Game Install Folder";
@@ -1807,7 +1637,7 @@ namespace FamilyLauncherApp
 
         private void CheckForUpdates()
         {
-            if (_isDownloading || _isUpdatingLauncher || _isChecking) return;
+            if (_isDownloading || _isChecking) return;
             _isChecking = true;
             UpdateLaunchButtonText();
             _statusLabel.Text = "SCANNING GITHUB RELEASE FEED...";
@@ -1877,19 +1707,23 @@ namespace FamilyLauncherApp
             _remoteVersion = info.TagName;
             _remoteHtmlUrl = info.HtmlUrl;
             _remoteZipUrl = info.ZipUrl;
-
-            if (!_skipSelfUpdate && !_previewMode)
-            {
-                string exePath = Application.ExecutablePath;
-                string exeDir = Path.GetDirectoryName(exePath);
-                if (LauncherLogic.NeedsLauncherSelfUpdate(exePath, info, _launcherAssetId) && LauncherLogic.CanWriteDirectory(exeDir))
-                {
-                    StartLauncherSelfUpdate(info);
-                    return;
-                }
-            }
+            _launcherUpdateAvailable = LauncherLogic.IsNewerLauncherAvailable(Application.ExecutablePath, info);
 
             ApplyGameUpdateStatus();
+        }
+
+        private void OnGetLauncherPressed()
+        {
+            if (!string.IsNullOrEmpty(_remoteHtmlUrl))
+            {
+                try
+                {
+                    Process.Start(_remoteHtmlUrl);
+                }
+                catch
+                {
+                }
+            }
         }
 
         private void ApplyGameUpdateStatus()
@@ -1907,108 +1741,16 @@ namespace FamilyLauncherApp
             {
                 _statusLabel.Text = string.Format("NEW TAPE AVAILABLE: {0}", _remoteVersion);
             }
+            else if (_launcherUpdateAvailable && !string.IsNullOrEmpty(_remoteHtmlUrl))
+            {
+                _statusLabel.Text = "NEW LAUNCHER ON GITHUB // CLICK GET LAUNCHER.";
+            }
             else
             {
                 string shown = !string.IsNullOrEmpty(_installedVersion) ? _installedVersion : _remoteVersion;
                 _statusLabel.Text = string.Format("TAPE UP TO DATE ({0}).", shown);
             }
             UpdateLaunchButtonText();
-        }
-
-        private void StartLauncherSelfUpdate(ReleaseInfo info)
-        {
-            _isUpdatingLauncher = true;
-            if (_browseBtn != null) _browseBtn.Enabled = false;
-            _progressBar.Value = 0f;
-            _progressBar.Visible = true;
-            UpdateLaunchButtonText();
-            _statusLabel.Text = "UPDATING LAUNCHER...";
-
-            string currentExe = Application.ExecutablePath;
-            string newPath = currentExe + ".new";
-
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                bool swapped = false;
-                try
-                {
-                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(info.LauncherUrl);
-                    req.Method = "GET";
-                    req.UserAgent = "FamilyLauncher/2.0";
-                    req.AllowAutoRedirect = true;
-                    req.Timeout = 20000;
-                    req.ReadWriteTimeout = 30000;
-
-                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-                    {
-                        int code = (int)resp.StatusCode;
-                        if (code >= 200 && code < 400)
-                        {
-                            long total = resp.ContentLength;
-                            long got = 0;
-                            byte[] buffer = new byte[32768];
-                            using (Stream remoteStream = resp.GetResponseStream())
-                            using (FileStream fs = new FileStream(newPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                            {
-                                int read;
-                                while ((read = remoteStream.Read(buffer, 0, buffer.Length)) > 0)
-                                {
-                                    fs.Write(buffer, 0, read);
-                                    got += read;
-                                    if (total > 0)
-                                    {
-                                        float pct = (float)((double)got / (double)total * 100.0);
-                                        SafeUiInvoke(delegate { _progressBar.Value = pct; });
-                                    }
-                                }
-                            }
-                            swapped = LauncherLogic.SwapLauncherExecutable(currentExe, newPath, info);
-                        }
-                    }
-                }
-                catch
-                {
-                    swapped = false;
-                }
-
-                if (!swapped)
-                {
-                    try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
-                }
-
-                SafeUiInvoke(delegate
-                {
-                    OnLauncherSelfUpdateFinished(swapped, info.LauncherAssetId);
-                });
-            });
-        }
-
-        private void OnLauncherSelfUpdateFinished(bool swapped, string newAssetId)
-        {
-            _isUpdatingLauncher = false;
-            _progressBar.Visible = false;
-            if (_browseBtn != null) _browseBtn.Enabled = true;
-
-            if (swapped)
-            {
-                _launcherAssetId = newAssetId ?? "";
-                SaveConfig();
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo();
-                    psi.FileName = Application.ExecutablePath;
-                    psi.Arguments = "--skip-self-update";
-                    psi.WorkingDirectory = Path.GetDirectoryName(Application.ExecutablePath);
-                    Process.Start(psi);
-                    Close();
-                    return;
-                }
-                catch
-                {
-                }
-            }
-
-            ApplyGameUpdateStatus();
         }
 
         private void OnLaunchPressed()

@@ -39,13 +39,18 @@ foreach ($r in $refs) {
 }
 
 $srcFile = Join-Path $scriptDir "FamilyLauncher.cs"
+$manifestFile = Join-Path $scriptDir "FamilyLauncher.manifest"
 $argsList = @(
     "/nologo",
     "/target:winexe",
     "/optimize+",
     "/platform:anycpu",
     "/out:`"$OutPath`""
-) + $refArgs + @("`"$srcFile`"")
+)
+if (Test-Path $manifestFile) {
+    $argsList += "/win32manifest:`"$manifestFile`""
+}
+$argsList += $refArgs + @("`"$srcFile`"")
 
 Write-Host "Compiling $srcFile -> $OutPath using $csc"
 $proc = Start-Process -FilePath $csc -ArgumentList $argsList -Wait -PassThru -NoNewWindow
