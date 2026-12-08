@@ -77,6 +77,8 @@ var local_settings: Dictionary = {
 	"touch_size": "Normal",         # "Small", "Normal", "Large"
 	"render_scale_preset": "Normal",# "Native", "High", "Normal", "Low"
 	"vhs_preset": "Normal",         # "Off", "Light", "Normal", "Heavy"
+	"display_mode": 0,              # 0 = Windowed, 1 = Fullscreen, 2 = Exclusive Fullscreen
+	"vsync_enabled": true,          # Desktop VSync toggle
 	"signaling_url": "wss://family-server-srkg.onrender.com",
 	"mic_threshold": -36.0,         # VAD activation threshold in dB (-60.0 to 0.0)
 	"mic_sensitivity": 1.0,         # Speech volume boost factor (0.4 to 2.5)
@@ -98,6 +100,8 @@ func save_local_settings() -> void:
 	cfg.set_value("gameplay", "mic_sensitivity", float(local_settings.get("mic_sensitivity", 1.0)))
 	cfg.set_value("gameplay", "mic_calibrated", bool(local_settings.get("mic_calibrated", false)))
 	cfg.set_value("gameplay", "skip_startup_mic_calib", bool(local_settings.get("skip_startup_mic_calib", false)))
+	cfg.set_value("display", "display_mode", clampi(int(local_settings.get("display_mode", 0)), 0, 2))
+	cfg.set_value("display", "vsync_enabled", bool(local_settings.get("vsync_enabled", true)))
 	cfg.set_value("network", "signaling_url", local_settings.get("signaling_url", ""))
 	cfg.save(SETTINGS_FILE_PATH)
 
@@ -121,6 +125,8 @@ func load_local_settings() -> void:
 		local_settings["mic_sensitivity"] = float(cfg.get_value("gameplay", "mic_sensitivity", 1.0))
 		local_settings["mic_calibrated"] = bool(cfg.get_value("gameplay", "mic_calibrated", false))
 		local_settings["skip_startup_mic_calib"] = bool(cfg.get_value("gameplay", "skip_startup_mic_calib", false))
+		local_settings["display_mode"] = clampi(int(cfg.get_value("display", "display_mode", 0)), 0, 2)
+		local_settings["vsync_enabled"] = bool(cfg.get_value("display", "vsync_enabled", true))
 		local_settings["signaling_url"] = str(cfg.get_value("network", "signaling_url", ""))
 	ui_profile_changed.emit(is_mobile_ui())
 
@@ -175,6 +181,23 @@ func set_vhs_preset(preset: String) -> void:
 	save_local_settings()
 	visual_presets_changed.emit()
 
+
+func apply_desktop_display_settings() -> void:
+	if is_mobile_os():
+		return
+	var mode_idx := clampi(int(local_settings.get("display_mode", 0)), 0, 2)
+	match mode_idx:
+		0:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		1:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		2:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		_:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	var vsync_on := bool(local_settings.get("vsync_enabled", true))
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync_on else DisplayServer.VSYNC_DISABLED)
+
 # --- LAN Discovery State ---
 var broadcaster: PacketPeerUDP = null
 var listener: PacketPeerUDP = null
@@ -187,6 +210,7 @@ var server_broadcast_name: String = "Family House"
 func _ready() -> void:
 	Engine.max_fps = 60
 	load_local_settings()
+	apply_desktop_display_settings()
 	if OS.get_name() == "Android":
 		OS.request_permissions()
 	get_tree().set_auto_accept_quit(false)

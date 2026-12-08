@@ -20,8 +20,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("PC Launcher and Updater for Family")]
 [assembly: AssemblyProduct("Family")]
 [assembly: AssemblyCompany("Family Project")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyFileVersion("0.2.1.0")]
 
 namespace FamilyLauncherApp
 {
@@ -36,6 +36,7 @@ namespace FamilyLauncherApp
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
 
             string previewOutPath = null;
+            bool previewOptions = false;
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "--self-test", StringComparison.OrdinalIgnoreCase))
@@ -45,6 +46,11 @@ namespace FamilyLauncherApp
                 if (string.Equals(args[i], "--render-preview", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                 {
                     previewOutPath = args[i + 1];
+                }
+                if (string.Equals(args[i], "--render-preview-options", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    previewOutPath = args[i + 1];
+                    previewOptions = true;
                 }
             }
 
@@ -61,14 +67,14 @@ namespace FamilyLauncherApp
 
             if (!string.IsNullOrEmpty(previewOutPath))
             {
-                return RenderPreviewPng(previewOutPath) ? 0 : 1;
+                return RenderPreviewPng(previewOutPath, previewOptions) ? 0 : 1;
             }
 
-            Application.Run(new LauncherForm(false));
+            Application.Run(new LauncherForm(false, false));
             return 0;
         }
 
-        private static bool RenderPreviewPng(string outPath)
+        private static bool RenderPreviewPng(string outPath, bool showOptions)
         {
             try
             {
@@ -77,7 +83,7 @@ namespace FamilyLauncherApp
                 {
                     Directory.CreateDirectory(dir);
                 }
-                using (LauncherForm form = new LauncherForm(true))
+                using (LauncherForm form = new LauncherForm(true, showOptions))
                 {
                     form.StartPosition = FormStartPosition.Manual;
                     form.Location = new Point(-20000, -20000);
@@ -189,6 +195,40 @@ namespace FamilyLauncherApp
                     return false;
                 }
 
+                // Shared settings.cfg section-preserving round-trip test
+                string settingsPath = Path.Combine(tempDir, "settings.cfg");
+                string seedCfg = "[gameplay]\r\n\r\nvoice_mode=\"open_mic\"\r\nrender_scale_preset=\"Low\"\r\nmic_threshold=-15.0\r\n\r\n[network]\r\n\r\nsignaling_url=\"wss://example.org\"\r\n";
+                File.WriteAllText(settingsPath, seedCfg, new UTF8Encoding(false));
+
+                SharedGameSettings sg = SharedGameSettings.Load(settingsPath);
+                if (sg.RenderScalePreset != "Low" || sg.DisplayMode != 0 || !sg.VsyncEnabled)
+                {
+                    Console.Error.WriteLine("Shared settings initial load failed.");
+                    return false;
+                }
+
+                sg.DisplayMode = 1;
+                sg.VsyncEnabled = false;
+                sg.RenderScalePreset = "High";
+                sg.VhsPreset = "Light";
+                sg.SavePreservingOtherKeys(settingsPath);
+
+                SharedGameSettings sg2 = SharedGameSettings.Load(settingsPath);
+                if (sg2.DisplayMode != 1 || sg2.VsyncEnabled || sg2.RenderScalePreset != "High" || sg2.VhsPreset != "Light")
+                {
+                    Console.Error.WriteLine("Shared settings save/reload mismatch.");
+                    return false;
+                }
+
+                string rawSaved = File.ReadAllText(settingsPath, Encoding.UTF8);
+                if (!rawSaved.Contains("voice_mode=\"open_mic\"") ||
+                    !rawSaved.Contains("mic_threshold=-15.0") ||
+                    !rawSaved.Contains("signaling_url=\"wss://example.org\""))
+                {
+                    Console.Error.WriteLine("Shared settings save clobbered unrelated keys.");
+                    return false;
+                }
+
                 return true;
             }
             catch (Exception ex)
@@ -294,6 +334,226 @@ namespace FamilyLauncherApp
                 return inner.Replace("\\\"", "\"").Replace("\\\\", "\\");
             }
             return raw;
+        }
+    }
+
+    internal sealed class SharedGameSettings
+    {
+        public int DisplayMode = 0;
+        public bool VsyncEnabled = true;
+        public string RenderScalePreset = "Normal";
+        public string VhsPreset = "Normal";
+
+        public static string GetSharedSettingsPath()
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(Path.Combine(Path.Combine(Path.Combine(appData, "Godot"), "app_userdata"), "Family"), "settings.cfg");
+        }
+
+        public static SharedGameSettings Load(string path)
+        {
+            SharedGameSettings s = new SharedGameSettings();
+            if (!File.Exists(path))
+            {
+                return s;
+            }
+
+            try
+            {
+                string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+                string section = "";
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string trimmed = lines[i].Trim();
+                    if (trimmed.Length == 0 || trimmed.StartsWith(";") || trimmed.StartsWith("#"))
+                    {
+                        continue;
+                    }
+                    if (trimmed.StartsWith("[") && trimmed.EndsWith("]"))
+                    {
+                        section = trimmed.Substring(1, trimmed.Length - 2).Trim().ToLowerInvariant();
+                        continue;
+                    }
+                    int eq = trimmed.IndexOf('=');
+                    if (eq <= 0)
+                    {
+                        continue;
+                    }
+                    string key = trimmed.Substring(0, eq).Trim();
+                    string rawVal = trimmed.Substring(eq + 1).Trim();
+                    string val = StripQuotes(rawVal);
+
+                    if (section == "display")
+                    {
+                        if (key == "display_mode")
+                        {
+                            int modeVal;
+                            if (int.TryParse(val, out modeVal) && modeVal >= 0 && modeVal <= 2)
+                            {
+                                s.DisplayMode = modeVal;
+                            }
+                        }
+                        else if (key == "vsync_enabled")
+                        {
+                            s.VsyncEnabled = !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase);
+                        }
+                    }
+                    else if (section == "gameplay")
+                    {
+                        if (key == "render_scale_preset" && IsValidScalePreset(val))
+                        {
+                            s.RenderScalePreset = NormalizeScalePreset(val);
+                        }
+                        else if (key == "vhs_preset" && IsValidVhsPreset(val))
+                        {
+                            s.VhsPreset = NormalizeVhsPreset(val);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return s;
+        }
+
+        public void SavePreservingOtherKeys(string path)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            Dictionary<string, string> displayUpdates = new Dictionary<string, string>(StringComparer.Ordinal);
+            displayUpdates["display_mode"] = Math.Max(0, Math.Min(2, DisplayMode)).ToString();
+            displayUpdates["vsync_enabled"] = VsyncEnabled ? "true" : "false";
+
+            Dictionary<string, string> gameplayUpdates = new Dictionary<string, string>(StringComparer.Ordinal);
+            gameplayUpdates["render_scale_preset"] = "\"" + NormalizeScalePreset(RenderScalePreset) + "\"";
+            gameplayUpdates["vhs_preset"] = "\"" + NormalizeVhsPreset(VhsPreset) + "\"";
+
+            List<string> lines = File.Exists(path)
+                ? new List<string>(File.ReadAllLines(path, Encoding.UTF8))
+                : new List<string>();
+
+            UpdateOrInsertSection(lines, "gameplay", gameplayUpdates);
+            UpdateOrInsertSection(lines, "display", displayUpdates);
+
+            File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
+        }
+
+        private static void UpdateOrInsertSection(List<string> lines, string targetSection, Dictionary<string, string> updates)
+        {
+            int secHeaderIdx = -1;
+            int secEndIdx = lines.Count;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string trimmed = lines[i].Trim();
+                if (trimmed.StartsWith("[") && trimmed.EndsWith("]"))
+                {
+                    string name = trimmed.Substring(1, trimmed.Length - 2).Trim();
+                    if (secHeaderIdx != -1)
+                    {
+                        secEndIdx = i;
+                        break;
+                    }
+                    if (string.Equals(name, targetSection, StringComparison.OrdinalIgnoreCase))
+                    {
+                        secHeaderIdx = i;
+                    }
+                }
+            }
+
+            HashSet<string> handled = new HashSet<string>(StringComparer.Ordinal);
+            if (secHeaderIdx != -1)
+            {
+                for (int i = secHeaderIdx + 1; i < secEndIdx; i++)
+                {
+                    string trimmed = lines[i].Trim();
+                    if (trimmed.Length == 0 || trimmed.StartsWith(";") || trimmed.StartsWith("#"))
+                    {
+                        continue;
+                    }
+                    int eq = trimmed.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string key = trimmed.Substring(0, eq).Trim();
+                    string newVal;
+                    if (updates.TryGetValue(key, out newVal))
+                    {
+                        lines[i] = key + "=" + newVal;
+                        handled.Add(key);
+                    }
+                }
+
+                int insertAt = secEndIdx;
+                while (insertAt > secHeaderIdx + 1 && string.IsNullOrWhiteSpace(lines[insertAt - 1]))
+                {
+                    insertAt--;
+                }
+                foreach (KeyValuePair<string, string> kv in updates)
+                {
+                    if (!handled.Contains(kv.Key))
+                    {
+                        lines.Insert(insertAt, kv.Key + "=" + kv.Value);
+                        insertAt++;
+                    }
+                }
+            }
+            else
+            {
+                if (lines.Count > 0 && !string.IsNullOrWhiteSpace(lines[lines.Count - 1]))
+                {
+                    lines.Add("");
+                }
+                lines.Add("[" + targetSection + "]");
+                lines.Add("");
+                foreach (KeyValuePair<string, string> kv in updates)
+                {
+                    lines.Add(kv.Key + "=" + kv.Value);
+                }
+            }
+        }
+
+        private static string StripQuotes(string raw)
+        {
+            if (raw.Length >= 2 && raw[0] == '"' && raw[raw.Length - 1] == '"')
+            {
+                return raw.Substring(1, raw.Length - 2);
+            }
+            return raw;
+        }
+
+        private static bool IsValidScalePreset(string v)
+        {
+            return string.Equals(v, "Native", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(v, "High", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(v, "Normal", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(v, "Low", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string NormalizeScalePreset(string v)
+        {
+            if (string.Equals(v, "Native", StringComparison.OrdinalIgnoreCase)) return "Native";
+            if (string.Equals(v, "High", StringComparison.OrdinalIgnoreCase)) return "High";
+            if (string.Equals(v, "Low", StringComparison.OrdinalIgnoreCase)) return "Low";
+            return "Normal";
+        }
+
+        private static bool IsValidVhsPreset(string v)
+        {
+            return string.Equals(v, "Off", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(v, "Light", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(v, "Normal", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(v, "Heavy", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string NormalizeVhsPreset(string v)
+        {
+            if (string.Equals(v, "Off", StringComparison.OrdinalIgnoreCase)) return "Off";
+            if (string.Equals(v, "Light", StringComparison.OrdinalIgnoreCase)) return "Light";
+            if (string.Equals(v, "Heavy", StringComparison.OrdinalIgnoreCase)) return "Heavy";
+            return "Normal";
         }
     }
 
@@ -1070,16 +1330,28 @@ namespace FamilyLauncherApp
         private Label _clockLabel;
         private Label _versionLabel;
         private VhsCassettePanel _cassettePanel;
+        private BorderPanel _optionsPanel;
+        private Label _nameTitleLabel;
         private BorderPanel _nameFrame;
         private TextBox _nameInput;
+        private Label _installTitleLabel;
+        private BorderPanel _pathFrame;
         private TextBox _installPathInput;
         private BwButton _browseBtn;
         private Label _statusLabel;
         private VhsProgressBar _progressBar;
         private BwButton _playBtn;
+        private BwButton _optionsBtn;
         private BwButton _checkBtn;
         private BwButton _openFolderBtn;
         private BwButton _getLauncherBtn;
+
+        private SharedGameSettings _sharedSettings = new SharedGameSettings();
+        private BwButton[] _displayModeBtns;
+        private BwButton[] _vsyncBtns;
+        private BwButton[] _renderScaleBtns;
+        private BwButton[] _vhsPresetBtns;
+        private bool _showingOptions = false;
 
         private string _customInstallDir = "";
         private string _installedVersion = "";
@@ -1099,7 +1371,7 @@ namespace FamilyLauncherApp
         private readonly Color _borderDim = Color.FromArgb(90, 90, 96);
         private readonly Color _borderBright = Color.FromArgb(245, 245, 248);
 
-        public LauncherForm(bool previewMode)
+        public LauncherForm(bool previewMode, bool startInOptions)
         {
             _previewMode = previewMode;
             Text = "FAMILY // PC LAUNCHER";
@@ -1123,6 +1395,7 @@ namespace FamilyLauncherApp
 
             BuildUi();
             LoadConfig();
+            LoadSharedSettingsFromDisk();
             _loadingUi = false;
             RefreshInstalledState();
 
@@ -1130,6 +1403,10 @@ namespace FamilyLauncherApp
             {
                 _statusLabel.Text = "TAPE READY // INSERTED IN DRIVE";
                 _versionLabel.Text = string.IsNullOrEmpty(_installedVersion) ? "v0.2.0-pre-alpha" : _installedVersion;
+                if (startInOptions)
+                {
+                    SetOptionsView(true);
+                }
                 UpdateLaunchButtonText();
             }
             else
@@ -1351,12 +1628,12 @@ namespace FamilyLauncherApp
 
             // Call-Sign Input
             int nameLabelY = _cassettePanel.Bottom + 14;
-            Label nameTitle = new Label();
-            nameTitle.Text = "SURVIVOR CALL-SIGN";
-            nameTitle.Bounds = new Rectangle(leftMargin, nameLabelY, leftColW, 16);
-            nameTitle.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-            nameTitle.ForeColor = Color.FromArgb(186, 186, 192);
-            Controls.Add(nameTitle);
+            _nameTitleLabel = new Label();
+            _nameTitleLabel.Text = "SURVIVOR CALL-SIGN";
+            _nameTitleLabel.Bounds = new Rectangle(leftMargin, nameLabelY, leftColW, 16);
+            _nameTitleLabel.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
+            _nameTitleLabel.ForeColor = Color.FromArgb(186, 186, 192);
+            Controls.Add(_nameTitleLabel);
 
             _nameFrame = new BorderPanel();
             _nameFrame.Bounds = new Rectangle(leftMargin, nameLabelY + 19, leftColW, 38);
@@ -1391,30 +1668,30 @@ namespace FamilyLauncherApp
 
             // Install Location
             int installLabelY = _nameFrame.Bottom + 12;
-            Label installTitle = new Label();
-            installTitle.Text = "TAPE DRIVE LOCATION";
-            installTitle.Bounds = new Rectangle(leftMargin, installLabelY, leftColW, 16);
-            installTitle.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-            installTitle.ForeColor = Color.FromArgb(186, 186, 192);
-            Controls.Add(installTitle);
+            _installTitleLabel = new Label();
+            _installTitleLabel.Text = "TAPE DRIVE LOCATION";
+            _installTitleLabel.Bounds = new Rectangle(leftMargin, installLabelY, leftColW, 16);
+            _installTitleLabel.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
+            _installTitleLabel.ForeColor = Color.FromArgb(186, 186, 192);
+            Controls.Add(_installTitleLabel);
 
             int browseW = 92;
-            BorderPanel pathFrame = new BorderPanel();
-            pathFrame.Bounds = new Rectangle(leftMargin, installLabelY + 19, leftColW - browseW - 8, 34);
-            pathFrame.BackColor = _bgInput;
-            pathFrame.BorderColor = _borderDim;
-            pathFrame.BorderThickness = 1;
-            Controls.Add(pathFrame);
+            _pathFrame = new BorderPanel();
+            _pathFrame.Bounds = new Rectangle(leftMargin, installLabelY + 19, leftColW - browseW - 8, 34);
+            _pathFrame.BackColor = _bgInput;
+            _pathFrame.BorderColor = _borderDim;
+            _pathFrame.BorderThickness = 1;
+            Controls.Add(_pathFrame);
 
             _installPathInput = new TextBox();
-            _installPathInput.Bounds = new Rectangle(10, 8, pathFrame.Width - 20, 18);
+            _installPathInput.Bounds = new Rectangle(10, 8, _pathFrame.Width - 20, 18);
             _installPathInput.BorderStyle = BorderStyle.None;
             _installPathInput.BackColor = _bgInput;
             _installPathInput.ForeColor = Color.FromArgb(182, 182, 188);
             _installPathInput.Font = new Font("Consolas", 8.5f, FontStyle.Regular);
             _installPathInput.ReadOnly = true;
             _installPathInput.TabStop = false;
-            pathFrame.Controls.Add(_installPathInput);
+            _pathFrame.Controls.Add(_installPathInput);
 
             _browseBtn = new BwButton();
             _browseBtn.Text = "BROWSE";
@@ -1423,6 +1700,9 @@ namespace FamilyLauncherApp
             _browseBtn.BracketArm = 6;
             _browseBtn.Click += delegate { OnBrowsePressed(); };
             Controls.Add(_browseBtn);
+
+            // Shared Video Config Panel (overlays left pane cleanly when OPTIONS is active)
+            BuildOptionsPanel(leftMargin, bodyTop, leftColW, (bodyBottom - 42) - bodyTop);
 
             // Status & VHS Tracking Bar
             _statusLabel = new Label();
@@ -1442,15 +1722,23 @@ namespace FamilyLauncherApp
             _playBtn.Inverted = true;
             _playBtn.BracketArm = 11;
             _playBtn.Text = "PLAY TAPE";
-            _playBtn.Bounds = new Rectangle(rightColX, bodyTop, rightColW, 56);
+            _playBtn.Bounds = new Rectangle(rightColX, bodyTop, rightColW, 54);
             _playBtn.Font = new Font("Consolas", 11.5f, FontStyle.Bold);
             _playBtn.Click += delegate { OnLaunchPressed(); };
             Controls.Add(_playBtn);
 
+            _optionsBtn = new BwButton();
+            _optionsBtn.BracketArm = 9;
+            _optionsBtn.Text = "OPTIONS";
+            _optionsBtn.Bounds = new Rectangle(rightColX, bodyTop + 64, rightColW, 38);
+            _optionsBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
+            _optionsBtn.Click += delegate { SetOptionsView(!_showingOptions); };
+            Controls.Add(_optionsBtn);
+
             _checkBtn = new BwButton();
             _checkBtn.BracketArm = 9;
             _checkBtn.Text = "CHECK UPDATES";
-            _checkBtn.Bounds = new Rectangle(rightColX, bodyTop + 68, rightColW, 42);
+            _checkBtn.Bounds = new Rectangle(rightColX, bodyTop + 110, rightColW, 38);
             _checkBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
             _checkBtn.Click += delegate { CheckForUpdates(); };
             Controls.Add(_checkBtn);
@@ -1458,7 +1746,7 @@ namespace FamilyLauncherApp
             _openFolderBtn = new BwButton();
             _openFolderBtn.BracketArm = 9;
             _openFolderBtn.Text = "OPEN FOLDER";
-            _openFolderBtn.Bounds = new Rectangle(rightColX, bodyTop + 120, rightColW, 42);
+            _openFolderBtn.Bounds = new Rectangle(rightColX, bodyTop + 156, rightColW, 38);
             _openFolderBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
             _openFolderBtn.Click += delegate { OnOpenFolderPressed(); };
             Controls.Add(_openFolderBtn);
@@ -1466,7 +1754,7 @@ namespace FamilyLauncherApp
             _getLauncherBtn = new BwButton();
             _getLauncherBtn.BracketArm = 9;
             _getLauncherBtn.Text = "GET LAUNCHER";
-            _getLauncherBtn.Bounds = new Rectangle(rightColX, bodyTop + 172, rightColW, 42);
+            _getLauncherBtn.Bounds = new Rectangle(rightColX, bodyTop + 202, rightColW, 38);
             _getLauncherBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
             _getLauncherBtn.Visible = false;
             _getLauncherBtn.Click += delegate { OnGetLauncherPressed(); };
@@ -1481,6 +1769,177 @@ namespace FamilyLauncherApp
             Controls.Add(ejectBtn);
 
             AcceptButton = _playBtn;
+        }
+
+        private void BuildOptionsPanel(int x, int y, int w, int h)
+        {
+            _optionsPanel = new BorderPanel();
+            _optionsPanel.Bounds = new Rectangle(x, y, w, h);
+            _optionsPanel.BackColor = _bgPanel;
+            _optionsPanel.BorderColor = Color.FromArgb(108, 108, 114);
+            _optionsPanel.BorderThickness = 1;
+            _optionsPanel.ShowCornerBrackets = true;
+            _optionsPanel.BracketArm = 12;
+            _optionsPanel.Visible = false;
+            Controls.Add(_optionsPanel);
+
+            Label headerLbl = new Label();
+            headerLbl.Text = "VIDEO CONFIG // SHARED WITH GAME";
+            headerLbl.Bounds = new Rectangle(18, 12, w - 36, 22);
+            headerLbl.Font = new Font("Consolas", 10f, FontStyle.Bold);
+            headerLbl.ForeColor = Color.FromArgb(245, 245, 248);
+            _optionsPanel.Controls.Add(headerLbl);
+
+            Panel divider = new Panel();
+            divider.Bounds = new Rectangle(18, 38, w - 36, 1);
+            divider.BackColor = Color.FromArgb(64, 64, 70);
+            _optionsPanel.Controls.Add(divider);
+
+            int rowW = w - 36;
+            string[] dispLabels = new string[] { "WINDOWED", "FULLSCREEN", "EXCLUSIVE" };
+            _displayModeBtns = CreateSegmentedRow(_optionsPanel, "DISPLAY MODE", 18, 50, rowW, dispLabels, delegate(int idx)
+            {
+                _sharedSettings.DisplayMode = idx;
+                SaveSharedSettingsToDisk();
+            });
+
+            string[] vsyncLabels = new string[] { "ENABLED", "DISABLED" };
+            _vsyncBtns = CreateSegmentedRow(_optionsPanel, "VSYNC", 18, 114, rowW, vsyncLabels, delegate(int idx)
+            {
+                _sharedSettings.VsyncEnabled = (idx == 0);
+                SaveSharedSettingsToDisk();
+            });
+
+            string[] scaleLabels = new string[] { "NATIVE", "HIGH", "NORMAL", "LOW" };
+            string[] scaleValues = new string[] { "Native", "High", "Normal", "Low" };
+            _renderScaleBtns = CreateSegmentedRow(_optionsPanel, "RENDER SCALE", 18, 178, rowW, scaleLabels, delegate(int idx)
+            {
+                _sharedSettings.RenderScalePreset = scaleValues[idx];
+                SaveSharedSettingsToDisk();
+            });
+
+            string[] vhsLabels = new string[] { "OFF", "LIGHT", "NORMAL", "HEAVY" };
+            string[] vhsValues = new string[] { "Off", "Light", "Normal", "Heavy" };
+            _vhsPresetBtns = CreateSegmentedRow(_optionsPanel, "VHS FILTER", 18, 242, rowW, vhsLabels, delegate(int idx)
+            {
+                _sharedSettings.VhsPreset = vhsValues[idx];
+                SaveSharedSettingsToDisk();
+            });
+
+            Label footerLbl = new Label();
+            footerLbl.Text = "SYNCED DIRECTLY WITH GAME OPTIONS (SETTINGS.CFG)";
+            footerLbl.Bounds = new Rectangle(18, h - 28, w - 36, 18);
+            footerLbl.Font = new Font("Consolas", 8f, FontStyle.Regular);
+            footerLbl.ForeColor = Color.FromArgb(148, 148, 154);
+            _optionsPanel.Controls.Add(footerLbl);
+        }
+
+        private BwButton[] CreateSegmentedRow(Control parent, string title, int x, int y, int width, string[] labels, Action<int> onPick)
+        {
+            Label titleLbl = new Label();
+            titleLbl.Text = title;
+            titleLbl.Bounds = new Rectangle(x, y, width, 16);
+            titleLbl.Font = new Font("Consolas", 8.25f, FontStyle.Bold);
+            titleLbl.ForeColor = Color.FromArgb(182, 182, 188);
+            parent.Controls.Add(titleLbl);
+
+            int gap = 6;
+            int n = labels.Length;
+            int btnW = (width - gap * (n - 1)) / n;
+            BwButton[] btns = new BwButton[n];
+            for (int i = 0; i < n; i++)
+            {
+                int capturedIdx = i;
+                BwButton b = new BwButton();
+                b.Text = labels[i];
+                int bx = x + i * (btnW + gap);
+                int bw = (i == n - 1) ? (x + width - bx) : btnW;
+                b.Bounds = new Rectangle(bx, y + 20, bw, 34);
+                b.Font = new Font("Consolas", 8.75f, FontStyle.Bold);
+                b.BracketArm = 6;
+                b.Click += delegate
+                {
+                    onPick(capturedIdx);
+                };
+                parent.Controls.Add(b);
+                btns[i] = b;
+            }
+            return btns;
+        }
+
+        private void SetOptionsView(bool show)
+        {
+            _showingOptions = show;
+            if (show)
+            {
+                LoadSharedSettingsFromDisk();
+                SyncOptionsButtons();
+            }
+            if (_optionsPanel != null) _optionsPanel.Visible = show;
+            if (_cassettePanel != null) _cassettePanel.Visible = !show;
+            if (_nameTitleLabel != null) _nameTitleLabel.Visible = !show;
+            if (_nameFrame != null) _nameFrame.Visible = !show;
+            if (_installTitleLabel != null) _installTitleLabel.Visible = !show;
+            if (_pathFrame != null) _pathFrame.Visible = !show;
+            if (_browseBtn != null) _browseBtn.Visible = !show;
+            if (_optionsBtn != null) _optionsBtn.Text = show ? "BACK TO TAPE" : "OPTIONS";
+        }
+
+        private void LoadSharedSettingsFromDisk()
+        {
+            _sharedSettings = SharedGameSettings.Load(SharedGameSettings.GetSharedSettingsPath());
+            SyncOptionsButtons();
+        }
+
+        private void SaveSharedSettingsToDisk()
+        {
+            try
+            {
+                _sharedSettings.SavePreservingOtherKeys(SharedGameSettings.GetSharedSettingsPath());
+                SyncOptionsButtons();
+                if (_statusLabel != null)
+                {
+                    _statusLabel.Text = "VIDEO CONFIG SAVED TO GAME SETTINGS.";
+                }
+            }
+            catch
+            {
+                if (_statusLabel != null)
+                {
+                    _statusLabel.Text = "FAILED TO WRITE SHARED SETTINGS.CFG.";
+                }
+            }
+        }
+
+        private void SyncOptionsButtons()
+        {
+            SetActiveSegment(_displayModeBtns, _sharedSettings.DisplayMode);
+            SetActiveSegment(_vsyncBtns, _sharedSettings.VsyncEnabled ? 0 : 1);
+
+            int scaleIdx = 2;
+            if (_sharedSettings.RenderScalePreset == "Native") scaleIdx = 0;
+            else if (_sharedSettings.RenderScalePreset == "High") scaleIdx = 1;
+            else if (_sharedSettings.RenderScalePreset == "Low") scaleIdx = 3;
+            SetActiveSegment(_renderScaleBtns, scaleIdx);
+
+            int vhsIdx = 2;
+            if (_sharedSettings.VhsPreset == "Off") vhsIdx = 0;
+            else if (_sharedSettings.VhsPreset == "Light") vhsIdx = 1;
+            else if (_sharedSettings.VhsPreset == "Heavy") vhsIdx = 3;
+            SetActiveSegment(_vhsPresetBtns, vhsIdx);
+        }
+
+        private static void SetActiveSegment(BwButton[] btns, int activeIdx)
+        {
+            if (btns == null) return;
+            for (int i = 0; i < btns.Length; i++)
+            {
+                if (btns[i] != null)
+                {
+                    btns[i].Inverted = (i == activeIdx);
+                    btns[i].Invalidate();
+                }
+            }
         }
 
         private void LoadConfig()
@@ -1536,13 +1995,15 @@ namespace FamilyLauncherApp
             {
                 _checkBtn.Visible = exeExists;
                 _checkBtn.Enabled = !_isChecking && !_isDownloading;
-                _openFolderBtn.Top = exeExists ? (_checkBtn.Bottom + 10) : (_playBtn.Bottom + 12);
+                int topY = (_optionsBtn != null ? _optionsBtn.Bottom : _playBtn.Bottom) + 8;
+                _checkBtn.Top = topY;
+                _openFolderBtn.Top = exeExists ? (_checkBtn.Bottom + 8) : topY;
             }
 
             if (_getLauncherBtn != null)
             {
                 _getLauncherBtn.Visible = _launcherUpdateAvailable && !string.IsNullOrEmpty(_remoteHtmlUrl);
-                _getLauncherBtn.Top = _openFolderBtn.Bottom + 10;
+                _getLauncherBtn.Top = _openFolderBtn.Bottom + 8;
             }
 
             if (_recLabel != null)

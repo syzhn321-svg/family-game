@@ -154,7 +154,7 @@ var _last_vhs_sec: int = -1
 # Backward compatibility alias
 @onready var mic_calib_modal: Control = mic_calib_screen
 
-const CURRENT_GAME_VERSION: String = "v0.2.0-pre-alpha"
+const CURRENT_GAME_VERSION: String = "v0.2.1-pre-alpha"
 const GITHUB_RELEASES_URL: String = "https://api.github.com/repos/syzhn321-svg/family-game/releases?per_page=1"
 
 # Update Checker Nodes
