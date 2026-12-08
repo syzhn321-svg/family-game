@@ -1,8 +1,7 @@
-[gd_scene load_steps=18 format=3 uid="uid://4fr3ss1redl5"]
+[gd_scene load_steps=16 format=3 uid="uid://4fr3ss1redl5"]
 
 [ext_resource type="Script" path="res://scripts/mobile_controls.gd" id="1_script"]
 [ext_resource type="Texture2D" path="res://assets/ui/creep_stand_icon.png" id="2_stand_icon"]
-[ext_resource type="Texture2D" path="res://assets/ui/crouch_icon.png" id="3_crouch_icon"]
 [ext_resource type="Texture2D" path="res://assets/ui/hand_icon.png" id="4_hand_icon"]
 [ext_resource type="Texture2D" path="res://assets/ui/wrench_icon.png" id="5_wrench_icon"]
 [ext_resource type="Texture2D" path="res://assets/ui/crank_icon.png" id="6_crank_icon"]
@@ -76,22 +75,6 @@ corner_radius_top_left = 48
 corner_radius_top_right = 48
 corner_radius_bottom_right = 48
 corner_radius_bottom_left = 48
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn"]
-content_margin_left = 10.0
-content_margin_top = 6.0
-content_margin_right = 10.0
-content_margin_bottom = 6.0
-bg_color = Color(0.03, 0.04, 0.05, 0.35)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.65, 0.68, 0.72, 0.22)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_options"]
 bg_color = Color(0.03, 0.03, 0.03, 0.94)

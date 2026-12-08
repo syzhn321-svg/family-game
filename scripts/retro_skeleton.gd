@@ -826,7 +826,7 @@ func update_held_item(mode: String, is_light_on: bool = false) -> void:
 		crank_arm_ref = held_item_model.get_meta("crank_arm") if held_item_model.has_meta("crank_arm") else null
 
 
-func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0, wake_state: int = 2, wake_progress: float = 1.0, is_paranoid: bool = false, is_dead: bool = false, is_lockpicking: bool = false) -> void:
+func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0, wake_state: int = 2, wake_progress: float = 1.0, is_paranoid: bool = false, is_dead: bool = false, is_lockpicking: bool = false, door_reach_blend: float = 0.0) -> void:
 	anim_timer += delta
 
 	var hide_held: bool = is_paranoid or is_dead or is_lockpicking
@@ -1174,6 +1174,22 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 				left_hand.rotation.x = lerpf(left_hand.rotation.x, 0.0, delta * 8.0)
 			if right_hand:
 				right_hand.rotation.x = lerpf(right_hand.rotation.x, 0.0, delta * 8.0)
+
+	var is_cranking_left: bool = is_crank_item and (is_cranking or crank_reach_blend > 0.01)
+	if not is_cranking_left:
+		if door_reach_blend > 0.01:
+			var b := clampf(door_reach_blend, 0.0, 1.0)
+			if left_shoulder:
+				left_shoulder.rotation.x = lerpf(left_shoulder.rotation.x, deg_to_rad(54.0) + pitch_clamped * 0.35, b)
+				left_shoulder.rotation.y = lerpf(left_shoulder.rotation.y, deg_to_rad(-16.0), b)
+				left_shoulder.rotation.z = lerpf(left_shoulder.rotation.z, deg_to_rad(-4.0), b)
+			if left_elbow:
+				left_elbow.rotation.x = lerpf(left_elbow.rotation.x, deg_to_rad(30.0), b)
+			if left_hand:
+				left_hand.rotation.x = lerpf(left_hand.rotation.x, deg_to_rad(-8.0), b)
+				left_hand.rotation.z = lerpf(left_hand.rotation.z, deg_to_rad(-18.0), b)
+		elif left_hand:
+			left_hand.rotation.z = lerpf(left_hand.rotation.z, 0.0, delta * 10.0)
 
 
 func _update_laying_or_waking_pose(delta: float, wake_state: int, wake_progress: float) -> void:

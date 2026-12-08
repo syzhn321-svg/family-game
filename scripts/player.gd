@@ -8,7 +8,6 @@ extends CharacterBody3D
 @onready var ray_cast_3d: RayCast3D = $RayCast3D
 @onready var camera_3d: Camera3D = $nek/head/eyes/Camera3D
 @onready var eyes: Node3D = $nek/head/eyes
-@onready var animation_player: AnimationPlayer = $nek/head/eyes/AnimationPlayer
 @onready var visuals: Node3D = $visuals
 @onready var body_mesh: MeshInstance3D = $visuals/body_mesh
 @onready var head_mesh: MeshInstance3D = $visuals/head_mesh
@@ -32,6 +31,8 @@ var fp_item_model: Node3D = null
 var fp_right_arm: Node3D = null
 var fp_left_arm: Node3D = null
 var fp_crank_arm: Node3D = null
+var _fp_crank_knob: Node3D = null
+var _net_mgr: Node = null
 var fp_sway_timer: float = 0.0
 var fp_bob_timer: float = 0.0
 
@@ -99,10 +100,23 @@ var interact_prompt_label: Label = null
 @export var is_lockpicking: bool = false
 var _lockpick_target_pos: Vector3 = Vector3.ZERO
 var _has_lockpick_target: bool = false
+var _lockpick_stand_pos: Vector3 = Vector3.ZERO
+var _lockpick_approaching: bool = false
+var _lockpick_approach_timer: float = 0.0
+var _lockpick_stall_timer: float = 0.0
+const LOCKPICK_STAND_DIST: float = 0.56
+const LOCKPICK_APPROACH_SPEED: float = 2.6
+const LOCKPICK_APPROACH_MAX_TIME: float = 1.4
 var _lockpick_fp_tool_r: Node3D = null
 var _lockpick_fp_tool_l: Node3D = null
+const DOOR_REACH_DURATION: float = 0.30
+var _door_reach_timer: float = 0.0
+var _door_reach_rattle: bool = false
 var is_tooltip_open: bool = false
 var _tooltip_layer: CanvasLayer = null
+var _queued_tooltip_pages: Array[Dictionary] = []
+const TOOLTIP_DISMISS_GRACE_MSEC: int = 700
+var _tooltip_opened_msec: int = 0
 
 # --- Laying / Waking Up Sequence (Synced across peers) ---
 enum WakeState { LAYING = 0, WAKING = 1, AWAKE = 2 }
@@ -121,7 +135,6 @@ var _downed_bleedout: float = DOWNED_BLEEDOUT_DURATION
 var _revives_used_today: int = 0
 var _revive_grace_timer: float = 0.0
 var sanity_pills_count: int = 0
-var _pills_hud_label: Label = null
 var _scream_player_3d: AudioStreamPlayer3D = null
 static var _cached_scream_wav: AudioStreamWAV = null
 var _paranoid_pulse_t: float = 0.0
@@ -160,10 +173,6 @@ var _sanity_overlay_mat: ShaderMaterial = null
 var _sanity_dread_player: AudioStreamPlayer = null
 var _sanity_anim_t: float = 0.0
 static var _cached_pocong_dread_wav: AudioStreamWAV = null
-var _vitals_sync_accum: float = 0.0
-var _last_synced_sanity: float = -1.0
-var _last_synced_stare: float = -1.0
-var _last_synced_battery: float = -1.0
 var _spectate_cam: Camera3D = null
 var _spectate_idx: int = 0
 var _spectate_target: Node3D = null
@@ -183,6 +192,9 @@ enum HotbarSlot { FLASHLIGHT = 0, ITEM = 1 }
 const ITEM_DISPLAY_NAMES := {
 	"sanity_pills": "Sanity Pills",
 }
+# Items that can be used directly on self while held (shows mobile USE button;
+# world-target items like keys are NOT listed here and instead unlock via door interact).
+const SELF_USABLE_ITEMS: Array[String] = ["sanity_pills"]
 
 @export var active_slot: int = HotbarSlot.FLASHLIGHT:
 	set(val):
@@ -204,6 +216,7 @@ const ITEM_DISPLAY_NAMES := {
 			_update_light_visibility()
 			_update_fp_item_model()
 var _hotbar_root: Control = null
+var _last_hotbar_slot_sz: float = -1.0
 var _item_slot_btn: Button = null
 var _item_slot_label: Label = null
 var _slot_corner_rects: Array[ColorRect] = []
@@ -331,6 +344,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	_net_mgr = get_node_or_null("/root/NetworkManager")
 	add_to_group("players")
 	if synchronizer:
 		synchronizer.set_multiplayer_authority(get_multiplayer_authority())
@@ -419,12 +433,9 @@ func _ready() -> void:
 		_base_camera_fov = camera_3d.fov
 
 	if is_multiplayer_authority():
-		if not is_in_cutscene:
-			camera_3d.current = true
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-		else:
-			camera_3d.current = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		camera_3d.current = not is_in_cutscene
+		if not (mobile_controls and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open()):
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if _is_mobile_profile() else Input.MOUSE_MODE_CAPTURED)
 		name_tag.visible = false
 		if body_mesh:
 			body_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -432,23 +443,35 @@ func _ready() -> void:
 			head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if voice_hud:
 			voice_hud.visible = true
+			if _is_mobile_profile():
+				var v_margin := voice_hud.get_node_or_null("VoiceRoot/MarginContainer") as Control
+				if v_margin:
+					v_margin.offset_top = -62.0
+					v_margin.offset_right = 340.0
+				var v_mic := voice_hud.get_node_or_null("VoiceRoot/MarginContainer/VoiceHUDRow/VoicePanel/VoiceRow/MicIcon") as Label
+				if v_mic:
+					v_mic.add_theme_font_size_override("font_size", 19)
+				var v_lbl := voice_hud.get_node_or_null("VoiceRoot/MarginContainer/VoiceHUDRow/VoicePanel/VoiceRow/VoiceLabel") as Label
+				if v_lbl:
+					v_lbl.add_theme_font_size_override("font_size", 19)
 		if crosshair_layer:
 			crosshair_layer.visible = true
 			if crosshair_ring:
 				crosshair_ring.visible = crosshair_enabled
 			if not interact_prompt_label:
+				var is_mob_prompt := _is_mobile_profile()
 				interact_prompt_label = Label.new()
 				interact_prompt_label.name = "InteractPromptLabel"
-				interact_prompt_label.anchor_left = 0.20
-				interact_prompt_label.anchor_right = 0.80
-				interact_prompt_label.anchor_top = 0.55
-				interact_prompt_label.anchor_bottom = 0.63
+				interact_prompt_label.anchor_left = 0.14 if is_mob_prompt else 0.20
+				interact_prompt_label.anchor_right = 0.86 if is_mob_prompt else 0.80
+				interact_prompt_label.anchor_top = 0.54 if is_mob_prompt else 0.55
+				interact_prompt_label.anchor_bottom = 0.65 if is_mob_prompt else 0.63
 				interact_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				interact_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-				interact_prompt_label.add_theme_font_size_override("font_size", 14)
+				interact_prompt_label.add_theme_font_size_override("font_size", 25 if is_mob_prompt else 14)
 				interact_prompt_label.add_theme_color_override("font_color", Color(0.84, 0.86, 0.88))
 				interact_prompt_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
-				interact_prompt_label.add_theme_constant_override("outline_size", 4)
+				interact_prompt_label.add_theme_constant_override("outline_size", 5 if is_mob_prompt else 4)
 				interact_prompt_label.visible = false
 				crosshair_layer.add_child(interact_prompt_label)
 			_ensure_inventory_hud()
@@ -471,10 +494,12 @@ func _ready() -> void:
 			mobile_controls.move_vector_changed.connect(func(v: Vector2) -> void: touch_move_vector = v)
 			mobile_controls.look_dragged.connect(apply_touch_look)
 			mobile_controls.crouch_toggled.connect(func(active: bool) -> void: touch_crouch_active = active)
-			mobile_controls.flashlight_pressed.connect(_toggle_flashlight)
+			mobile_controls.flashlight_pressed.connect(_on_mobile_flashlight_pressed)
 			mobile_controls.crank_held.connect(func(active: bool) -> void: touch_crank_held = active)
 			mobile_controls.interact_pressed.connect(_trigger_interact)
 			mobile_controls.drop_pressed.connect(_trigger_drop)
+			if mobile_controls.has_signal("use_item_pressed"):
+				mobile_controls.use_item_pressed.connect(_trigger_use_item)
 			if mobile_controls.has_signal("mic_mute_toggled"):
 				mobile_controls.mic_mute_toggled.connect(toggle_mic_mute)
 
@@ -647,6 +672,7 @@ func _update_fp_item_model() -> void:
 		fp_item_model.queue_free()
 		fp_item_model = null
 		fp_crank_arm = null
+		_fp_crank_knob = null
 
 	if torch_body:
 		torch_body.visible = false
@@ -686,6 +712,7 @@ func _update_fp_item_model() -> void:
 	if fp_item_model:
 		fp_item_container.add_child(fp_item_model)
 		fp_crank_arm = fp_item_model.get_meta("crank_arm") if fp_item_model.has_meta("crank_arm") else null
+		_fp_crank_knob = fp_crank_arm.get_node_or_null("Knob") as Node3D if (fp_crank_arm and is_instance_valid(fp_crank_arm)) else null
 		ITEM_MODELS_SCRIPT.set_item_light_state(fp_item_model, flashlight_is_on and flashlight_enabled_by_host and (flashlight_energy > 0.05), flashlight_mode)
 
 		# Position item container and arms in camera screen view
@@ -784,7 +811,7 @@ func _update_fp_rig(delta: float) -> void:
 	if is_flashlight_slot_active() and flashlight_mode == "crank" and (is_cranking or crank_reach_blend > 0.01):
 		if fp_left_arm:
 			fp_left_arm.visible = true
-			var knob_node: Node3D = fp_crank_arm.get_node_or_null("Knob") as Node3D if (fp_crank_arm and is_instance_valid(fp_crank_arm)) else null
+			var knob_node: Node3D = _fp_crank_knob if (_fp_crank_knob and is_instance_valid(_fp_crank_knob)) else null
 			var crank_target_pos: Vector3
 			if knob_node and is_instance_valid(knob_node):
 				# Lock hand directly to the 3D position of the crank knob on the right side of the flashlight!
@@ -808,6 +835,26 @@ func _update_fp_rig(delta: float) -> void:
 		# Phase 3: Only rotate crank arm when actually cranking
 		if is_cranking and fp_crank_arm and is_instance_valid(fp_crank_arm):
 			fp_crank_arm.rotation.x += delta * 24.0
+	elif _door_reach_timer > 0.0:
+		if fp_left_arm and is_instance_valid(fp_left_arm):
+			fp_left_arm.visible = true
+			var p := clampf(1.0 - (_door_reach_timer / DOOR_REACH_DURATION), 0.0, 1.0)
+			var reach_in := _get_door_reach_blend()
+			var rest_pos := Vector3(-0.26, -0.34, -0.18)
+			var rest_rot := Vector3(8.0, -14.0, -6.0)
+			var peak_pos := Vector3(-0.13, -0.17, -0.33)
+			var peak_rot := Vector3(18.0, -24.0, -12.0)
+			if _door_reach_rattle:
+				var rattle_t := clampf((p - 0.22) / 0.44, 0.0, 1.0)
+				var jiggle := sin(rattle_t * TAU * 2.5) * sin(rattle_t * PI)
+				peak_pos += Vector3(0.010 * jiggle, 0.006 * jiggle, -0.012 * absf(jiggle))
+				peak_rot += Vector3(3.0 * jiggle, -5.0 * jiggle, -11.0 * jiggle)
+			else:
+				var turn_t := sin(clampf((p - 0.22) / 0.44, 0.0, 1.0) * PI)
+				peak_pos += Vector3(0.015 * turn_t, -0.010 * turn_t, -0.025 * turn_t)
+				peak_rot += Vector3(-5.0 * turn_t, -6.0 * turn_t, -16.0 * turn_t)
+			fp_left_arm.position = rest_pos.lerp(peak_pos, reach_in)
+			fp_left_arm.rotation_degrees = rest_rot.lerp(peak_rot, reach_in)
 	else:
 		if fp_left_arm and fp_left_arm.visible:
 			fp_left_arm.visible = false
@@ -818,6 +865,12 @@ func _process(delta: float) -> void:
 		if retro_skeleton and is_instance_valid(retro_skeleton):
 			retro_skeleton.update_pose(0.0, false, false, delta, false, "", false, 0.0, false, 0.0, wake_state, wake_progress)
 		return
+
+	if is_lockpicking or life_state != LifeState.ALIVE or wake_state != WakeState.AWAKE:
+		_door_reach_timer = 0.0
+	elif _door_reach_timer > 0.0:
+		_door_reach_timer = maxf(0.0, _door_reach_timer - delta)
+	var door_reach_blend: float = _get_door_reach_blend()
 
 	var active_held_mode: String = carried_item_id if (active_slot == HotbarSlot.ITEM and not carried_item_id.is_empty()) else (flashlight_mode if is_flashlight_slot_active() else "")
 	var head_pitch: float = head.rotation.x if head else 0.0
@@ -843,7 +896,8 @@ func _process(delta: float) -> void:
 				wake_progress,
 				life_state == LifeState.DOWNED,
 				life_state == LifeState.DEAD,
-				is_lockpicking
+				is_lockpicking,
+				door_reach_blend
 			)
 	else:
 		# Smoothly interpolate remote peer transform & camera orientation from throttled 20Hz sync
@@ -913,7 +967,8 @@ func _process(delta: float) -> void:
 				wake_progress,
 				life_state == LifeState.DOWNED,
 				life_state == LifeState.DEAD,
-				is_lockpicking
+				is_lockpicking,
+				door_reach_blend
 			)
 			retro_skeleton.set_paranoid_outline(life_state == LifeState.DOWNED, _paranoid_pulse_t)
 
@@ -944,7 +999,7 @@ func _process(delta: float) -> void:
 				voice_indicator.visible = false
 		elif cam:
 			var dist := cam.global_position.distance_to(name_tag.global_position)
-			var net := get_node_or_null("/root/NetworkManager")
+			var net := _get_net_mgr()
 			var show_tags: bool = true
 			if net:
 				show_tags = bool(net.host_settings.get("show_name_tags", true))
@@ -1115,7 +1170,35 @@ func pickup_flashlight(mode: String) -> void:
 		_show_flashlight_tooltip(flashlight_mode)
 
 
-func set_lockpicking(active: bool, target_pos: Vector3 = Vector3.ZERO) -> void:
+func play_door_reach_anim(is_locked_rattle: bool = false) -> void:
+	if life_state != LifeState.ALIVE or wake_state != WakeState.AWAKE or is_in_cutscene or is_lockpicking:
+		return
+	_door_reach_timer = DOOR_REACH_DURATION
+	_door_reach_rattle = is_locked_rattle
+	if is_multiplayer_authority():
+		var mp := get_tree().get_multiplayer() if is_inside_tree() else null
+		if mp and mp.multiplayer_peer and not (mp.multiplayer_peer is OfflineMultiplayerPeer):
+			_rpc_play_door_reach_anim.rpc(is_locked_rattle)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_play_door_reach_anim(is_locked_rattle: bool = false) -> void:
+	if life_state != LifeState.ALIVE or wake_state != WakeState.AWAKE or is_in_cutscene or is_lockpicking:
+		return
+	_door_reach_timer = DOOR_REACH_DURATION
+	_door_reach_rattle = is_locked_rattle
+
+
+func _get_door_reach_blend() -> float:
+	if _door_reach_timer <= 0.0:
+		return 0.0
+	var p := clampf(1.0 - (_door_reach_timer / DOOR_REACH_DURATION), 0.0, 1.0)
+	if p < 0.42:
+		return smoothstep(0.0, 0.42, p)
+	return 1.0 - smoothstep(0.42, 1.0, p)
+
+
+func set_lockpicking(active: bool, target_pos: Vector3 = Vector3.ZERO, stand_pos: Vector3 = Vector3.ZERO) -> void:
 	is_lockpicking = active
 	if active:
 		velocity = Vector3.ZERO
@@ -1126,16 +1209,33 @@ func set_lockpicking(active: bool, target_pos: Vector3 = Vector3.ZERO) -> void:
 			_was_crouching = true
 		_has_lockpick_target = (target_pos != Vector3.ZERO)
 		_lockpick_target_pos = target_pos
+		_lockpick_approach_timer = 0.0
+		_lockpick_stall_timer = 0.0
+		if stand_pos != Vector3.ZERO:
+			_lockpick_stand_pos = stand_pos
+		elif _has_lockpick_target:
+			var away_xz := Vector2(global_position.x - target_pos.x, global_position.z - target_pos.z)
+			if away_xz.length_squared() > 0.001:
+				var away_dir := away_xz.normalized()
+				_lockpick_stand_pos = Vector3(target_pos.x + away_dir.x * LOCKPICK_STAND_DIST, global_position.y, target_pos.z + away_dir.y * LOCKPICK_STAND_DIST)
+			else:
+				_lockpick_stand_pos = global_position
+		_lockpick_approaching = _has_lockpick_target and Vector2(_lockpick_stand_pos.x - global_position.x, _lockpick_stand_pos.z - global_position.z).length() > 0.06
 	else:
 		_has_lockpick_target = false
+		_lockpick_approaching = false
+		_lockpick_approach_timer = 0.0
+		_lockpick_stall_timer = 0.0
 		if _lockpick_fp_tool_r and is_instance_valid(_lockpick_fp_tool_r):
 			_lockpick_fp_tool_r.visible = false
 		if _lockpick_fp_tool_l and is_instance_valid(_lockpick_fp_tool_l):
 			_lockpick_fp_tool_l.visible = false
 		_update_fp_item_model()
 	if is_multiplayer_authority():
+		var menu_open: bool = mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open()
 		if active:
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			if not _is_mobile_profile() and not menu_open:
+				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			if crosshair_ring:
 				crosshair_ring.visible = false
 			if interact_prompt_label:
@@ -1146,19 +1246,19 @@ func set_lockpicking(active: bool, target_pos: Vector3 = Vector3.ZERO) -> void:
 				crosshair_layer.visible = false
 			if flashlight_hud:
 				flashlight_hud.visible = false
-			if mobile_controls:
-				mobile_controls.visible = false
+			if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+				mobile_controls._check_platform_visibility()
 		else:
 			if not is_in_cutscene:
-				if not _is_mobile_profile():
-					Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+				if not menu_open:
+					Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if _is_mobile_profile() else Input.MOUSE_MODE_CAPTURED)
 				if voice_hud:
 					voice_hud.visible = true
 				if crosshair_layer:
 					crosshair_layer.visible = true
 				if flashlight_hud:
 					flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and _is_draining_flashlight_mode(flashlight_mode)
-				if mobile_controls:
+				if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
 					mobile_controls._check_platform_visibility()
 
 
@@ -1174,17 +1274,18 @@ func show_hint_notice(msg: String) -> void:
 	_tooltip_layer.layer = 30
 	add_child(_tooltip_layer)
 
+	var is_touch := _is_mobile_profile()
 	var lbl := Label.new()
 	lbl.text = msg
-	lbl.anchor_left = 0.20
-	lbl.anchor_right = 0.80
-	lbl.anchor_top = 0.64
-	lbl.anchor_bottom = 0.71
+	lbl.anchor_left = 0.12 if is_touch else 0.20
+	lbl.anchor_right = 0.88 if is_touch else 0.80
+	lbl.anchor_top = 0.63
+	lbl.anchor_bottom = 0.73
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_font_size_override("font_size", 23 if is_touch else 13)
 	lbl.add_theme_color_override("font_color", Color(0.78, 0.80, 0.82))
 	lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
-	lbl.add_theme_constant_override("outline_size", 3)
+	lbl.add_theme_constant_override("outline_size", 5 if is_touch else 3)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip_layer.add_child(lbl)
 
@@ -1198,35 +1299,46 @@ func show_hint_notice(msg: String) -> void:
 	)
 
 
+func _get_net_mgr() -> Node:
+	if _net_mgr == null or not is_instance_valid(_net_mgr):
+		_net_mgr = get_node_or_null("/root/NetworkManager")
+	return _net_mgr
+
+
 func _is_mobile_profile() -> bool:
 	if mobile_controls != null and mobile_controls.get("is_touch_active") == true:
 		return true
-	var net := get_node_or_null("/root/NetworkManager")
+	var net := _get_net_mgr()
 	if net and net.has_method("is_mobile_ui"):
 		return bool(net.is_mobile_ui())
 	return OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 
 
-func close_flashlight_tooltip() -> void:
+func close_flashlight_tooltip(force_close: bool = false) -> void:
+	if force_close:
+		_queued_tooltip_pages.clear()
+	elif not _queued_tooltip_pages.is_empty():
+		var next_page: Dictionary = _queued_tooltip_pages.pop_front()
+		_display_tooltip_page(next_page)
+		return
 	is_tooltip_open = false
 	if _tooltip_layer and is_instance_valid(_tooltip_layer):
 		_tooltip_layer.queue_free()
 		_tooltip_layer = null
 	if is_multiplayer_authority():
-		if not is_in_cutscene and not is_lockpicking and not _is_mobile_profile():
+		var menu_open: bool = mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open()
+		if not is_in_cutscene and not is_lockpicking and not _is_mobile_profile() and not menu_open:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
 func _show_flashlight_tooltip(mode: String) -> void:
 	if not is_multiplayer_authority():
 		return
-	if _tooltip_layer and is_instance_valid(_tooltip_layer):
-		_tooltip_layer.queue_free()
-		_tooltip_layer = null
+	_queued_tooltip_pages.clear()
 
 	var is_touch: bool = _is_mobile_profile()
-	var light_action := "Tap LIGHT" if is_touch else "Press [F]"
-	var crank_action := "Hold CRANK" if is_touch else "Hold [C] / [R]"
+	var light_action := "Tap LIGHT" if is_touch else "Left-Click or press [F]"
+	var crank_action := "Hold CRANK" if is_touch else "Hold [C] or [R]"
 
 	var title_txt := "STANDARD TORCH"
 	var desc_txt := "%s to toggle your beam.\nUnlimited power, switch off when hiding." % light_action
@@ -1239,13 +1351,37 @@ func _show_flashlight_tooltip(mode: String) -> void:
 			desc_txt = "%s to toggle light.\n%s to wind and recharge (makes loud noise)." % [light_action, crank_action]
 		"lantern":
 			title_txt = "KEROSENE LANTERN"
-			desc_txt = "%s for a 360° glow with infinite fuel.\nIlluminates the room, but makes you easy to spot." % light_action
+			desc_txt = "%s for a 360 degree glow with infinite fuel.\nIlluminates the room, but makes you easy to spot." % light_action
 		"uv":
 			title_txt = "UV BLACKLIGHT"
 			desc_txt = "%s to shine ultraviolet light.\nInfinite charge, reveals hidden paranormal traces." % light_action
 
+	if not is_touch:
+		_queued_tooltip_pages.append({
+			"title": "FLASHLIGHT & INVENTORY CONTROLS",
+			"desc": "Left-Click or press [F] to toggle your light while holding it.\nPress [TAB] or [Q] to switch between your flashlight and inventory slot.",
+			"page_tag": "2 / 2",
+		})
+
+	_display_tooltip_page({
+		"title": title_txt,
+		"desc": desc_txt,
+		"page_tag": "" if is_touch else "1 / 2",
+	})
+
+
+func _display_tooltip_page(page: Dictionary) -> void:
+	if _tooltip_layer and is_instance_valid(_tooltip_layer):
+		_tooltip_layer.queue_free()
+		_tooltip_layer = null
+
+	var is_touch: bool = _is_mobile_profile()
 	is_tooltip_open = true
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_tooltip_opened_msec = Time.get_ticks_msec()
+	if not is_touch:
+		var menu_open: bool = mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open()
+		if not menu_open:
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	if crosshair_ring:
 		crosshair_ring.visible = false
 	if interact_prompt_label:
@@ -1256,70 +1392,131 @@ func _show_flashlight_tooltip(mode: String) -> void:
 	_tooltip_layer.layer = 30
 	add_child(_tooltip_layer)
 
-	var panel := PanelContainer.new()
-	if is_touch:
-		# Mobile profile: wider card and thumb-friendly spacing
-		panel.anchor_left = 0.14
-		panel.anchor_right = 0.86
-		panel.anchor_top = 0.18
-		panel.anchor_bottom = 0.82
-	else:
-		# Desktop profile: compact 2/8 centered modal
-		panel.anchor_left = 0.25
-		panel.anchor_right = 0.75
-		panel.anchor_top = 0.25
-		panel.anchor_bottom = 0.75
+	var scrim := ColorRect.new()
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scrim.color = Color(0.0, 0.0, 0.0, 0.58)
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tooltip_layer.add_child(scrim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tooltip_layer.add_child(center)
+
+	var panel := Panel.new()
+	panel.name = "TooltipModalPanel"
+	panel.custom_minimum_size = Vector2(860, 380) if is_touch else Vector2(580, 260)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.07, 0.09, 0.95)
-	sb.border_color = Color(0.85, 0.88, 0.92, 0.85)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.set_content_margin_all(24)
+	sb.bg_color = Color(0.03, 0.03, 0.03, 0.96)
+	sb.border_color = Color(1.0, 1.0, 1.0, 0.28)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(0)
 	panel.add_theme_stylebox_override("panel", sb)
-	_tooltip_layer.add_child(panel)
+	center.add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 22)
+	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_theme_constant_override("separation", 12)
-	panel.add_child(vbox)
+	margin.add_child(vbox)
 
-	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 10)
-	vbox.add_child(top_row)
-
-	var title_box := VBoxContainer.new()
-	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_box.add_theme_constant_override("separation", 4)
-	top_row.add_child(title_box)
+	var header_row := HBoxContainer.new()
+	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(header_row)
 
 	var header := Label.new()
-	header.text = title_txt
-	header.add_theme_font_size_override("font_size", 24 if is_touch else 20)
-	header.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95, 1.0))
-	title_box.add_child(header)
+	header.text = str(page.get("title", ""))
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_theme_font_size_override("font_size", 28 if is_touch else 19)
+	header.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
+	header_row.add_child(header)
 
-	var underline := ColorRect.new()
-	underline.custom_minimum_size = Vector2(110, 2)
-	underline.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	underline.color = Color(0.9, 0.9, 0.9, 0.8)
-	title_box.add_child(underline)
+	var page_tag := str(page.get("page_tag", ""))
+	if not page_tag.is_empty():
+		var page_lbl := Label.new()
+		page_lbl.text = page_tag
+		page_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		page_lbl.add_theme_font_size_override("font_size", 18 if is_touch else 13)
+		page_lbl.add_theme_color_override("font_color", Color(0.62, 0.62, 0.62, 0.92))
+		header_row.add_child(page_lbl)
 
-	var hint_lbl := Label.new()
-	hint_lbl.text = "Tap anywhere to continue" if is_touch else "Click or press any key to continue"
-	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint_lbl.add_theme_font_size_override("font_size", 14 if is_touch else 12)
-	hint_lbl.add_theme_color_override("font_color", Color(0.65, 0.70, 0.78, 0.85))
-	vbox.add_child(hint_lbl)
+	var divider := ColorRect.new()
+	divider.custom_minimum_size = Vector2(0, 2)
+	divider.color = Color(1.0, 1.0, 1.0, 0.78)
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(divider)
 
 	var body := Label.new()
-	body.text = desc_txt
+	body.text = str(page.get("desc", ""))
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 18 if is_touch else 16)
-	body.add_theme_color_override("font_color", Color(0.85, 0.87, 0.90, 0.95))
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_theme_font_size_override("font_size", 24 if is_touch else 15)
+	body.add_theme_color_override("font_color", Color(0.88, 0.88, 0.88, 0.96))
 	vbox.add_child(body)
-	vbox.move_child(body, 1)
+
+	var sub_rule := ColorRect.new()
+	sub_rule.custom_minimum_size = Vector2(0, 1)
+	sub_rule.color = Color(1.0, 1.0, 1.0, 0.18)
+	sub_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(sub_rule)
+
+	var hint_lbl := Label.new()
+	hint_lbl.text = "Tap anywhere to continue" if is_touch else "Left-Click or press [SPACE] / [ENTER] to continue"
+	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_lbl.add_theme_font_size_override("font_size", 19 if is_touch else 12)
+	hint_lbl.add_theme_color_override("font_color", Color(0.68, 0.68, 0.68, 0.90))
+	vbox.add_child(hint_lbl)
+
+	_add_tooltip_corner_brackets(panel, 16.0, 2.0, Color(0.96, 0.96, 0.96, 0.94))
+
+
+func _add_tooltip_corner_brackets(target: Control, arm_len: float = 16.0, thick: float = 2.0, col: Color = Color(0.96, 0.96, 0.96, 0.94)) -> void:
+	if not target or target.get_node_or_null("CornerBracketsOverlay") != null:
+		return
+	var holder := Control.new()
+	holder.name = "CornerBracketsOverlay"
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	target.add_child(holder)
+
+	var specs: Array = [
+		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": arm_len, "b": thick},
+		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": thick, "b": arm_len},
+		{"ax": 1.0, "ay": 0.0, "l": -arm_len, "t": 0.0, "r": 0.0, "b": thick},
+		{"ax": 1.0, "ay": 0.0, "l": -thick, "t": 0.0, "r": 0.0, "b": arm_len},
+		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -thick, "r": arm_len, "b": 0.0},
+		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -arm_len, "r": thick, "b": 0.0},
+		{"ax": 1.0, "ay": 1.0, "l": -arm_len, "t": -thick, "r": 0.0, "b": 0.0},
+		{"ax": 1.0, "ay": 1.0, "l": -thick, "t": -arm_len, "r": 0.0, "b": 0.0},
+	]
+	for s in specs:
+		var cr := ColorRect.new()
+		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cr.color = col
+		cr.anchor_left = float(s["ax"])
+		cr.anchor_right = float(s["ax"])
+		cr.anchor_top = float(s["ay"])
+		cr.anchor_bottom = float(s["ay"])
+		cr.offset_left = float(s["l"])
+		cr.offset_right = float(s["r"])
+		cr.offset_top = float(s["t"])
+		cr.offset_bottom = float(s["b"])
+		holder.add_child(cr)
 
 
 func set_cutscene_mode(active: bool) -> void:
@@ -1335,11 +1532,14 @@ func set_cutscene_mode(active: bool) -> void:
 			if fp_rig and is_instance_valid(fp_rig):
 				fp_rig.visible = false
 			camera_3d.current = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			var menu_open: bool = mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open()
+			if not menu_open:
+				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if _is_mobile_profile() else Input.MOUSE_MODE_CAPTURED)
 			if voice_hud: voice_hud.visible = false
 			if crosshair_layer: crosshair_layer.visible = false
 			if flashlight_hud: flashlight_hud.visible = false
-			if mobile_controls: mobile_controls.visible = false
+			if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+				mobile_controls._check_platform_visibility()
 	else:
 		if wake_state == WakeState.LAYING:
 			start_wake_up()
@@ -1347,14 +1547,14 @@ func set_cutscene_mode(active: bool) -> void:
 			fp_rig.visible = is_multiplayer_authority()
 		if is_multiplayer_authority():
 			camera_3d.current = true
-			if not _is_mobile_profile():
-				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			else:
-				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			var menu_open: bool = mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open()
+			if not menu_open:
+				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if _is_mobile_profile() else Input.MOUSE_MODE_CAPTURED)
 			if voice_hud: voice_hud.visible = true
 			if crosshair_layer: crosshair_layer.visible = true
 			if flashlight_hud: flashlight_hud.visible = has_flashlight and flashlight_enabled_by_host and _is_draining_flashlight_mode(flashlight_mode)
-			if mobile_controls: mobile_controls._check_platform_visibility()
+			if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+				mobile_controls._check_platform_visibility()
 
 
 func start_wake_up() -> void:
@@ -1636,7 +1836,7 @@ func _update_pontianak_light_haunt(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not is_multiplayer_authority() or is_in_cutscene:
+	if not is_multiplayer_authority():
 		return
 
 	# Toggle in-game options menu / mouse cursor capture (Escape key / Android Back)
@@ -1652,13 +1852,26 @@ func _input(event: InputEvent) -> void:
 				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			return
 
-	# Block gameplay controls while in-game options menu is open, still waking up, lockpicking, or reading popup
+	# Block gameplay controls while in-game options menu is open or during intro cutscene
 	if mobile_controls and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open():
 		return
+	if is_in_cutscene:
+		return
 	if is_tooltip_open:
-		if (event is InputEventMouseButton and event.pressed) \
-			or (event is InputEventScreenTouch and event.pressed) \
-			or (event is InputEventKey and event.pressed and not event.echo):
+		if Time.get_ticks_msec() - _tooltip_opened_msec < TOOLTIP_DISMISS_GRACE_MSEC:
+			if (event is InputEventMouseButton and event.pressed) \
+				or (event is InputEventScreenTouch and event.pressed) \
+				or (event is InputEventKey and event.pressed and not event.echo):
+				get_viewport().set_input_as_handled()
+			return
+		var should_close := false
+		if _is_mobile_profile():
+			should_close = (event is InputEventScreenTouch and event.pressed) \
+				or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
+		else:
+			should_close = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+				or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER])
+		if should_close:
 			close_flashlight_tooltip()
 			get_viewport().set_input_as_handled()
 		return
@@ -1703,9 +1916,17 @@ func _input(event: InputEvent) -> void:
 		head.rotate_x(deg_to_rad(-event.relative.y * mouse_sens * drag_mult))
 		head.rotation.x = clamp(head.rotation.x, deg_to_rad(-89), deg_to_rad(89))
 
-	# Single Inventory Item Slot (1: Equip Carried Item, G: Drop Item; Flashlight accessed via Light button [F])
+	# Single Inventory Item Slot (TAB / Q: Switch Flashlight <-> Inventory on PC, 1: Equip Item, G: Drop Item)
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_1:
+		if event.keycode == KEY_TAB or event.keycode == KEY_Q:
+			if not _is_mobile_profile():
+				if active_slot == HotbarSlot.FLASHLIGHT:
+					select_slot(HotbarSlot.ITEM)
+				elif has_flashlight and flashlight_enabled_by_host and flashlight_mode != "disabled":
+					select_slot(HotbarSlot.FLASHLIGHT)
+				get_viewport().set_input_as_handled()
+				return
+		elif event.keycode == KEY_1:
 			if has_carried_item():
 				select_slot(HotbarSlot.ITEM)
 			get_viewport().set_input_as_handled()
@@ -1717,21 +1938,17 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton and event.pressed and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			if active_slot == HotbarSlot.ITEM and carried_item_id == "sanity_pills":
-				if sanity < MAX_SANITY - 0.5:
-					sanity = MAX_SANITY
-					_update_sanity_overlay(0.0)
-					consume_carried_item()
-					show_hotbar_feedback("Sanity Restored")
-					_play_click_sfx()
-				else:
-					show_hotbar_feedback("Sanity is already full")
+			if _use_carried_self_item():
+				get_viewport().set_input_as_handled()
+				return
+			elif not _is_mobile_profile() and active_slot == HotbarSlot.FLASHLIGHT and flashlight_enabled_by_host and has_flashlight:
+				_toggle_flashlight(false)
 				get_viewport().set_input_as_handled()
 				return
 
 	# Flashlight / Lantern Toggle (F)
 	if event.is_action_pressed("flashlight") and flashlight_enabled_by_host:
-		_toggle_flashlight()
+		_toggle_flashlight(false)
 
 	# Offline / Solo quick role switch testing (F5: Battery, F6: Crank, F7: Lantern, F8: UV)
 	var net := get_node_or_null("/root/NetworkManager")
@@ -1751,22 +1968,27 @@ func _input(event: InputEvent) -> void:
 	# Hand-Crank / Shake Flashlight (Feedback for non-crank / stowed states)
 	if event.is_action_pressed("crank_flashlight") and flashlight_enabled_by_host:
 		if not is_flashlight_slot_active() and has_flashlight and flashlight_mode == "crank":
-			show_hotbar_feedback("Equip Light to crank" if _is_mobile_profile() else "Press [F] for Light to crank")
+			show_hotbar_feedback("Equip Light to crank" if _is_mobile_profile() else "Press [TAB] or [Q] for Light to crank")
 		elif flashlight_mode in ["normal", "uv", "lantern"]:
 			print("Flashlight: %s has infinite power (no cranking needed)." % flashlight_mode.capitalize())
 		elif flashlight_mode == "battery":
 			print("Flashlight: Standard battery flashlight cannot be hand-cranked.")
 
 
-func _toggle_flashlight() -> void:
+func _on_mobile_flashlight_pressed() -> void:
+	_toggle_flashlight(true)
+
+
+func _toggle_flashlight(allow_auto_equip: bool = false) -> void:
 	if not has_flashlight or not flashlight_enabled_by_host:
 		return
 	if active_slot != HotbarSlot.FLASHLIGHT:
-		flashlight_is_on = true
-		_prev_flashlight_on = true
-		select_slot(HotbarSlot.FLASHLIGHT)
-		noise_impulse = clampf(noise_impulse + 0.38, 0.0, 1.0)
-		noise_level = clampf(noise_level + 0.38, 0.0, 1.0)
+		if allow_auto_equip:
+			flashlight_is_on = true
+			_prev_flashlight_on = true
+			select_slot(HotbarSlot.FLASHLIGHT)
+			noise_impulse = clampf(noise_impulse + 0.38, 0.0, 1.0)
+			noise_level = clampf(noise_level + 0.38, 0.0, 1.0)
 		return
 	flashlight_is_on = not flashlight_is_on
 	_prev_flashlight_on = flashlight_is_on
@@ -1814,6 +2036,32 @@ func _trigger_drop() -> void:
 	if wake_state != WakeState.AWAKE or is_in_cutscene or is_lockpicking or life_state != LifeState.ALIVE:
 		return
 	drop_carried_item(false)
+
+
+func is_carried_item_self_usable() -> bool:
+	return active_slot == HotbarSlot.ITEM and not carried_item_id.is_empty() and carried_item_id in SELF_USABLE_ITEMS
+
+
+func _use_carried_self_item() -> bool:
+	if not is_carried_item_self_usable():
+		return false
+	if carried_item_id == "sanity_pills":
+		if sanity < MAX_SANITY - 0.5:
+			sanity = MAX_SANITY
+			_update_sanity_overlay(0.0)
+			consume_carried_item()
+			show_hotbar_feedback("Sanity Restored")
+			_play_click_sfx()
+		else:
+			show_hotbar_feedback("Sanity is already full")
+		return true
+	return false
+
+
+func _trigger_use_item() -> void:
+	if wake_state != WakeState.AWAKE or is_in_cutscene or is_lockpicking or life_state != LifeState.ALIVE:
+		return
+	_use_carried_self_item()
 
 
 func set_interact_available(available: bool, prompt_text: String = "USE") -> void:
@@ -1886,6 +2134,7 @@ func apply_hud_size_preset(preset: String) -> void:
 	_hud_size_preset = preset
 	if is_inside_tree():
 		_update_flashlight_hud(0.0)
+		_update_inventory_hud()
 
 
 func _ensure_flashlight_hud() -> void:
@@ -2226,7 +2475,20 @@ func _physics_process(delta: float) -> void:
 		if input_dir != Vector2.ZERO:
 			direction = lerp(direction, (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized(), delta * 3.0)
 
-	if direction:
+	if is_lockpicking and _lockpick_approaching:
+		var to_stand := Vector2(_lockpick_stand_pos.x - global_position.x, _lockpick_stand_pos.z - global_position.z)
+		var dist := to_stand.length()
+		_lockpick_approach_timer += delta
+		if dist <= 0.05 or _lockpick_approach_timer >= LOCKPICK_APPROACH_MAX_TIME:
+			_lockpick_approaching = false
+			velocity.x = 0.0
+			velocity.z = 0.0
+		else:
+			var dir_xz := to_stand / dist
+			var spd := minf(LOCKPICK_APPROACH_SPEED, maxf(0.45, dist * 6.5))
+			velocity.x = dir_xz.x * spd
+			velocity.z = dir_xz.y * spd
+	elif direction:
 		velocity.x = direction.x * current_speed
 		velocity.z = direction.z * current_speed
 	else:
@@ -2236,7 +2498,17 @@ func _physics_process(delta: float) -> void:
 	# Safeguard player body to stay strictly upright on the horizontal plane
 	rotation.x = 0.0
 	rotation.z = 0.0
+	var pre_pos_xz := Vector2(global_position.x, global_position.z)
 	move_and_slide()
+	if is_lockpicking and _lockpick_approaching:
+		if Vector2(global_position.x, global_position.z).distance_to(pre_pos_xz) < 0.002:
+			_lockpick_stall_timer += delta
+			if _lockpick_stall_timer >= 0.16:
+				_lockpick_approaching = false
+				velocity.x = 0.0
+				velocity.z = 0.0
+		else:
+			_lockpick_stall_timer = 0.0
 	_publish_sync_transforms()
 
 	# --- Mobile Touch HUD & Crosshair Prompt Synchronizations ---
@@ -2282,8 +2554,12 @@ func _physics_process(delta: float) -> void:
 	_update_inventory_hud()
 	if is_touch_ui and mobile_controls:
 		mobile_controls.update_crouch_ui(crouching)
-		var show_drop := external_drop_available or (active_slot == HotbarSlot.ITEM and has_carried_item() and life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE and not is_in_cutscene and not is_lockpicking)
+		var can_item_action := active_slot == HotbarSlot.ITEM and has_carried_item() and life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE and not is_in_cutscene and not is_lockpicking
+		var show_drop := external_drop_available or can_item_action
+		var show_use_item := can_item_action and is_carried_item_self_usable()
 		mobile_controls.set_drop_visible(show_drop)
+		if mobile_controls.has_method("set_use_item_visible"):
+			mobile_controls.set_use_item_visible(show_use_item, "USE")
 		mobile_controls.set_interact_visible(can_interact_now, prompt_msg if not prompt_msg.is_empty() else "USE")
 
 	if crosshair_ring and is_multiplayer_authority():
@@ -2294,6 +2570,8 @@ func _physics_process(delta: float) -> void:
 
 	if interact_prompt_label and is_multiplayer_authority():
 		if not is_in_cutscene and not is_lockpicking and can_interact_now and not prompt_msg.is_empty():
+			interact_prompt_label.add_theme_font_size_override("font_size", 25 if is_touch_ui else 14)
+			interact_prompt_label.add_theme_constant_override("outline_size", 5 if is_touch_ui else 4)
 			interact_prompt_label.text = prompt_msg if is_touch_ui else ("[E] " + prompt_msg)
 			interact_prompt_label.visible = true
 		else:
@@ -2349,6 +2627,15 @@ func _exit_tree() -> void:
 		multiplayer.peer_connected.disconnect(_on_voip_peer_connected)
 	if voice_transmitter and is_instance_valid(voice_transmitter):
 		voice_transmitter.stop_capture()
+	if _mindscape and is_instance_valid(_mindscape):
+		_mindscape.queue_free()
+	_mindscape = null
+	if _spectate_mindscape and is_instance_valid(_spectate_mindscape):
+		_spectate_mindscape.queue_free()
+	_spectate_mindscape = null
+	if _spectate_cam and is_instance_valid(_spectate_cam):
+		_spectate_cam.queue_free()
+	_spectate_cam = null
 
 
 func _on_voip_peer_connected(peer_id: int) -> void:
@@ -2392,8 +2679,11 @@ func _on_voice_audio_packet_ready(packet: PackedByteArray) -> void:
 func _on_voice_level_updated(current_db: float, rms: float, _speech_prob: float, is_transmitting: bool) -> void:
 	_update_voice_hud_status(is_transmitting, rms)
 	if is_transmitting:
-		var speech_loudness: float = clampf((current_db + 45.0) / 35.0, 0.15, 1.0)
-		noise_impulse = maxf(noise_impulse, speech_loudness)
+		var net := get_node_or_null("/root/NetworkManager")
+		var enemy_hears_voice: bool = bool(net.host_settings.get("enemy_hears_voice", true)) if net else true
+		if enemy_hears_voice:
+			var speech_loudness: float = clampf((current_db + 45.0) / 35.0, 0.15, 1.0)
+			noise_impulse = maxf(noise_impulse, speech_loudness)
 
 
 func _process_voice_chat(delta: float) -> void:
@@ -2710,7 +3000,7 @@ func _enter_dead_state() -> void:
 		lantern_body.visible = false
 	if interact_ray_cast:
 		interact_ray_cast.enabled = false
-	close_flashlight_tooltip()
+	close_flashlight_tooltip(true)
 	crouching = false
 	walking = false
 	is_cranking = false
@@ -3052,9 +3342,10 @@ func _update_life_overlay() -> void:
 		vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_life_overlay.add_child(vbox)
 
+		var is_touch := _is_mobile_profile()
 		_life_label = Label.new()
 		_life_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_life_label.add_theme_font_size_override("font_size", 24)
+		_life_label.add_theme_font_size_override("font_size", 32 if is_touch else 24)
 		_life_label.add_theme_color_override("font_color", Color(0.95, 0.22, 0.22))
 		_life_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
 		_life_label.add_theme_constant_override("outline_size", 5)
@@ -3062,7 +3353,7 @@ func _update_life_overlay() -> void:
 
 		_life_sub_label = Label.new()
 		_life_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_life_sub_label.add_theme_font_size_override("font_size", 16)
+		_life_sub_label.add_theme_font_size_override("font_size", 23 if is_touch else 16)
 		_life_sub_label.add_theme_color_override("font_color", Color(0.92, 0.90, 0.86))
 		_life_sub_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
 		_life_sub_label.add_theme_constant_override("outline_size", 4)
@@ -3325,6 +3616,13 @@ func _ensure_inventory_hud() -> void:
 	if _hotbar_root and is_instance_valid(_hotbar_root):
 		return
 
+	var net := _get_net_mgr()
+	if net and net.get("local_settings") != null:
+		var saved_preset := str(net.local_settings.get("touch_size", "Normal"))
+		if saved_preset in ["Small", "Normal", "Large"]:
+			_hud_size_preset = saved_preset
+	_last_hotbar_slot_sz = -1.0
+
 	const SLOT_SZ: float = 76.0
 	const ARM_LEN: float = 14.0
 	const ARM_THICK: float = 2.0
@@ -3364,15 +3662,7 @@ func _ensure_inventory_hud() -> void:
 	_item_slot_btn.add_theme_stylebox_override("pressed", empty_sb)
 	_item_slot_btn.add_theme_stylebox_override("focus", empty_sb)
 	_item_slot_btn.pressed.connect(func() -> void:
-		if not has_carried_item():
-			return
-		if active_slot == HotbarSlot.ITEM and carried_item_id == "sanity_pills" and sanity < MAX_SANITY - 0.5:
-			sanity = MAX_SANITY
-			_update_sanity_overlay(0.0)
-			consume_carried_item()
-			show_hotbar_feedback("Sanity Restored")
-			_play_click_sfx()
-		else:
+		if has_carried_item():
 			select_slot(HotbarSlot.ITEM)
 	)
 	_hotbar_root.add_child(_item_slot_btn)
@@ -3455,10 +3745,53 @@ func _update_inventory_hud() -> void:
 	var src_has_carried := not src_carried.is_empty()
 
 	var is_touch := _is_mobile_profile()
-	_hotbar_root.offset_left = -38.0
-	_hotbar_root.offset_right = 38.0
-	_hotbar_root.offset_top = -158.0 if (is_touch and not is_spectating) else -94.0
-	_hotbar_root.offset_bottom = -82.0 if (is_touch and not is_spectating) else -18.0
+	var slot_sz: float = 76.0
+	var margin_b: float = 18.0
+	var arm_len: float = 14.0
+	var arm_thick: float = 2.0
+	var slot_font_sz: int = 12
+	if is_touch and not is_spectating:
+		match _hud_size_preset:
+			"Small":
+				slot_sz = 88.0
+				margin_b = 42.0
+				arm_len = 16.0
+				arm_thick = 2.5
+				slot_font_sz = 17
+			"Large":
+				slot_sz = 126.0
+				margin_b = 46.0
+				arm_len = 22.0
+				arm_thick = 3.5
+				slot_font_sz = 23
+			_:
+				slot_sz = 108.0
+				margin_b = 44.0
+				arm_len = 19.0
+				arm_thick = 3.0
+				slot_font_sz = 20
+
+	_hotbar_root.offset_left = -slot_sz * 0.5
+	_hotbar_root.offset_right = slot_sz * 0.5
+	_hotbar_root.offset_top = -(margin_b + slot_sz)
+	_hotbar_root.offset_bottom = -margin_b
+	if not is_equal_approx(_last_hotbar_slot_sz, slot_sz):
+		_layout_inventory_slot(slot_sz, arm_len, arm_thick, slot_font_sz)
+		_last_hotbar_slot_sz = slot_sz
+
+	if _hotbar_feedback_label and is_instance_valid(_hotbar_feedback_label):
+		if is_touch and not is_spectating:
+			_hotbar_feedback_label.offset_left = -260.0
+			_hotbar_feedback_label.offset_right = 260.0
+			_hotbar_feedback_label.offset_top = -140.0
+			_hotbar_feedback_label.offset_bottom = -108.0
+			_hotbar_feedback_label.add_theme_font_size_override("font_size", 22)
+		else:
+			_hotbar_feedback_label.offset_left = -150.0
+			_hotbar_feedback_label.offset_right = 150.0
+			_hotbar_feedback_label.offset_top = -28.0
+			_hotbar_feedback_label.offset_bottom = -4.0
+			_hotbar_feedback_label.add_theme_font_size_override("font_size", 13)
 
 	if src_has_carried:
 		if src_slot == HotbarSlot.ITEM:
@@ -3472,9 +3805,31 @@ func _update_inventory_hud() -> void:
 				_item_slot_label.text = get_item_display_name(src_carried)
 				_item_slot_label.add_theme_color_override("font_color", Color(0.84, 0.86, 0.90, 0.82))
 	else:
-		_style_item_slot_frame(Color(0.68, 0.70, 0.75, 0.34))
+		_style_item_slot_frame(Color(0.95, 0.95, 0.95, 0.88) if src_slot == HotbarSlot.ITEM else Color(0.68, 0.70, 0.75, 0.34))
 		if _item_slot_label:
 			_item_slot_label.text = ""
+
+
+func _layout_inventory_slot(slot_sz: float, arm_len: float, arm_thick: float, font_sz: int) -> void:
+	var corner_specs: Array[Rect2] = [
+		Rect2(0.0, 0.0, arm_len, arm_thick),
+		Rect2(0.0, 0.0, arm_thick, arm_len),
+		Rect2(slot_sz - arm_len, 0.0, arm_len, arm_thick),
+		Rect2(slot_sz - arm_thick, 0.0, arm_thick, arm_len),
+		Rect2(0.0, slot_sz - arm_thick, arm_len, arm_thick),
+		Rect2(0.0, slot_sz - arm_len, arm_thick, arm_len),
+		Rect2(slot_sz - arm_len, slot_sz - arm_thick, arm_len, arm_thick),
+		Rect2(slot_sz - arm_thick, slot_sz - arm_len, arm_thick, arm_len),
+	]
+	for idx in range(mini(_slot_corner_rects.size(), corner_specs.size())):
+		var cr := _slot_corner_rects[idx]
+		if is_instance_valid(cr):
+			cr.position = corner_specs[idx].position
+			cr.size = corner_specs[idx].size
+	if _item_slot_label and is_instance_valid(_item_slot_label):
+		_item_slot_label.position = Vector2(6.0, 6.0)
+		_item_slot_label.size = Vector2(slot_sz - 12.0, slot_sz - 12.0)
+		_item_slot_label.add_theme_font_size_override("font_size", font_sz)
 
 
 func _ensure_fp_lockpick_tools() -> void:

@@ -37,6 +37,7 @@ var host_settings: Dictionary = {
 	"flashlight_enabled": true,
 	"atmosphere": "Midnight",
 	"enemy_reveal": "triggered",  # "triggered", "immediate", "delayed"
+	"enemy_hears_voice": true,    # true = enemies investigate loud proximity chat
 	"revive_enabled": true,       # derived from revives_per_day != 0
 	"revives_per_day": 1,         # 0 = disabled, 1/2 = per day limit, -1 = unlimited
 	"three_day_cycle": true,      # derived from max_days > 1
@@ -1057,11 +1058,7 @@ func start_game(synced_players: Dictionary = {}) -> void:
 		_resolve_roles_before_start()
 	stop_broadcasting()
 	game_started.emit()
-	var g_mode: String = str(host_settings.get("game_mode", "arcade"))
-	if g_mode == "story":
-		_begin_async_scene_load("res://scenes/story_drive.tscn")
-	else:
-		_begin_async_scene_load("res://scenes/main.tscn")
+	_begin_async_scene_load("res://scenes/main.tscn")
 
 
 func _begin_async_scene_load(scene_path: String) -> void:

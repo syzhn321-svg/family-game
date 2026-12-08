@@ -13,6 +13,9 @@ const TEXTURE_DIR := "res://assets/textures/house/"
 const HOUSE_DECORATIONS_SCRIPT := preload("res://scripts/house_decorations.gd")
 const CELLAR_DOOR_SCRIPT := preload("res://scripts/cellar_door.gd")
 const ATTIC_DOOR_SCRIPT := preload("res://scripts/attic_door.gd")
+const HOUSE_DOOR_SCRIPT := preload("res://scripts/house_door.gd")
+
+static var _texture_cache: Dictionary = {}
 
 # Preloaded Textures
 var tex_brick: Texture2D
@@ -42,6 +45,13 @@ var mat_concrete: StandardMaterial3D
 var mat_cellar_wall: StandardMaterial3D
 var mat_cellar_floor: StandardMaterial3D
 var mat_lamp_glow: StandardMaterial3D
+var mat_door_wood_int: StandardMaterial3D
+var mat_door_wood_ext: StandardMaterial3D
+var mat_door_trim: StandardMaterial3D
+var mat_door_brass: StandardMaterial3D
+var mat_door_grille: StandardMaterial3D
+var mat_door_alu: StandardMaterial3D
+var mat_door_glass: StandardMaterial3D
 
 # Compound Boundary Coordinates (Calculated with 10m setback from house)
 # House AABB: X [-7.98, 40.11], Z [-15.72, 23.55], Center (16.07, 3.91)
@@ -74,6 +84,7 @@ func build(main_node: Node3D) -> void:
 	_build_ground(main_node)
 	_build_basement_cellar(main_node)
 	_build_attic_and_stairs(main_node)
+	_build_house_doors(main_node)
 	_build_perimeter_brick_walls(main_node)
 	_build_path_and_road(main_node)
 	_build_foliage(main_node)
@@ -173,17 +184,58 @@ func _load_textures_and_materials() -> void:
 	mat_lamp_glow.emission = Color(1.0, 0.92, 0.75)
 	mat_lamp_glow.emission_energy_multiplier = 2.5
 
+	mat_door_wood_int = StandardMaterial3D.new()
+	mat_door_wood_int.albedo_texture = tex_wood
+	mat_door_wood_int.albedo_color = Color(0.58, 0.42, 0.28)
+	mat_door_wood_int.roughness = 0.72
+
+	mat_door_wood_ext = StandardMaterial3D.new()
+	mat_door_wood_ext.albedo_texture = tex_wood
+	mat_door_wood_ext.albedo_color = Color(0.42, 0.28, 0.18)
+	mat_door_wood_ext.roughness = 0.68
+
+	mat_door_trim = StandardMaterial3D.new()
+	mat_door_trim.albedo_color = Color(0.20, 0.12, 0.07)
+	mat_door_trim.roughness = 0.76
+
+	mat_door_brass = StandardMaterial3D.new()
+	mat_door_brass.albedo_color = Color(0.76, 0.60, 0.28)
+	mat_door_brass.metallic = 0.85
+	mat_door_brass.roughness = 0.30
+
+	mat_door_grille = StandardMaterial3D.new()
+	mat_door_grille.albedo_color = Color(0.11, 0.12, 0.13)
+	mat_door_grille.metallic = 0.72
+	mat_door_grille.roughness = 0.42
+
+	mat_door_alu = StandardMaterial3D.new()
+	mat_door_alu.albedo_color = Color(0.14, 0.14, 0.15)
+	mat_door_alu.metallic = 0.65
+	mat_door_alu.roughness = 0.38
+
+	mat_door_glass = StandardMaterial3D.new()
+	mat_door_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_door_glass.albedo_color = Color(0.62, 0.68, 0.72, 0.28)
+	mat_door_glass.roughness = 0.24
+	mat_door_glass.metallic = 0.15
+	mat_door_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+
 
 func _get_texture(filename: String) -> Texture2D:
+	if _texture_cache.has(filename):
+		return _texture_cache[filename]
+	var tex: Texture2D = null
 	var path := TEXTURE_DIR + filename
 	var global_path := ProjectSettings.globalize_path(path)
 	if FileAccess.file_exists(global_path):
 		var img := Image.load_from_file(global_path)
 		if img != null and not img.is_empty():
-			return ImageTexture.create_from_image(img)
-	if ResourceLoader.exists(path):
-		return load(path)
-	return null
+			tex = ImageTexture.create_from_image(img)
+	if not tex and ResourceLoader.exists(path):
+		tex = load(path)
+	if tex:
+		_texture_cache[filename] = tex
+	return tex
 
 
 # ==============================================================================
@@ -219,14 +271,12 @@ func _fix_house_structure(home_node: Node3D) -> void:
 			home_node.remove_child(old_h)
 			old_h.queue_free()
 
-	# Add Back Door at rear kitchen exit doorway (Room 16)
-	var door_scene := preload("res://scenes/door.tscn")
-	var back_door := door_scene.instantiate()
-	back_door.name = "back_door"
-	# At home local coordinates (Room 16 rear wall): 34.425 / 0.45 = 76.5, 0.96 / 0.45 = 2.13, 22.8 / 0.45 = 50.67
-	back_door.position = Vector3(76.5, 2.13, 50.67)
-	back_door.rotation_degrees.y = 180.0
-	home_node.add_child(back_door)
+	# Hide static placeholder door mesh inside home.tscn so interactive HouseDoors replace it cleanly
+	var static_door := home_node.get_node_or_null("door")
+	if static_door:
+		if static_door is Node3D:
+			static_door.visible = false
+		_disable_all_colliders_recursive(static_door)
 
 	# Note: Interior ceiling/attic floor & stairwell are built in world space by _build_attic_and_stairs().
 	# Raise exterior roof shell above world Y = 7.62m (local Y >= 18.9) so the attic inside is hollow.
@@ -1181,8 +1231,238 @@ func _setup_mood_lighting(parent: Node3D) -> void:
 
 
 # ==============================================================================
-# HELPER: Primitive Box Creator
+# HELPER: Primitive Box Creator & House Doors Builder
 # ==============================================================================
+func _disable_all_colliders_recursive(node: Node) -> void:
+	for c in node.get_children():
+		if c is CollisionShape3D:
+			c.disabled = true
+		elif c is CollisionObject3D:
+			c.collision_layer = 0
+			c.collision_mask = 0
+		if c.get_child_count() > 0:
+			_disable_all_colliders_recursive(c)
+
+
+func _build_house_doors(parent: Node3D) -> void:
+	var old := parent.get_node_or_null("HouseDoors")
+	if old:
+		parent.remove_child(old)
+		old.queue_free()
+
+	var doors_root := Node3D.new()
+	doors_root.name = "HouseDoors"
+	parent.add_child(doors_root)
+
+	var y_floor := 0.01
+
+	# --- 1. Two Wide Front Openings: Inner Sliding Glass + Outer Locked Sliding Iron Grille ---
+	_build_wide_sliding_exit(doors_root, "Ext_FrontLiving", 7.700, 12.967, -10.52, -11.12, y_floor, 3.102, 3, 1, 1.0)
+	_build_wide_sliding_exit(doors_root, "Ext_FrontGuest", 18.357, 25.039, -10.52, -11.12, y_floor, 3.256, 4, 1, -1.0)
+
+	# --- 2. Three Standard Exterior Openings: Inner Unlocked Wood Door + Outer Locked Security Grille ---
+	_build_standard_double_exit(doors_root, "Ext_PorchSide", false, -13.533, -11.920, 27.42, 27.07, y_floor, 2.603, 1.0, -1.0, "Front Side Door")
+	_build_standard_double_exit(doors_root, "Ext_EastSide", false, -6.864, -5.252, 39.66, 40.05, y_floor, 2.603, -1.0, 1.0, "Garage Side Door")
+	_build_standard_double_exit(doors_root, "Ext_BackKitchen", true, 34.850, 36.463, 22.80, 23.42, y_floor, 2.603, 1.0, -1.0, "Back Door")
+
+	# --- 3. Nine Standard Interior Room Wooden Swinging Doors (All Unlocked) ---
+	_build_interior_wood_door(doors_root, "Int_Room1_Master", false, -3.830, -2.217, 4.018, 0.28, y_floor, 2.603, -1.0)
+	_build_interior_wood_door(doors_root, "Int_Room3_Bedroom", false, 5.493, 7.106, 3.933, 0.43, y_floor, 2.603, -1.0)
+	_build_interior_wood_door(doors_root, "Int_Room5_Suite", false, 15.942, 17.554, 3.976, 0.31, y_floor, 2.603, -1.0)
+	_build_interior_wood_door(doors_root, "Int_Room4_Bath", false, 12.434, 14.047, -2.391, 0.38, y_floor, 2.603, -1.0)
+	_build_interior_wood_door(doors_root, "Int_BackLeft_Room", false, 16.377, 17.990, -2.391, 0.38, y_floor, 2.603, 1.0)
+	_build_interior_wood_door(doors_root, "Int_Room12_West", false, 15.942, 17.554, 9.459, 0.33, y_floor, 2.603, 1.0)
+	_build_interior_wood_door(doors_root, "Int_Room12_East", false, 19.579, 21.191, 17.688, 0.56, y_floor, 2.603, -1.0)
+	_build_interior_wood_door(doors_root, "Int_Room14_Toilet", true, 18.456, 20.069, 18.366, 0.28, y_floor, 2.603, 1.0)
+	_build_interior_wood_door(doors_root, "Int_Room15_Bedroom", true, 22.949, 24.562, 15.408, 0.32, y_floor, 2.603, -1.0)
+
+
+func _add_door_casing(container: Node3D, origin: Vector3, rot_y: float, total_w: float, total_h: float, wall_depth: float, jamb_w: float, header_h: float, mat: Material, with_sill: bool = false) -> Node3D:
+	var casing := StaticBody3D.new()
+	casing.name = "Casing"
+	casing.position = origin
+	casing.rotation.y = rot_y
+	casing.collision_layer = 1
+	casing.collision_mask = 0
+	container.add_child(casing)
+
+	var parts := [
+		{"sz": Vector3(jamb_w, total_h, wall_depth), "pos": Vector3(jamb_w * 0.5, total_h * 0.5, 0.0)},
+		{"sz": Vector3(jamb_w, total_h, wall_depth), "pos": Vector3(total_w - jamb_w * 0.5, total_h * 0.5, 0.0)},
+		{"sz": Vector3(total_w, header_h, wall_depth), "pos": Vector3(total_w * 0.5, total_h - header_h * 0.5, 0.0)},
+	]
+	if with_sill:
+		parts.append({"sz": Vector3(total_w, 0.025, wall_depth), "pos": Vector3(total_w * 0.5, 0.0125, 0.0)})
+
+	for p in parts:
+		casing.add_child(_create_box(p["sz"], mat, p["pos"]))
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = p["sz"]
+		cs.shape = bs
+		cs.position = p["pos"]
+		casing.add_child(cs)
+	return casing
+
+
+func _build_fixed_glass_panel(parent: Node3D, panel_name: String, origin: Vector3, width: float, height: float) -> void:
+	var body := StaticBody3D.new()
+	body.name = panel_name
+	body.position = origin
+	body.collision_layer = 1
+	body.collision_mask = 0
+	parent.add_child(body)
+
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(width, height, 0.055)
+	cs.shape = bs
+	cs.position = Vector3(width * 0.5, height * 0.5, 0.0)
+	body.add_child(cs)
+
+	var rail := 0.06
+	var fd := 0.046
+	var st_h := maxf(0.2, height - rail * 2.1)
+	var st_y := rail * 1.1 + st_h * 0.5
+	body.add_child(_create_box(Vector3(width, rail, fd), mat_door_alu, Vector3(width * 0.5, height - rail * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(width, rail * 1.1, fd), mat_door_alu, Vector3(width * 0.5, rail * 0.55, 0.0)))
+	body.add_child(_create_box(Vector3(rail, st_h, fd), mat_door_alu, Vector3(rail * 0.5, st_y, 0.0)))
+	body.add_child(_create_box(Vector3(rail, st_h, fd), mat_door_alu, Vector3(width - rail * 0.5, st_y, 0.0)))
+	body.add_child(_create_box(Vector3(width - rail * 2.0, 0.036, fd * 0.85), mat_door_alu, Vector3(width * 0.5, 1.02, 0.0)))
+	body.add_child(_create_box(Vector3(maxf(0.1, width - rail * 2.0), st_h, 0.014), mat_door_glass, Vector3(width * 0.5, st_y, 0.0)))
+
+
+func _build_fixed_grille_panel(parent: Node3D, panel_name: String, origin: Vector3, width: float, height: float) -> void:
+	var body := StaticBody3D.new()
+	body.name = panel_name
+	body.position = origin
+	body.collision_layer = 1
+	body.collision_mask = 0
+	parent.add_child(body)
+
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(width, height, 0.055)
+	cs.shape = bs
+	cs.position = Vector3(width * 0.5, height * 0.5, 0.0)
+	body.add_child(cs)
+
+	var bar := 0.042
+	var bd := 0.040
+	var inner_h := maxf(0.2, height - bar * 2.0)
+	body.add_child(_create_box(Vector3(width, bar, bd), mat_door_grille, Vector3(width * 0.5, height - bar * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(width, bar, bd), mat_door_grille, Vector3(width * 0.5, bar * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(bar, inner_h, bd), mat_door_grille, Vector3(bar * 0.5, height * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(bar, inner_h, bd), mat_door_grille, Vector3(width - bar * 0.5, height * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(maxf(0.1, width - bar * 2.0), 0.035, bd * 0.85), mat_door_grille, Vector3(width * 0.5, 0.55, 0.0)))
+	body.add_child(_create_box(Vector3(maxf(0.1, width - bar * 2.0), 0.045, bd * 0.85), mat_door_grille, Vector3(width * 0.5, 1.05, 0.0)))
+
+	var span := maxf(0.2, width - bar * 2.0)
+	var n_bars := maxi(3, int(round(span / 0.14)) - 1)
+	var step := span / float(n_bars + 1)
+	for i in range(1, n_bars + 1):
+		body.add_child(_create_box(Vector3(0.022, inner_h, 0.022), mat_door_grille, Vector3(bar + float(i) * step, height * 0.5, 0.0)))
+
+
+func _build_wide_sliding_exit(parent: Node3D, exit_name: String, x_min: float, x_max: float, z_inner: float, z_outer: float, y_floor: float, y_top: float, num_panels: int, slide_panel_idx: int, slide_dir_x: float) -> void:
+	var grp := Node3D.new()
+	grp.name = exit_name
+	parent.add_child(grp)
+
+	var total_w := x_max - x_min
+	var total_h := y_top - y_floor
+	var jamb_w := 0.08
+	var header_h := 0.08
+	var z_center := (z_inner + z_outer) * 0.5
+	var z_depth := absf(z_inner - z_outer) + 0.24
+	_add_door_casing(grp, Vector3(x_min, y_floor, z_center), 0.0, total_w, total_h, z_depth, jamb_w, header_h, mat_door_alu, true)
+
+	var clear_w := total_w - jamb_w * 2.0
+	var panel_h := total_h - header_h - 0.025
+	var panel_y := y_floor + 0.025
+	var panel_w := clear_w / float(num_panels)
+	var slide_vec := Vector3(slide_dir_x * maxf(0.5, panel_w - 0.10), 0.0, 0.0)
+
+	for i in range(num_panels):
+		var px := x_min + jamb_w + float(i) * panel_w
+		if i == slide_panel_idx:
+			var glass_door = HOUSE_DOOR_SCRIPT.new()
+			glass_door.name = exit_name + "_Glass"
+			glass_door.position = Vector3(px, panel_y, z_inner + 0.065)
+			grp.add_child(glass_door)
+			glass_door.setup_glass_slide(panel_w, panel_h, slide_vec, "Sliding Glass Door", mat_door_alu, mat_door_glass, mat_door_brass, false)
+
+			var grille_door = HOUSE_DOOR_SCRIPT.new()
+			grille_door.name = exit_name + "_Grille"
+			grille_door.position = Vector3(px, panel_y, z_outer - 0.065)
+			grp.add_child(grille_door)
+			grille_door.setup_grille_slide(panel_w, panel_h, slide_vec, "Sliding Grille", mat_door_grille, mat_door_brass, true)
+		else:
+			_build_fixed_glass_panel(grp, "%s_FixedGlass_%d" % [exit_name, i], Vector3(px, panel_y, z_inner), panel_w, panel_h)
+			_build_fixed_grille_panel(grp, "%s_FixedGrille_%d" % [exit_name, i], Vector3(px, panel_y, z_outer), panel_w, panel_h)
+
+
+func _build_standard_double_exit(parent: Node3D, exit_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_inner: float, wall_outer: float, y_floor: float, y_top: float, inner_swing_dir: float, outer_swing_dir: float, door_label: String) -> void:
+	var grp := Node3D.new()
+	grp.name = exit_name
+	parent.add_child(grp)
+
+	var total_w := span_max - span_min
+	var total_h := y_top - y_floor
+	var jamb_w := 0.08
+	var header_h := 0.09
+	var rot_y := 0.0 if is_z_wall else -PI * 0.5
+	var wall_center := (wall_inner + wall_outer) * 0.5
+	var wall_depth := absf(wall_outer - wall_inner) + 0.12
+
+	var casing_pos := Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
+	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth, jamb_w, header_h, mat_door_trim, false)
+
+	var leaf_w := total_w - jamb_w * 2.0
+	var leaf_h := total_h - header_h
+	var hinge_span := span_min + jamb_w
+
+	var wood_door = HOUSE_DOOR_SCRIPT.new()
+	wood_door.name = exit_name + "_Wood"
+	wood_door.position = Vector3(hinge_span, y_floor, wall_inner) if is_z_wall else Vector3(wall_inner, y_floor, hinge_span)
+	wood_door.rotation.y = rot_y
+	grp.add_child(wood_door)
+	wood_door.setup_wood_swing(leaf_w, leaf_h, inner_swing_dir, door_label, mat_door_wood_ext, mat_door_trim, mat_door_brass, false)
+
+	var grille_door = HOUSE_DOOR_SCRIPT.new()
+	grille_door.name = exit_name + "_Grille"
+	grille_door.position = Vector3(hinge_span, y_floor, wall_outer) if is_z_wall else Vector3(wall_outer, y_floor, hinge_span)
+	grille_door.rotation.y = rot_y
+	grp.add_child(grille_door)
+	grille_door.setup_grille_swing(leaf_w, leaf_h, outer_swing_dir, "Security Grille", mat_door_grille, mat_door_brass, true)
+
+
+func _build_interior_wood_door(parent: Node3D, door_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_center: float, wall_depth: float, y_floor: float, y_top: float, swing_dir: float) -> void:
+	var grp := Node3D.new()
+	grp.name = door_name
+	parent.add_child(grp)
+
+	var total_w := span_max - span_min
+	var total_h := y_top - y_floor
+	var jamb_w := 0.08
+	var header_h := 0.09
+	var rot_y := 0.0 if is_z_wall else -PI * 0.5
+
+	var casing_pos := Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
+	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth + 0.04, jamb_w, header_h, mat_door_trim, false)
+
+	var leaf_w := total_w - jamb_w * 2.0
+	var leaf_h := total_h - header_h
+	var hinge_span := span_min + jamb_w
+
+	var door = HOUSE_DOOR_SCRIPT.new()
+	door.name = door_name + "_Leaf"
+	door.position = Vector3(hinge_span, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, hinge_span)
+	door.rotation.y = rot_y
+	grp.add_child(door)
+	door.setup_wood_swing(leaf_w, leaf_h, swing_dir, "Door", mat_door_wood_int, mat_door_trim, mat_door_brass, false)
+
+
 func _create_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()

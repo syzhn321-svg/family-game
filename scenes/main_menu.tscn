@@ -8,116 +8,100 @@ content_margin_left = 14.0
 content_margin_top = 10.0
 content_margin_right = 14.0
 content_margin_bottom = 10.0
-bg_color = Color(0.06, 0.046, 0.038, 0.9)
+bg_color = Color(0.03, 0.03, 0.03, 0.94)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.42, 0.34, 0.26, 0.55)
+border_color = Color(1, 1, 1, 0.24)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_save_card"]
 content_margin_left = 18.0
 content_margin_top = 16.0
 content_margin_right = 18.0
 content_margin_bottom = 16.0
-bg_color = Color(0.065, 0.048, 0.04, 0.94)
+bg_color = Color(0.03, 0.03, 0.03, 0.94)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.46, 0.36, 0.28, 0.6)
+border_color = Color(1, 1, 1, 0.3)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_code_pill"]
 content_margin_left = 14.0
 content_margin_top = 6.0
 content_margin_right = 8.0
 content_margin_bottom = 6.0
-bg_color = Color(0.06, 0.045, 0.035, 0.92)
+bg_color = Color(0.03, 0.03, 0.03, 0.94)
 border_width_left = 3
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.78, 0.48, 0.18, 0.85)
+border_color = Color(0.96, 0.96, 0.96, 0.92)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_brief_pill"]
 content_margin_left = 12.0
 content_margin_top = 7.0
 content_margin_right = 12.0
 content_margin_bottom = 7.0
-bg_color = Color(0.065, 0.05, 0.04, 0.86)
+bg_color = Color(0.03, 0.03, 0.03, 0.88)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.4, 0.32, 0.25, 0.5)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_rules_bar"]
-content_margin_left = 10.0
-content_margin_top = 5.0
-content_margin_right = 10.0
-content_margin_bottom = 5.0
-bg_color = Color(0.06, 0.046, 0.038, 0.72)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.4, 0.32, 0.24, 0.45)
+border_color = Color(1, 1, 1, 0.24)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_modal_card"]
 content_margin_left = 18.0
 content_margin_top = 16.0
 content_margin_right = 18.0
 content_margin_bottom = 16.0
-bg_color = Color(0.075, 0.055, 0.045, 0.97)
+bg_color = Color(0.03, 0.03, 0.03, 0.96)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.48, 0.36, 0.28, 0.75)
+border_color = Color(1, 1, 1, 0.28)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_calib_bg"]
-bg_color = Color(0.07, 0.052, 0.042, 0.92)
+bg_color = Color(0.04, 0.04, 0.04, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.28)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_calib_fill"]
-bg_color = Color(0.84, 0.52, 0.18, 0.92)
+bg_color = Color(0.95, 0.95, 0.95, 0.96)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_hero"]
 content_margin_left = 16.0
 content_margin_top = 8.0
 content_margin_right = 16.0
 content_margin_bottom = 8.0
-bg_color = Color(0.14, 0.05, 0.045, 0.95)
+bg_color = Color(0.08, 0.08, 0.08, 0.96)
 border_width_left = 4
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.76, 0.14, 0.12, 0.95)
+border_color = Color(0.96, 0.96, 0.96, 0.95)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_card"]
 content_margin_left = 14.0
 content_margin_top = 8.0
 content_margin_right = 14.0
 content_margin_bottom = 8.0
-bg_color = Color(0.075, 0.058, 0.048, 0.88)
-border_width_bottom = 1
-border_color = Color(0.46, 0.38, 0.3, 0.55)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_profile_card"]
-content_margin_left = 14.0
-content_margin_top = 6.0
-content_margin_right = 14.0
-content_margin_bottom = 6.0
-bg_color = Color(0.07, 0.052, 0.042, 0.92)
+bg_color = Color(0.04, 0.04, 0.04, 0.92)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.44, 0.35, 0.27, 0.65)
+border_color = Color(0.88, 0.88, 0.88, 0.6)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_menu_vignette"]
 shader = ExtResource("2_vignette")
-shader_parameter/base_color = Color(0.048, 0.036, 0.03, 1)
-shader_parameter/vignette_color = Color(0.008, 0.004, 0.004, 1)
+shader_parameter/base_color = Color(0.036, 0.036, 0.036, 1)
+shader_parameter/vignette_color = Color(0.004, 0.004, 0.004, 1)
 shader_parameter/vignette_intensity = 1.05
 shader_parameter/vignette_radius = 0.4
 shader_parameter/breathing_speed = 0.6
@@ -128,24 +112,24 @@ content_margin_left = 14.0
 content_margin_top = 8.0
 content_margin_right = 14.0
 content_margin_bottom = 8.0
-bg_color = Color(0.075, 0.058, 0.048, 0.88)
+bg_color = Color(0.04, 0.04, 0.04, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.46, 0.38, 0.3, 0.55)
+border_color = Color(0.88, 0.88, 0.88, 0.6)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mobile_back"]
 content_margin_left = 18.0
 content_margin_top = 10.0
 content_margin_right = 18.0
 content_margin_bottom = 10.0
-bg_color = Color(0.075, 0.058, 0.048, 0.92)
+bg_color = Color(0.04, 0.04, 0.04, 0.94)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.76, 0.68, 0.56, 0.65)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_calib_transmitting"]
-bg_color = Color(0.86, 0.26, 0.16, 0.95)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_calib_filtered"]
-bg_color = Color(0.26, 0.2, 0.16, 0.8)
+border_color = Color(0.92, 0.92, 0.92, 0.78)
 
 [node name="MainMenu" type="Control" unique_id=141184140]
 layout_mode = 3
@@ -165,7 +149,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.045, 0.05, 0.065, 1)
+color = Color(0.025, 0.025, 0.025, 1)
 
 [node name="MobileHeader" type="MarginContainer" parent="." unique_id=987110001]
 mouse_filter = 2
@@ -186,7 +170,7 @@ layout_mode = 2
 visible = false
 custom_minimum_size = Vector2(150, 56)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.92, 0.94, 0.96, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_mobile_back")
 text = "< BACK"
@@ -197,7 +181,7 @@ size_flags_horizontal = 3
 
 [node name="MobileVersionBadge" type="Label" parent="MobileHeader/HeaderHBox" unique_id=987110003]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.6, 0.6, 0.6, 0.9)
 theme_override_font_sizes/font_size = 18
 text = "v0.1.0-pre-alpha"
 
@@ -231,13 +215,13 @@ theme_override_constants/separation = 4
 
 [node name="MobileTitle" type="Label" parent="MobileMainLayout/SplitHBox/LeftDossier/MobileTitleBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9, 0.85, 0.76, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 68
 text = "F A M I L Y"
 
 [node name="MobileSubtitle" type="Label" parent="MobileMainLayout/SplitHBox/LeftDossier/MobileTitleBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.74, 0.24, 0.2, 0.95)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.95)
 theme_override_font_sizes/font_size = 24
 text = "CO-OP SURVIVAL ESCAPE"
 
@@ -247,7 +231,7 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_brief_pill")
 
 [node name="StoryLabel" type="Label" parent="MobileMainLayout/SplitHBox/LeftDossier/MobileStoryBrief"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.74, 0.68, 0.58, 0.9)
+theme_override_colors/font_color = Color(0.78, 0.78, 0.78, 0.92)
 theme_override_font_sizes/font_size = 18
 text = "Stay quiet. Watch the shadows.
 Survive the night inside the abandoned house."
@@ -307,14 +291,14 @@ theme_override_constants/separation = 4
 
 [node name="Title" type="Label" parent="CenterContainer/VBoxContainer/TitleBox" unique_id=387739883]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9, 0.85, 0.76, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 52
 text = "F A M I L Y"
 horizontal_alignment = 1
 
 [node name="Subtitle" type="Label" parent="CenterContainer/VBoxContainer/TitleBox" unique_id=329566512]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.74, 0.24, 0.2, 0.95)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.95)
 theme_override_font_sizes/font_size = 14
 text = "CO-OP ESCAPE"
 horizontal_alignment = 1
@@ -372,26 +356,26 @@ layout_mode = 2
 [node name="SaveStatusTag" type="Label" parent="CenterContainer/VBoxContainer/CampaignPanel/CampaignCard/CardVBox/StatusRow" unique_id=934697525]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.92, 0.76, 0.35, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 11
 text = "ACTIVE CHECKPOINT"
 
 [node name="SaveSlotLabel" type="Label" parent="CenterContainer/VBoxContainer/CampaignPanel/CampaignCard/CardVBox/StatusRow" unique_id=934697526]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5, 0.55, 0.65, 1)
+theme_override_colors/font_color = Color(0.6, 0.6, 0.6, 0.9)
 theme_override_font_sizes/font_size = 11
 text = "SOLO STORY"
 horizontal_alignment = 2
 
 [node name="ChapterTitleLabel" type="Label" parent="CenterContainer/VBoxContainer/CampaignPanel/CampaignCard/CardVBox" unique_id=934697527]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.95, 0.98, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 16
 text = "Chapter 1: The Midnight Return"
 
 [node name="CheckpointLocationLabel" type="Label" parent="CenterContainer/VBoxContainer/CampaignPanel/CampaignCard/CardVBox" unique_id=934697521]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.75, 0.85, 0.9)
+theme_override_colors/font_color = Color(0.78, 0.78, 0.78, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Checkpoint: Kandiez Sunrise Beach Resort"
 
@@ -421,7 +405,7 @@ theme_override_constants/separation = 10
 
 [node name="ConfirmWarningLabel" type="Label" parent="CenterContainer/VBoxContainer/CampaignPanel/NewGameConfirmBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.65, 0.25, 1)
+theme_override_colors/font_color = Color(0.86, 0.86, 0.86, 1)
 theme_override_font_sizes/font_size = 12
 text = "Overwrite existing campaign checkpoint?"
 horizontal_alignment = 1
@@ -455,7 +439,7 @@ horizontal_alignment = 1
 
 [node name="MultiplayerDesc" type="Label" parent="CenterContainer/VBoxContainer/MultiplayerPanel" unique_id=1289034832]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.65, 0.7, 0.8, 1)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Host or Join a Session"
 horizontal_alignment = 1
@@ -494,7 +478,7 @@ horizontal_alignment = 1
 
 [node name="HostSetupDesc" type="Label" parent="CenterContainer/VBoxContainer/HostSetupPanel" unique_id=1157718293]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Configure session rules and network capacity"
 horizontal_alignment = 1
@@ -510,7 +494,7 @@ theme_override_constants/separation = 10
 [node name="LobbyNameLabel" type="Label" parent="CenterContainer/VBoxContainer/HostSetupPanel/SessionIdentityCard/LobbyNameBox" unique_id=2088254636]
 custom_minimum_size = Vector2(110, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.76, 0.88, 1)
+theme_override_colors/font_color = Color(0.84, 0.84, 0.84, 1)
 theme_override_font_sizes/font_size = 13
 text = "Lobby Name:"
 
@@ -536,7 +520,7 @@ theme_override_constants/separation = 10
 [node name="GameModeLabel" type="Label" parent="CenterContainer/VBoxContainer/HostSetupPanel/RulesCapacityCard/RulesVBox/GameModeBox" unique_id=621523391]
 custom_minimum_size = Vector2(110, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.76, 0.88, 1)
+theme_override_colors/font_color = Color(0.84, 0.84, 0.84, 1)
 theme_override_font_sizes/font_size = 13
 text = "Game Mode:"
 
@@ -552,7 +536,7 @@ theme_override_constants/separation = 10
 [node name="MaxPlayersLabel" type="Label" parent="CenterContainer/VBoxContainer/HostSetupPanel/RulesCapacityCard/RulesVBox/MaxPlayersBox" unique_id=1699683869]
 custom_minimum_size = Vector2(110, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.76, 0.88, 1)
+theme_override_colors/font_color = Color(0.84, 0.84, 0.84, 1)
 theme_override_font_sizes/font_size = 13
 text = "Max Players:"
 
@@ -563,7 +547,7 @@ size_flags_horizontal = 3
 
 [node name="HostInfoLabel" type="Label" parent="CenterContainer/VBoxContainer/HostSetupPanel" unique_id=1523438961]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.45, 0.8, 0.6, 1)
+theme_override_colors/font_color = Color(0.78, 0.78, 0.78, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Broadcasting session on local network..."
 horizontal_alignment = 1
@@ -593,7 +577,7 @@ horizontal_alignment = 1
 
 [node name="JoinMethodsDesc" type="Label" parent="CenterContainer/VBoxContainer/JoinMethodsPanel" unique_id=1822044049]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.65, 0.7, 0.8, 1)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Select Connection Method"
 horizontal_alignment = 1
@@ -632,7 +616,7 @@ horizontal_alignment = 1
 
 [node name="RoomCodeDesc" type="Label" parent="CenterContainer/VBoxContainer/JoinRoomCodePanel" unique_id=1157489896]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Connect to an online host via room code or IP address"
 horizontal_alignment = 1
@@ -663,7 +647,7 @@ text = "PASTE"
 
 [node name="RoomCodeStatusLabel" type="Label" parent="CenterContainer/VBoxContainer/JoinRoomCodePanel" unique_id=1896742165]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9, 0.45, 0.45, 1)
+theme_override_colors/font_color = Color(0.95, 0.52, 0.52, 1)
 theme_override_font_sizes/font_size = 13
 horizontal_alignment = 1
 
@@ -692,7 +676,7 @@ horizontal_alignment = 1
 
 [node name="SearchingLabel" type="Label" parent="CenterContainer/VBoxContainer/JoinLanPanel" unique_id=426764713]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5, 0.55, 0.6, 1)
+theme_override_colors/font_color = Color(0.68, 0.68, 0.68, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Searching local network..."
 horizontal_alignment = 1
@@ -722,14 +706,14 @@ theme_override_constants/separation = 4
 
 [node name="LobbyTitle" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/LobbyHeader" unique_id=230303190]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.96, 0.98, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 22
 text = "SHUHA'S HOUSE"
 horizontal_alignment = 1
 
 [node name="LobbySettingsLabel" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/LobbyHeader" unique_id=1569821811]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.65, 0.75, 0.88, 1)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "Session Rules"
 horizontal_alignment = 1
@@ -745,14 +729,14 @@ theme_override_constants/separation = 10
 
 [node name="CodePrefix" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/RoomCodeCard/LobbyCodeRow"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.6, 1)
+theme_override_colors/font_color = Color(0.64, 0.64, 0.64, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "ROOM CODE:"
 
 [node name="LobbyCodeLabel" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/RoomCodeCard/LobbyCodeRow" unique_id=1714516072]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.4, 0.95, 0.65, 1)
+theme_override_colors/font_color = Color(0.98, 0.98, 0.98, 1)
 theme_override_font_sizes/font_size = 15
 text = "1E0UVS0-1HGE10B"
 horizontal_alignment = 1
@@ -765,7 +749,7 @@ text = "COPY"
 
 [node name="LobbyOnlineLabel" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel" unique_id=1198134259]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.45, 0.8, 0.6, 1)
+theme_override_colors/font_color = Color(0.84, 0.84, 0.84, 1)
 theme_override_font_sizes/font_size = 11
 text = "Online & LAN Ready (Port 8910)"
 horizontal_alignment = 1
@@ -778,7 +762,7 @@ theme_override_constants/separation = 8
 [node name="LobbyIpLabel" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/LobbyIpRow" unique_id=56581112]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.5, 0.7, 0.8, 1)
+theme_override_colors/font_color = Color(0.76, 0.76, 0.76, 0.94)
 theme_override_font_sizes/font_size = 11
 text = "LAN Host: 192.168.0.155:8910"
 horizontal_alignment = 1
@@ -803,13 +787,13 @@ layout_mode = 2
 [node name="RosterTitle" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/RosterCard/RosterVBox/RosterHeader" unique_id=172690620]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.8, 0.85, 0.92, 1)
+theme_override_colors/font_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_font_sizes/font_size = 12
 text = "SQUAD MEMBERS"
 
 [node name="PlayerCountLabel" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/RosterCard/RosterVBox/RosterHeader" unique_id=2137579012]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.6, 0.72, 1)
+theme_override_colors/font_color = Color(0.64, 0.64, 0.64, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "1 / 4"
 
@@ -827,7 +811,7 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_brief_pill")
 
 [node name="RoleDescLabel" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel/RoleBriefCard" unique_id=987123457]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.72, 0.78, 0.88, 1)
+theme_override_colors/font_color = Color(0.78, 0.78, 0.78, 0.94)
 theme_override_font_sizes/font_size = 11
 text = "Tool: Select your role for the match"
 horizontal_alignment = 1
@@ -835,7 +819,7 @@ autowrap_mode = 2
 
 [node name="LobbyStatusLabel" type="Label" parent="CenterContainer/VBoxContainer/LobbyPanel" unique_id=2038535034]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.45, 0.9, 0.6, 1)
+theme_override_colors/font_color = Color(0.86, 0.86, 0.86, 1)
 theme_override_font_sizes/font_size = 12
 text = "Waiting for other players to join, or start solo."
 horizontal_alignment = 1
@@ -889,7 +873,7 @@ theme_override_constants/separation = 14
 
 [node name="IdentityLabel" type="Label" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "SURVIVOR IDENTITY"
 
@@ -913,7 +897,7 @@ max_length = 24
 
 [node name="AudioLabel" type="Label" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "AUDIO"
 
@@ -948,7 +932,7 @@ text = "Calibrate Microphone"
 
 [node name="GameplayLabel" type="Label" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "GAMEPLAY"
 
@@ -973,7 +957,7 @@ theme_override_constants/separation = 8
 
 [node name="MobileLabel" type="Label" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/MobileSection"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "TOUCH CONTROLS"
 
@@ -997,7 +981,7 @@ theme_override_constants/separation = 8
 
 [node name="WindowsLabel" type="Label" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/WindowsSection"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "DISPLAY"
 
@@ -1032,7 +1016,7 @@ text = "Limit Screen Tearing"
 
 [node name="InfoLabel" type="Label" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "GAME INFO"
 
@@ -1067,7 +1051,7 @@ horizontal_alignment = 1
 
 [node name="CalibHint" type="Label" parent="CenterContainer/VBoxContainer/MicCalibrationPanel"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.6, 0.7, 1)
+theme_override_colors/font_color = Color(0.68, 0.68, 0.68, 0.92)
 theme_override_font_sizes/font_size = 12
 text = "Sound attracts entities in the house. Calibrate your microphone so ambient room noise won't give away your position."
 horizontal_alignment = 1
@@ -1075,7 +1059,7 @@ autowrap_mode = 2
 
 [node name="LiveSectionLabel" type="Label" parent="CenterContainer/VBoxContainer/MicCalibrationPanel"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.65, 0.8, 1)
+theme_override_colors/font_color = Color(0.62, 0.62, 0.62, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "LIVE MICROPHONE LEVEL"
 
@@ -1092,7 +1076,7 @@ text = "Input Level:"
 [node name="MeterStatus" type="Label" parent="CenterContainer/VBoxContainer/MicCalibrationPanel/LiveMeterRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.4, 0.95, 0.6, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 13
 text = "Safe (Filtered)"
 horizontal_alignment = 2
@@ -1116,7 +1100,7 @@ text = "Auto-Detect Background Noise"
 
 [node name="AutoCalibStatus" type="Label" parent="CenterContainer/VBoxContainer/MicCalibrationPanel/AutoCalibBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.55, 0.6, 0.7, 1)
+theme_override_colors/font_color = Color(0.68, 0.68, 0.68, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "Stay quiet and click to sample and filter ambient room noise."
 horizontal_alignment = 1
@@ -1153,7 +1137,7 @@ value = -36.0
 [node name="ThresholdValLabel" type="Label" parent="CenterContainer/VBoxContainer/MicCalibrationPanel/SlidersVBox/GateRow"]
 custom_minimum_size = Vector2(60, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.4, 0.95, 0.6, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 12
 text = "-36 dB"
 horizontal_alignment = 2
@@ -1180,7 +1164,7 @@ value = 1.0
 [node name="SensitivityValLabel" type="Label" parent="CenterContainer/VBoxContainer/MicCalibrationPanel/SlidersVBox/SensRow"]
 custom_minimum_size = Vector2(60, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.4, 0.95, 0.6, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 12
 text = "1.0x"
 horizontal_alignment = 2
@@ -1237,7 +1221,7 @@ horizontal_alignment = 1
 
 [node name="ModalSubtitle" type="Label" parent="MatchSettingsModal/ModalCenter/ModalCard/ModalVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.65, 0.72, 0.85, 1)
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 0.94)
 theme_override_font_sizes/font_size = 11
 text = "Configure rules for this match"
 horizontal_alignment = 1
@@ -1340,7 +1324,7 @@ horizontal_alignment = 1
 
 [node name="ModalVersionLabel" type="Label" parent="UpdateModal/ModalCenter/ModalCard/ModalVBox/TitleBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.4, 0.9, 0.6, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 13
 text = "Version: v0.1.1"
 horizontal_alignment = 1
@@ -1350,7 +1334,7 @@ layout_mode = 2
 
 [node name="ModalDesc" type="Label" parent="UpdateModal/ModalCenter/ModalCard/ModalVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.88, 0.95, 1)
+theme_override_colors/font_color = Color(0.84, 0.84, 0.84, 0.96)
 theme_override_font_sizes/font_size = 13
 text = "A newer build is available on GitHub with fixes and gameplay improvements. Would you like to download it now?"
 horizontal_alignment = 1
@@ -1380,7 +1364,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.015, 0.02, 0.03, 0.96)
+color = Color(0.015, 0.015, 0.015, 0.96)
 
 [node name="CenterContainer" type="CenterContainer" parent="FirstLaunchNameModal"]
 layout_mode = 1
@@ -1408,21 +1392,21 @@ theme_override_constants/separation = 16
 
 [node name="NameModalTag" type="Label" parent="FirstLaunchNameModal/CenterContainer/NameCard/MarginContainer/CardVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.92, 0.72, 0.35, 1)
+theme_override_colors/font_color = Color(0.68, 0.68, 0.68, 0.94)
 theme_override_font_sizes/font_size = 12
 text = "IDENTITY PROTOCOL • SURVIVOR CALL-SIGN"
 horizontal_alignment = 1
 
 [node name="NameModalTitle" type="Label" parent="FirstLaunchNameModal/CenterContainer/NameCard/MarginContainer/CardVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.96, 0.98, 1)
+theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 24
 text = "ENTER YOUR CALL-SIGN"
 horizontal_alignment = 1
 
 [node name="NameModalDesc" type="Label" parent="FirstLaunchNameModal/CenterContainer/NameCard/MarginContainer/CardVBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.65, 0.72, 0.85, 0.9)
+theme_override_colors/font_color = Color(0.76, 0.76, 0.76, 0.94)
 theme_override_font_sizes/font_size = 13
 text = "Enter your survivor name before proceeding.
 You can change this call-sign anytime in the Options menu."
@@ -1440,7 +1424,7 @@ max_length = 24
 [node name="NameModalError" type="Label" parent="FirstLaunchNameModal/CenterContainer/NameCard/MarginContainer/CardVBox" unique_id=987654372]
 visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.35, 0.35, 1)
+theme_override_colors/font_color = Color(0.95, 0.52, 0.52, 1)
 theme_override_font_sizes/font_size = 12
 text = "Please enter a valid call-sign."
 horizontal_alignment = 1

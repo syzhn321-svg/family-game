@@ -46,7 +46,6 @@ var mat_lamp_warm: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
 
 const FLOOR_Y: float = 0.64
-const GROUND_Y: float = 0.0
 
 
 func _init() -> void:
@@ -475,19 +474,19 @@ func _build_roofed_garage(parent: Node3D) -> void:
 	g.set_meta("_edit_group_", true)
 	parent.add_child(g)
 
-	# Dimensions: X from 37.0m to 46.5m (width 9.5m), Z from -16.0m to -3.5m (length 12.5m)
-	var mid_x := (37.0 + 46.5) * 0.5   # 41.75m
-	var mid_z := (-16.0 + -3.5) * 0.5  # -9.75m
-	var w := 46.5 - 37.0               # 9.5m
-	var d := -3.5 - -16.0              # 12.5m
+	# Dimensions: X from 40.11m to 48.35m (width 8.24m), Z from -16.0m to -3.5m (length 12.5m)
+	var mid_x := (40.11 + 48.35) * 0.5  # 44.23m
+	var mid_z := (-16.0 + -3.5) * 0.5   # -9.75m
+	var w := 48.35 - 40.11              # 8.24m
+	var d := -3.5 - -16.0               # 12.5m
 
-	# 1. Smooth concrete garage floor slab
-	_create_box(g, Vector3(w, 0.12, d), mat_concrete, Vector3(mid_x, 0.06, mid_z), true)
+	# 1. Flush ground-level concrete garage floor slab (top at Y = 0.015, no step collision)
+	_create_box(g, Vector3(w, 0.02, d), mat_concrete, Vector3(mid_x, 0.005, mid_z), false)
 
-	# 2. Outer structural steel/concrete support pillars (at X = 46.2m)
+	# 2. Outer structural steel/concrete support pillars (at X = 48.0m)
 	var pillar_zs := [-15.5, -9.75, -4.0]
 	for pz in pillar_zs:
-		_create_box(g, Vector3(0.35, 3.2, 0.35), mat_concrete, Vector3(46.2, 1.6, pz), true)
+		_create_box(g, Vector3(0.35, 3.2, 0.35), mat_concrete, Vector3(48.0, 1.6, pz), true)
 
 	# 3. Slanted Garage Awning Roof Structure
 	# Slopes from house connection (Y ≈ 3.4m) down to outer pillars (Y ≈ 2.8m)
@@ -495,8 +494,8 @@ func _build_roofed_garage(parent: Node3D) -> void:
 	roof_mesh.rotation_degrees.z = 3.6  # Slanted slope toward east
 
 	# 4. Garage accessories (workbench, tyre stacks, shelving)
-	_create_furniture_prop(g, "GarageWorkbench", Vector3(45.5, 0.0, -14.5), Vector3(0.7, 0.9, 2.2), mat_wood_rustic)
-	_create_furniture_prop(g, "GarageStorageShelves", Vector3(45.6, 0.0, -6.5), Vector3(0.5, 1.8, 1.8), mat_metal_dark)
+	_create_furniture_prop(g, "GarageWorkbench", Vector3(47.3, 0.0, -14.5), Vector3(0.7, 0.9, 2.2), mat_wood_rustic)
+	_create_furniture_prop(g, "GarageStorageShelves", Vector3(47.4, 0.0, -6.5), Vector3(0.5, 1.8, 1.8), mat_metal_dark)
 
 
 # ==============================================================================

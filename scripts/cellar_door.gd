@@ -20,6 +20,7 @@ var _sfx_player: AudioStreamPlayer3D = null
 var _sfx_rattle: AudioStreamWAV = null
 var _sfx_pin_set: AudioStreamWAV = null
 var _sfx_unlock: AudioStreamWAV = null
+static var _cached_sfx_clanks: Dictionary = {}
 
 # --- Interactive 3-Pin Lockpick Minigame State ---
 const MAX_PINS: int = 3
@@ -173,6 +174,8 @@ func interact(actor: Node = null) -> void:
 		if _actor_needs_flashlight(actor):
 			_play_sfx(_sfx_rattle, randf_range(0.92, 1.06))
 			_jiggle_door()
+			if actor.has_method("play_door_reach_anim"):
+				actor.play_door_reach_anim(true)
 			if actor.has_method("show_hint_notice"):
 				actor.show_hint_notice("Too dark to pick the lock, pick up your flashlight first!")
 			return
@@ -180,6 +183,8 @@ func interact(actor: Node = null) -> void:
 			if _has_unpicked_cell_flashlight():
 				_play_sfx(_sfx_rattle, randf_range(0.92, 1.06))
 				_jiggle_door()
+				if actor.has_method("play_door_reach_anim"):
+					actor.play_door_reach_anim(true)
 				if actor.has_method("show_hint_notice"):
 					actor.show_hint_notice("Too dark to pick the lock, pick up your flashlight first!")
 				return
@@ -188,12 +193,16 @@ func interact(actor: Node = null) -> void:
 			if occupant == null:
 				_play_sfx(_sfx_rattle, randf_range(0.92, 1.06))
 				_jiggle_door()
+				if actor.has_method("play_door_reach_anim"):
+					actor.play_door_reach_anim(true)
 				if actor.has_method("show_hint_notice"):
 					actor.show_hint_notice("This cell is empty.")
 				return
 			if _actor_needs_flashlight(occupant) or _has_unpicked_cell_flashlight():
 				_play_sfx(_sfx_rattle, randf_range(0.92, 1.06))
 				_jiggle_door()
+				if actor.has_method("play_door_reach_anim"):
+					actor.play_door_reach_anim(true)
 				var occ_name: String = str(occupant.get("player_name")) if occupant.get("player_name") != null else "the player inside"
 				if actor.has_method("show_hint_notice"):
 					actor.show_hint_notice("Wait for %s to pick up their flashlight first!" % occ_name)
@@ -203,6 +212,8 @@ func interact(actor: Node = null) -> void:
 		_open_lockpick_ui(actor)
 		return
 
+	if actor and actor.has_method("play_door_reach_anim"):
+		actor.play_door_reach_anim(false)
 	if actor and actor.get("noise_impulse") != null and actor.get("noise_level") != null:
 		actor.noise_impulse = clampf(float(actor.noise_impulse) + 0.18, 0.0, 1.0)
 		actor.noise_level = clampf(float(actor.noise_level) + 0.18, 0.0, 1.0)
@@ -281,9 +292,16 @@ func _jiggle_door() -> void:
 
 func _open_lockpick_ui(actor: Node) -> void:
 	_picking_actor = actor
-	var lock_pos: Vector3 = _padlock_node.global_position if (_padlock_node and is_instance_valid(_padlock_node)) else (global_position + Vector3(door_width - 0.12, 0.96, 0.0))
+	var lock_pos: Vector3 = _padlock_node.global_position if (_padlock_node and is_instance_valid(_padlock_node)) else to_global(Vector3(door_width - 0.12, 0.96, 0.0))
+	var door_normal: Vector3 = global_transform.basis.z
+	door_normal.y = 0.0
+	door_normal = door_normal.normalized() if door_normal.length_squared() > 0.001 else Vector3.BACK
+	var actor_pos: Vector3 = (actor as Node3D).global_position if actor is Node3D else lock_pos
+	var side_sign: float = 1.0 if (actor_pos - lock_pos).dot(door_normal) >= 0.0 else -1.0
+	var stand_pos: Vector3 = to_global(Vector3(door_width - 0.26, 0.0, side_sign * 0.54))
+	stand_pos.y = actor_pos.y
 	if actor.has_method("set_lockpicking"):
-		actor.set_lockpicking(true, lock_pos)
+		actor.set_lockpicking(true, lock_pos, stand_pos)
 
 	_pins_set = 0
 	_needle_t = 0.15
@@ -336,7 +354,7 @@ func _open_lockpick_ui(actor: Node) -> void:
 	_title_label = Label.new()
 	_title_label.text = "LOCKPICK (0 / 3)"
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_size_override("font_size", 20 if is_touch else 16)
+	_title_label.add_theme_font_size_override("font_size", 28 if is_touch else 16)
 	_title_label.add_theme_color_override("font_color", Color(0.84, 0.86, 0.88))
 	_title_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
 	_title_label.add_theme_constant_override("outline_size", 4)
@@ -368,9 +386,9 @@ func _open_lockpick_ui(actor: Node) -> void:
 	ring_wrap.add_child(_ring_ctrl)
 
 	_status_label = Label.new()
-	_status_label.text = "TAP ANYWHERE WHEN NEEDLE HITS TARGET" if is_touch else "CLICK ANYWHERE or PRESS [SPACE] / [E] ON TARGET"
+	_status_label.text = "TAP ANYWHERE WHEN NEEDLE HITS TARGET" if is_touch else "LEFT-CLICK or PRESS [SPACE] / [E] ON TARGET"
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.add_theme_font_size_override("font_size", 16 if is_touch else 13)
+	_status_label.add_theme_font_size_override("font_size", 23 if is_touch else 13)
 	_status_label.add_theme_color_override("font_color", Color(0.72, 0.75, 0.78))
 	_status_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
 	_status_label.add_theme_constant_override("outline_size", 4)
@@ -390,9 +408,9 @@ func _open_lockpick_ui(actor: Node) -> void:
 	btn_sb.set_corner_radius_all(6 if is_touch else 4)
 
 	var cancel_btn := Button.new()
-	cancel_btn.text = "STEP BACK" if is_touch else "STEP BACK [ESC]"
-	cancel_btn.custom_minimum_size = Vector2(180, 52) if is_touch else Vector2(150, 36)
-	cancel_btn.add_theme_font_size_override("font_size", 16 if is_touch else 14)
+	cancel_btn.text = "STEP BACK" if is_touch else "STEP BACK [RIGHT-CLICK]"
+	cancel_btn.custom_minimum_size = Vector2(220, 60) if is_touch else Vector2(150, 36)
+	cancel_btn.add_theme_font_size_override("font_size", 22 if is_touch else 14)
 	cancel_btn.add_theme_stylebox_override("normal", btn_sb)
 	cancel_btn.focus_mode = Control.FOCUS_NONE
 	cancel_btn.pressed.connect(_close_lockpick_ui)
@@ -470,8 +488,21 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if _ui_layer == null or not is_instance_valid(_ui_layer):
 		return
+	if _picking_actor != null and is_instance_valid(_picking_actor):
+		var mc: Node = _picking_actor.get("mobile_controls")
+		if mc and mc.has_method("is_menu_open") and mc.is_menu_open():
+			return
+	if event is InputEventMouseButton and event.pressed and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_attempt_pick_pin()
+			get_viewport().set_input_as_handled()
+			return
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_close_lockpick_ui()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE or event.is_action_pressed("ui_cancel"):
+		if event.keycode == KEY_BACKSPACE:
 			_close_lockpick_ui()
 			get_viewport().set_input_as_handled()
 			return
@@ -561,6 +592,9 @@ func _add_bar_to(parent_node: Node3D, sz: Vector3, mat: Material, pos: Vector3) 
 
 
 func _synth_clank(base_freq: float, dur: float) -> AudioStreamWAV:
+	var key := "%d_%.2f" % [int(roundf(base_freq)), dur]
+	if _cached_sfx_clanks.has(key):
+		return _cached_sfx_clanks[key]
 	var mix_rate := 22050
 	var n_samples := int(dur * float(mix_rate))
 	var pcm := PackedByteArray()
@@ -576,4 +610,5 @@ func _synth_clank(base_freq: float, dur: float) -> AudioStreamWAV:
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = mix_rate
 	wav.data = pcm
+	_cached_sfx_clanks[key] = wav
 	return wav

@@ -10,6 +10,7 @@ signal crank_pressed()
 signal crank_held(active: bool)
 signal interact_pressed()
 signal drop_pressed()
+signal use_item_pressed()
 
 # --- Config & Textures ---
 @export var max_joystick_radius: float = 80.0
@@ -17,6 +18,7 @@ signal drop_pressed()
 
 const ICON_CREEP_STAND := preload("res://assets/ui/creep_stand_icon.png")
 const ICON_CROUCH := preload("res://assets/ui/crouch_icon.png")
+const PATH_FLASHLIGHT_ICON := "res://assets/ui/flashlight_icon.png"
 
 # --- UI Nodes ---
 @onready var touch_root: Control = $TouchRoot
@@ -29,6 +31,7 @@ const ICON_CROUCH := preload("res://assets/ui/crouch_icon.png")
 @onready var settings_button: Button = $TouchRoot/SettingsButton
 @onready var interact_button: Button = $TouchRoot/InteractButton
 @onready var drop_button: Button = $TouchRoot/DropButton
+var use_item_button: Button = null
 @onready var flashlight_button: Button = $TouchRoot/FlashlightButton
 @onready var crank_button: Button = $TouchRoot/CrankButton
 
@@ -46,6 +49,7 @@ const ICON_CROUCH := preload("res://assets/ui/crouch_icon.png")
 
 var _disconnect_confirm_backdrop: ColorRect = null
 var _disconnect_confirm_panel: Panel = null
+var _disconnect_confirm_title: Label = null
 var _disconnect_confirm_msg: Label = null
 var _disconnect_confirm_btn: Button = null
 var _disconnect_cancel_btn: Button = null
@@ -69,9 +73,11 @@ var current_touch_size: String = "Normal"
 var is_touch_active: bool = false
 var _external_interact_visible: bool = false
 var _external_drop_visible: bool = false
+var _external_use_item_visible: bool = false
 
 
 func _ready() -> void:
+	_ensure_use_item_button()
 	_check_platform_visibility()
 	_reset_joystick_visuals()
 	update_crouch_ui(false)
@@ -89,9 +95,18 @@ func _ready() -> void:
 		crank_button.button_down.connect(_on_crank_button_down)
 		crank_button.button_up.connect(_on_crank_button_up)
 
+	if flashlight_button:
+		var fl_icon := _load_ui_icon(PATH_FLASHLIGHT_ICON)
+		if fl_icon:
+			flashlight_button.text = ""
+			flashlight_button.icon = fl_icon
+			flashlight_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			flashlight_button.expand_icon = true
+
 	if main_menu_button:
 		main_menu_button.text = "Main Menu"
 	_apply_bw_hud_modal_theme()
+	_apply_mobile_modal_typography()
 	_update_size_buttons_ui(current_touch_size)
 	_build_disconnect_confirm_modal()
 
@@ -109,28 +124,35 @@ func _check_platform_visibility() -> void:
 
 	# MobileControls CanvasLayer must ALWAYS remain visible so OptionsModal can render on both PC and mobile!
 	visible = true
+	layer = 60
+
+	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
+	var show_touch: bool = is_touch_active and not suppress_touch
 
 	# On-screen touch gameplay controls are only visible when touch controls are active
 	if joystick_area:
-		joystick_area.visible = is_touch_active
+		joystick_area.visible = show_touch
 	if look_area:
-		look_area.visible = is_touch_active
+		look_area.visible = show_touch
 	if crouch_button:
-		crouch_button.visible = is_touch_active
+		crouch_button.visible = show_touch
 	if settings_button:
-		settings_button.visible = is_touch_active
+		settings_button.visible = show_touch
 	if interact_button:
-		interact_button.visible = is_touch_active and _external_interact_visible
+		interact_button.visible = show_touch and _external_interact_visible
 	if drop_button:
-		drop_button.visible = is_touch_active and _external_drop_visible
+		drop_button.visible = show_touch and _external_drop_visible
+	if use_item_button:
+		use_item_button.visible = show_touch and _external_use_item_visible
+	_layout_item_action_buttons()
 	var has_light: bool = (player_ref != null and player_ref.get("has_flashlight") == true)
 	var f_mode: String = str(player_ref.get("flashlight_mode")) if player_ref else ""
 	var light_enabled: bool = (player_ref == null) or (player_ref.get("flashlight_enabled_by_host") != false)
 	var slot_is_light: bool = (player_ref == null) or (int(player_ref.get("active_slot")) == 0)
 	if flashlight_button:
-		flashlight_button.visible = is_touch_active and has_light and light_enabled and (f_mode != "disabled")
+		flashlight_button.visible = show_touch and has_light and light_enabled and (f_mode != "disabled")
 	if crank_button:
-		crank_button.visible = is_touch_active and has_light and light_enabled and (f_mode == "crank") and slot_is_light
+		crank_button.visible = show_touch and has_light and light_enabled and (f_mode == "crank") and slot_is_light
 
 	# Touch Controls Size options are only visible on mobile touch devices
 	if more_options_button:
@@ -177,11 +199,9 @@ func _apply_size_small() -> void:
 	if interact_button:
 		interact_button.anchor_top = 0.30
 		interact_button.anchor_bottom = 0.30
-	_set_control_rect(drop_button, Vector2(185, 58), -92.0, -92.0, 93.0, -34.0)
-	if drop_button:
-		drop_button.add_theme_font_size_override("font_size", 30)
 	_set_flashlight_size(118.0, 16, 59, -210.0, -210.0, -92.0, -92.0)
 	_set_crank_size(118.0, 59, -304.0, -270.0, -186.0, -152.0)
+	_layout_item_action_buttons()
 
 
 func _apply_size_normal() -> void:
@@ -194,11 +214,9 @@ func _apply_size_normal() -> void:
 	if interact_button:
 		interact_button.anchor_top = 0.30
 		interact_button.anchor_bottom = 0.30
-	_set_control_rect(drop_button, Vector2(230, 72), -115.0, -112.0, 115.0, -40.0)
-	if drop_button:
-		drop_button.add_theme_font_size_override("font_size", 38)
 	_set_flashlight_size(148.0, 20, 74, -250.0, -250.0, -102.0, -102.0)
 	_set_crank_size(148.0, 74, -360.0, -320.0, -212.0, -172.0)
+	_layout_item_action_buttons()
 
 
 func _apply_size_large() -> void:
@@ -210,11 +228,88 @@ func _apply_size_large() -> void:
 	if interact_button:
 		interact_button.anchor_top = 0.30
 		interact_button.anchor_bottom = 0.30
-	_set_control_rect(drop_button, Vector2(256, 80), -128.0, -124.0, 128.0, -44.0)
-	if drop_button:
-		drop_button.add_theme_font_size_override("font_size", 42)
 	_set_flashlight_size(168.0, 22, 84, -276.0, -276.0, -108.0, -108.0)
 	_set_crank_size(168.0, 84, -396.0, -352.0, -228.0, -184.0)
+	_layout_item_action_buttons()
+
+
+func _ensure_use_item_button() -> void:
+	if not touch_root or use_item_button != null:
+		return
+	var empty_sb := StyleBoxEmpty.new()
+	use_item_button = Button.new()
+	use_item_button.name = "UseItemButton"
+	use_item_button.visible = false
+	use_item_button.text = "USE"
+	use_item_button.focus_mode = Control.FOCUS_NONE
+	use_item_button.layout_mode = 1
+	use_item_button.anchors_preset = Control.PRESET_BOTTOM_RIGHT
+	use_item_button.anchor_left = 1.0
+	use_item_button.anchor_right = 1.0
+	use_item_button.anchor_top = 1.0
+	use_item_button.anchor_bottom = 1.0
+	use_item_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	use_item_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	use_item_button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.95))
+	use_item_button.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
+	use_item_button.add_theme_constant_override("shadow_offset_y", 2)
+	use_item_button.add_theme_stylebox_override("normal", empty_sb)
+	use_item_button.add_theme_stylebox_override("pressed", empty_sb)
+	use_item_button.add_theme_stylebox_override("hover", empty_sb)
+	use_item_button.add_theme_stylebox_override("focus", empty_sb)
+	use_item_button.pressed.connect(_on_use_item_button_pressed)
+	touch_root.add_child(use_item_button)
+	if drop_button and drop_button.get_parent() == touch_root:
+		touch_root.move_child(use_item_button, drop_button.get_index() + 1)
+
+
+func _layout_item_action_buttons() -> void:
+	var btn_w := 176.0
+	var btn_h := 60.0
+	var gap_y := 184.0
+	var font_sz := 34
+	var use_rect := Rect2(-254.0, -344.0, 156.0, 64.0)
+	match current_touch_size:
+		"Small":
+			btn_w = 150.0
+			btn_h = 52.0
+			gap_y = 160.0
+			font_sz = 28
+			use_rect = Rect2(-216.0, -288.0, 130.0, 52.0)
+		"Large":
+			btn_w = 196.0
+			btn_h = 66.0
+			gap_y = 206.0
+			font_sz = 38
+			use_rect = Rect2(-279.0, -370.0, 174.0, 68.0)
+
+	var top_y := -(gap_y + btn_h)
+	var bot_y := -gap_y
+	if drop_button:
+		_set_control_rect(drop_button, Vector2(btn_w, btn_h), -btn_w * 0.5, top_y, btn_w * 0.5, bot_y)
+		drop_button.add_theme_font_size_override("font_size", font_sz)
+
+	if use_item_button:
+		_set_control_rect(
+			use_item_button,
+			use_rect.size,
+			use_rect.position.x,
+			use_rect.position.y,
+			use_rect.position.x + use_rect.size.x,
+			use_rect.position.y + use_rect.size.y
+		)
+		use_item_button.add_theme_font_size_override("font_size", font_sz)
+
+
+func _load_ui_icon(res_path: String) -> Texture2D:
+	var abs_path := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img := Image.load_from_file(abs_path)
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	if ResourceLoader.exists(res_path):
+		return ResourceLoader.load(res_path) as Texture2D
+	return null
 
 
 func _set_control_rect(ctrl: Control, min_sz: Vector2, l: float, t: float, r: float, b: float) -> void:
@@ -277,6 +372,11 @@ func _set_flashlight_size(sz: float, font_sz: int, radius: int, l: float, t: flo
 	
 	var sb: StyleBoxFlat = flashlight_button.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
 	if sb:
+		var pad := roundf(sz * 0.12)
+		sb.content_margin_left = pad
+		sb.content_margin_top = pad
+		sb.content_margin_right = pad
+		sb.content_margin_bottom = pad
 		sb.set_corner_radius_all(radius)
 		flashlight_button.add_theme_stylebox_override("normal", sb)
 		flashlight_button.add_theme_stylebox_override("pressed", sb)
@@ -501,6 +601,7 @@ func _is_touch_on_interactive_ui(pos: Vector2) -> bool:
 	var buttons: Array[Control] = [
 		interact_button,
 		drop_button,
+		use_item_button,
 		crouch_button,
 		settings_button,
 		flashlight_button,
@@ -516,14 +617,26 @@ func _is_touch_on_interactive_ui(pos: Vector2) -> bool:
 
 func set_interact_visible(can_interact: bool, _unused: String = "") -> void:
 	_external_interact_visible = can_interact
+	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
 	if interact_button:
-		interact_button.visible = is_touch_active and can_interact
+		interact_button.visible = is_touch_active and not suppress_touch and can_interact
 
 
 func set_drop_visible(can_drop: bool) -> void:
 	_external_drop_visible = can_drop
+	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
 	if drop_button:
-		drop_button.visible = is_touch_active and can_drop
+		drop_button.visible = is_touch_active and not suppress_touch and can_drop
+	_layout_item_action_buttons()
+
+
+func set_use_item_visible(can_use: bool, label_txt: String = "USE") -> void:
+	_external_use_item_visible = can_use
+	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
+	if use_item_button:
+		use_item_button.text = label_txt
+		use_item_button.visible = is_touch_active and not suppress_touch and can_use
+	_layout_item_action_buttons()
 
 
 # --- Crouch Toggle & Design Change ---
@@ -554,6 +667,8 @@ func is_menu_open() -> bool:
 func open_options_modal() -> void:
 	if not options_modal:
 		return
+	visible = true
+	layer = 60
 	close_disconnect_confirm_modal()
 	joystick_active = false
 	joystick_touch_id = -1
@@ -563,6 +678,7 @@ func open_options_modal() -> void:
 	move_vector_changed.emit(Vector2.ZERO)
 	_reset_joystick_visuals()
 	options_modal.visible = true
+	_apply_mobile_modal_typography()
 	_set_more_options_expanded(false)
 	if more_options_button:
 		more_options_button.visible = is_touch_active
@@ -584,6 +700,7 @@ func close_options_modal() -> void:
 	if not options_modal:
 		return
 	options_modal.visible = false
+	_check_platform_visibility()
 	if not is_touch_active:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
@@ -657,6 +774,7 @@ func _build_disconnect_confirm_modal() -> void:
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
 	vbox.add_child(title)
+	_disconnect_confirm_title = title
 
 	var divider := ColorRect.new()
 	divider.custom_minimum_size = Vector2(0, 2)
@@ -715,6 +833,18 @@ func open_disconnect_confirm_modal() -> void:
 			_disconnect_confirm_msg.text = "Return to the Main Menu and disconnect from the current game?"
 	if _disconnect_confirm_btn:
 		_disconnect_confirm_btn.disabled = false
+	if _disconnect_confirm_panel:
+		_disconnect_confirm_panel.custom_minimum_size = Vector2(580, 270) if is_touch_active else Vector2(440, 210)
+	if _disconnect_confirm_title:
+		_disconnect_confirm_title.add_theme_font_size_override("font_size", 26 if is_touch_active else 20)
+	if _disconnect_confirm_msg:
+		_disconnect_confirm_msg.add_theme_font_size_override("font_size", 21 if is_touch_active else 15)
+	if _disconnect_cancel_btn:
+		_disconnect_cancel_btn.custom_minimum_size = Vector2(190, 54) if is_touch_active else Vector2(150, 44)
+		_disconnect_cancel_btn.add_theme_font_size_override("font_size", 20 if is_touch_active else 15)
+	if _disconnect_confirm_btn:
+		_disconnect_confirm_btn.custom_minimum_size = Vector2(190, 54) if is_touch_active else Vector2(150, 44)
+		_disconnect_confirm_btn.add_theme_font_size_override("font_size", 20 if is_touch_active else 15)
 	_disconnect_confirm_backdrop.visible = true
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
@@ -778,6 +908,70 @@ func _on_more_options_button_pressed() -> void:
 	_set_more_options_expanded(not is_more_options_expanded)
 
 
+func _apply_mobile_modal_typography() -> void:
+	if not is_touch_active or not options_modal:
+		return
+	options_modal.custom_minimum_size = Vector2(640, 350)
+	options_modal.offset_left = -320.0
+	options_modal.offset_right = 320.0
+
+	var opt_title := options_modal.get_node_or_null("OptionsTitle") as Label
+	if opt_title:
+		opt_title.offset_right = 240.0
+		opt_title.offset_bottom = 58.0
+		opt_title.add_theme_font_size_override("font_size", 26)
+	var opt_line := options_modal.get_node_or_null("Underline") as ColorRect
+	if opt_line:
+		opt_line.offset_top = 56.0
+		opt_line.offset_bottom = 58.0
+		opt_line.offset_right = 150.0
+	var music_vbox := options_modal.get_node_or_null("MusicVBox") as Control
+	if music_vbox:
+		music_vbox.offset_left = -140.0
+		music_vbox.offset_right = -32.0
+		music_vbox.offset_bottom = 96.0
+	var music_lbl := options_modal.get_node_or_null("MusicVBox/MusicLabel") as Label
+	if music_lbl:
+		music_lbl.add_theme_font_size_override("font_size", 22)
+	if sens_vbox:
+		sens_vbox.offset_left = -220.0
+		sens_vbox.offset_right = 220.0
+	var sens_lbl := options_modal.get_node_or_null("SensVBox/SensLabel") as Label
+	if sens_lbl:
+		sens_lbl.add_theme_font_size_override("font_size", 22)
+	if more_options_container:
+		more_options_container.offset_left = -260.0
+		more_options_container.offset_right = 260.0
+		more_options_container.offset_top = 14.0
+		more_options_container.offset_bottom = 122.0
+	var size_lbl := options_modal.get_node_or_null("MoreOptionsContainer/SizeLabel") as Label
+	if size_lbl:
+		size_lbl.add_theme_font_size_override("font_size", 20)
+	for btn in [btn_size_smallest, btn_size_medium, btn_size_large]:
+		if btn:
+			btn.custom_minimum_size = Vector2(134, 46)
+			btn.add_theme_font_size_override("font_size", 18)
+	if main_menu_button:
+		main_menu_button.offset_left = 28.0
+		main_menu_button.offset_right = 186.0
+		main_menu_button.offset_top = -72.0
+		main_menu_button.offset_bottom = -20.0
+		main_menu_button.add_theme_font_size_override("font_size", 19)
+	if more_options_button:
+		more_options_button.offset_left = -102.0
+		more_options_button.offset_right = 102.0
+		more_options_button.offset_top = -72.0
+		more_options_button.offset_bottom = -20.0
+		more_options_button.add_theme_font_size_override("font_size", 18)
+	var resume_btn := options_modal.get_node_or_null("ResumeButton") as Button
+	if resume_btn:
+		resume_btn.offset_left = -178.0
+		resume_btn.offset_right = -28.0
+		resume_btn.offset_top = -72.0
+		resume_btn.offset_bottom = -20.0
+		resume_btn.add_theme_font_size_override("font_size", 19)
+
+
 func _set_more_options_expanded(expanded: bool) -> void:
 	is_more_options_expanded = expanded
 	if more_options_container:
@@ -786,18 +980,32 @@ func _set_more_options_expanded(expanded: bool) -> void:
 		more_options_button.text = "Less Options ▴" if expanded else "More Options ▾"
 
 	if options_modal:
-		if expanded:
-			options_modal.offset_top = -180.0
-			options_modal.offset_bottom = 180.0
-			if sens_vbox:
-				sens_vbox.offset_top = -65.0
-				sens_vbox.offset_bottom = 0.0
+		if is_touch_active:
+			if expanded:
+				options_modal.offset_top = -225.0
+				options_modal.offset_bottom = 225.0
+				if sens_vbox:
+					sens_vbox.offset_top = -88.0
+					sens_vbox.offset_bottom = -12.0
+			else:
+				options_modal.offset_top = -175.0
+				options_modal.offset_bottom = 175.0
+				if sens_vbox:
+					sens_vbox.offset_top = -42.0
+					sens_vbox.offset_bottom = 36.0
 		else:
-			options_modal.offset_top = -145.0
-			options_modal.offset_bottom = 145.0
-			if sens_vbox:
-				sens_vbox.offset_top = -30.0
-				sens_vbox.offset_bottom = 35.0
+			if expanded:
+				options_modal.offset_top = -180.0
+				options_modal.offset_bottom = 180.0
+				if sens_vbox:
+					sens_vbox.offset_top = -65.0
+					sens_vbox.offset_bottom = 0.0
+			else:
+				options_modal.offset_top = -145.0
+				options_modal.offset_bottom = 145.0
+				if sens_vbox:
+					sens_vbox.offset_top = -30.0
+					sens_vbox.offset_bottom = 35.0
 
 
 func _on_btn_size_smallest_pressed() -> void:
@@ -820,6 +1028,10 @@ func _on_interact_button_pressed() -> void:
 
 func _on_drop_button_pressed() -> void:
 	drop_pressed.emit()
+
+
+func _on_use_item_button_pressed() -> void:
+	use_item_pressed.emit()
 
 
 func _on_flashlight_button_pressed() -> void:

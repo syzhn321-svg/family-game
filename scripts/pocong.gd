@@ -83,6 +83,7 @@ var _last_spot_idx: int = -1
 var _net_sync_accum: float = 0.0
 
 static var _cached_face_normal: Texture2D = null
+static var _texture_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -623,14 +624,19 @@ static func _get_or_build_pocong_face_normal() -> Texture2D:
 
 
 func _load_disk_texture(res_path: String) -> Texture2D:
+	if _texture_cache.has(res_path):
+		return _texture_cache[res_path]
+	var tex: Texture2D = null
 	var abs_path := ProjectSettings.globalize_path(res_path)
 	if FileAccess.file_exists(abs_path):
 		var img := Image.load_from_file(abs_path)
 		if img:
-			return ImageTexture.create_from_image(img)
-	if ResourceLoader.exists(res_path):
-		return ResourceLoader.load(res_path) as Texture2D
-	return null
+			tex = ImageTexture.create_from_image(img)
+	if not tex and ResourceLoader.exists(res_path):
+		tex = ResourceLoader.load(res_path) as Texture2D
+	if tex:
+		_texture_cache[res_path] = tex
+	return tex
 
 
 func _build_visual_model() -> void:

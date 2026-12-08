@@ -371,10 +371,12 @@ static func build_fp_arm(skin_col: Color, sleeve_col: Color, is_left: bool = fal
 	var mat_skin := _make_mat(skin_col, 0.85, 0.05)
 	var mat_sleeve := _make_mat(sleeve_col, 0.88, 0.05)
 
-	# Forearm sleeve (angled forward/inward into the screen)
-	var forearm := _create_box(Vector3(0.070, 0.070, 0.22), mat_sleeve)
-	forearm.position = Vector3(sx * 0.04, -0.02, 0.10)
-	forearm.rotation_degrees = Vector3(14.0, sx * -16.0, sx * 12.0)
+	# Forearm sleeve (angled forward/inward into the screen, extended backward past screen edge)
+	var forearm_rot := Vector3(14.0, sx * -16.0, sx * 12.0)
+	var forearm_back := Basis.from_euler(Vector3(deg_to_rad(forearm_rot.x), deg_to_rad(forearm_rot.y), deg_to_rad(forearm_rot.z))) * Vector3(0.0, 0.0, 1.0)
+	var forearm := _create_box(Vector3(0.070, 0.070, 0.38), mat_sleeve)
+	forearm.position = Vector3(sx * 0.04, -0.02, 0.10) + forearm_back * 0.08
+	forearm.rotation_degrees = forearm_rot
 	arm_root.add_child(forearm)
 
 	# Wrist cuff / transition

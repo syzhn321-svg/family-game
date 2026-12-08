@@ -62,6 +62,8 @@ func get_interact_prompt() -> String:
 
 
 func interact(actor: Node = null) -> void:
+	if actor and actor.has_method("play_door_reach_anim"):
+		actor.play_door_reach_anim(false)
 	if actor and actor.get("noise_impulse") != null and actor.get("noise_level") != null:
 		actor.noise_impulse = clampf(float(actor.noise_impulse) + 0.16, 0.0, 1.0)
 		actor.noise_level = clampf(float(actor.noise_level) + 0.16, 0.0, 1.0)

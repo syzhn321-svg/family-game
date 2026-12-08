@@ -43,6 +43,25 @@ func setup(p_mode: String, p_owner_id: int) -> void:
 			model.rotation_degrees = Vector3(0.0, 34.0, 0.0)
 		add_child(model)
 
+	# Subtle dim pickup glint matching each flashlight type so players can spot their light in Midnight mode
+	var glint := OmniLight3D.new()
+	glint.name = "PickupGlint"
+	glint.position = Vector3(0.0, 0.24 if flashlight_mode == "lantern" else 0.16, 0.0)
+	glint.omni_range = 1.45
+	glint.omni_attenuation = 1.8
+	glint.light_energy = 0.32
+	glint.shadow_enabled = false
+	match flashlight_mode.to_lower():
+		"uv":
+			glint.light_color = Color(0.68, 0.42, 1.0)
+		"crank":
+			glint.light_color = Color(1.0, 0.82, 0.38)
+		"lantern":
+			glint.light_color = Color(1.0, 0.72, 0.35)
+		_:
+			glint.light_color = Color(0.85, 0.92, 1.0)
+	add_child(glint)
+
 
 static func get_display_name(mode: String) -> String:
 	match mode.to_lower():

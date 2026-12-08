@@ -103,7 +103,6 @@ var _finished: bool = false
 
 var _user_yaw: float = 0.0
 var _user_pitch: float = 0.0
-var _is_dragging_look: bool = false
 
 var _slam_played: bool = false
 var _hum_played: bool = false
@@ -116,6 +115,13 @@ var _sfx_car_jerk: AudioStream = null
 var _sfx_hop_thud: AudioStream = null
 var _last_step_bucket: int = -1
 var _last_hazard_on: bool = false
+
+
+func _is_touch_device() -> bool:
+	var net := get_node_or_null("/root/NetworkManager")
+	if net and net.has_method("is_mobile_ui"):
+		return bool(net.is_mobile_ui())
+	return OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 
 
 func _ready() -> void:
@@ -168,6 +174,9 @@ func _ready() -> void:
 	_build_pocong_prop()
 	_build_distant_house_beacon()
 	_build_ui()
+
+	if not _is_touch_device():
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	_update_shot(0.0, 0.016)
 
@@ -294,6 +303,12 @@ func _build_car() -> void:
 	var mat_tire := _make_mat(Color(0.035, 0.035, 0.04), 0.92, 0.0)
 	var mat_rim := _make_mat(Color(0.56, 0.58, 0.62), 0.36, 0.75)
 	var mat_engine := _make_mat(Color(0.12, 0.12, 0.13), 0.65, 0.45)
+	var mat_chrome := _make_mat(Color(0.76, 0.78, 0.82), 0.22, 0.90)
+	var mat_grille_dark := _make_mat(Color(0.025, 0.025, 0.03), 0.85, 0.12)
+	var mat_headlamp_glass := _make_mat(Color(0.82, 0.88, 0.94), 0.08, 0.15, Color.BLACK, 0.0, 0.24)
+	var mat_mirror_face := _make_mat(Color(0.58, 0.66, 0.74), 0.10, 0.92)
+	var mat_fog_lens := _make_mat(Color(0.84, 0.80, 0.68), 0.22, 0.10)
+	var mat_reverse_lens := _make_mat(Color(0.78, 0.80, 0.84), 0.24, 0.05)
 
 	_headlight_bulb_mat = _make_mat(Color(1.0, 0.93, 0.76), 0.2, 0.0, Color(1.0, 0.90, 0.68), 2.4)
 	var mat_taillight := _make_mat(Color(0.62, 0.06, 0.05), 0.3, 0.0, Color(0.55, 0.04, 0.04), 0.9)
@@ -303,50 +318,106 @@ func _build_car() -> void:
 	_hazard_dash_mat = _make_mat(Color(0.30, 0.12, 0.02), 0.3, 0.0, Color.BLACK, 1.0)
 	_engine_glow_mat = _make_mat(Color(0.28, 0.10, 0.04), 0.7, 0.2, Color.BLACK, 1.0)
 
-	# Floor pan, firewall, rear trunk deck, front & rear bumpers
-	_add_part(_car_root, Vector3(1.76, 0.08, 3.80), Vector3(0.0, 0.04, -0.05), mat_trim)
+	# Floor pan, rocker skirts, firewall, trunk deck, and sculpted front & rear bumpers
+	_add_part(_car_root, Vector3(1.74, 0.08, 3.82), Vector3(0.0, 0.04, -0.04), mat_trim)
+	for rx in [-0.89, 0.89]:
+		_add_part(_car_root, Vector3(0.08, 0.13, 2.08), Vector3(rx, 0.14, -0.04), mat_trim)
 	_add_part(_car_root, Vector3(1.72, 0.66, 0.10), Vector3(0.0, 0.48, -1.04), mat_interior)
-	_add_part(_car_root, Vector3(1.78, 0.56, 0.95), Vector3(0.0, 0.48, 1.56), mat_paint)
-	_add_part(_car_root, Vector3(1.86, 0.18, 0.16), Vector3(0.0, 0.28, -2.06), mat_trim)
-	_add_part(_car_root, Vector3(1.84, 0.18, 0.16), Vector3(0.0, 0.28, 2.04), mat_trim)
+	_add_part(_car_root, Vector3(1.78, 0.56, 0.88), Vector3(0.0, 0.48, 1.60), mat_paint)
+	_add_part(_car_root, Vector3(1.74, 0.03, 0.04), Vector3(0.0, 0.77, 2.02), mat_trim)
 
-	# Engine bay lower walls & full detailed engine bay (revealed when hood opens in Act 2)
-	_add_part(_car_root, Vector3(0.10, 0.54, 1.00), Vector3(-0.84, 0.52, -1.52), mat_paint)
-	_add_part(_car_root, Vector3(0.10, 0.54, 1.00), Vector3(0.84, 0.52, -1.52), mat_paint)
-	_add_part(_car_root, Vector3(1.68, 0.52, 0.12), Vector3(0.0, 0.52, -1.98), mat_paint)
+	# Front bumper assembly (Z = -2.04..-2.125) with lower air dam, fog lamps & front license plate
+	_add_part(_car_root, Vector3(1.84, 0.22, 0.14), Vector3(0.0, 0.36, -2.04), mat_paint)
+	_add_part(_car_root, Vector3(1.86, 0.042, 0.028), Vector3(0.0, 0.435, -2.106), mat_trim)
+	_add_part(_car_root, Vector3(1.76, 0.07, 0.10), Vector3(0.0, 0.215, -2.05), mat_trim)
+	_add_part(_car_root, Vector3(0.94, 0.10, 0.024), Vector3(0.0, 0.295, -2.104), mat_grille_dark)
+	_add_part(_car_root, Vector3(0.90, 0.014, 0.022), Vector3(0.0, 0.275, -2.112), mat_trim)
+	_add_part(_car_root, Vector3(0.90, 0.014, 0.022), Vector3(0.0, 0.315, -2.112), mat_trim)
+	for fx in [-0.66, 0.66]:
+		_add_part(_car_root, Vector3(0.17, 0.085, 0.016), Vector3(fx, 0.30, -2.110), mat_trim)
+		_add_part(_car_root, Vector3(0.12, 0.055, 0.010), Vector3(fx, 0.30, -2.116), mat_fog_lens)
+	_add_part(_car_root, Vector3(0.44, 0.095, 0.014), Vector3(0.0, 0.365, -2.118), mat_trim)
+	var front_plate := Label3D.new()
+	front_plate.text = "WJA 4718"
+	front_plate.position = Vector3(0.0, 0.365, -2.128)
+	front_plate.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	front_plate.pixel_size = 0.0020
+	front_plate.font_size = 28
+	front_plate.modulate = Color(0.95, 0.95, 0.95)
+	_car_root.add_child(front_plate)
+
+	# Rear bumper assembly + rear license plate
+	_add_part(_car_root, Vector3(1.84, 0.22, 0.14), Vector3(0.0, 0.33, 2.05), mat_paint)
+	_add_part(_car_root, Vector3(1.86, 0.042, 0.026), Vector3(0.0, 0.40, 2.116), mat_trim)
+	_add_part(_car_root, Vector3(0.44, 0.095, 0.014), Vector3(0.0, 0.54, 2.05), mat_trim)
+	var rear_plate := Label3D.new()
+	rear_plate.text = "WJA 4718"
+	rear_plate.position = Vector3(0.0, 0.54, 2.060)
+	rear_plate.pixel_size = 0.0020
+	rear_plate.font_size = 28
+	rear_plate.modulate = Color(0.95, 0.95, 0.95)
+	_car_root.add_child(rear_plate)
+
+	# Front fenders with wheel-arch cutouts, arch brow trim & recessed front fascia support
+	for fx_side in [-0.85, 0.85]:
+		_add_part(_car_root, Vector3(0.10, 0.22, 0.98), Vector3(fx_side, 0.72, -1.52), mat_paint)
+		_add_part(_car_root, Vector3(0.10, 0.38, 0.30), Vector3(fx_side, 0.44, -1.86), mat_paint)
+		_add_part(_car_root, Vector3(0.10, 0.38, 0.16), Vector3(fx_side, 0.44, -1.03), mat_paint)
+	for arch_z in [-1.36, 1.24]:
+		for ax in [-0.90, 0.90]:
+			_add_part(_car_root, Vector3(0.05, 0.04, 0.46), Vector3(ax, 0.62, arch_z), mat_trim)
+			_add_part(_car_root, Vector3(0.05, 0.22, 0.04), Vector3(ax, 0.50, arch_z - 0.26), mat_trim, Vector3(-26.0, 0.0, 0.0))
+			_add_part(_car_root, Vector3(0.05, 0.22, 0.04), Vector3(ax, 0.50, arch_z + 0.26), mat_trim, Vector3(26.0, 0.0, 0.0))
+	_add_part(_car_root, Vector3(1.66, 0.20, 0.08), Vector3(0.0, 0.42, -1.94), mat_paint)
+	_add_part(_car_root, Vector3(1.64, 0.055, 0.08), Vector3(0.0, 0.765, -1.95), mat_paint)
 	_build_engine_bay(mat_paint, mat_trim, mat_rim, mat_engine)
 
-	# Hinged front hood at Z = -1.04 (+ underside dark insulation pad)
+	# Sculpted hinged front hood at Z = -1.04 (clean 2cm gap inside fenders + sloped nose lip + underside pad)
 	_car_hood_pivot = Node3D.new()
 	_car_hood_pivot.position = Vector3(0.0, 0.84, -1.04)
 	_car_root.add_child(_car_hood_pivot)
-	_add_part(_car_hood_pivot, Vector3(1.66, 0.055, 0.98), Vector3(0.0, 0.0, -0.49), mat_paint)
-	_add_part(_car_hood_pivot, Vector3(1.38, 0.02, 0.78), Vector3(0.0, -0.028, -0.48), mat_interior)
+	_add_part(_car_hood_pivot, Vector3(1.58, 0.045, 0.95), Vector3(0.0, 0.0, -0.475), mat_paint)
+	_add_part(_car_hood_pivot, Vector3(0.90, 0.018, 0.84), Vector3(0.0, 0.028, -0.46), mat_paint)
+	_add_part(_car_hood_pivot, Vector3(1.58, 0.055, 0.045), Vector3(0.0, -0.022, -0.955), mat_paint, Vector3(-18.0, 0.0, 0.0))
+	_add_part(_car_hood_pivot, Vector3(1.34, 0.018, 0.76), Vector3(0.0, -0.030, -0.47), mat_interior)
 	_hood_prop_rod = _add_part(_car_root, Vector3(0.025, 0.64, 0.025), Vector3(-0.58, 1.08, -1.36), mat_rim, Vector3(12.0, 0.0, -8.0))
 	_hood_prop_rod.visible = false
 
-	# Side doors lower panels (beltline below Y = 0.86 so windows stay wide open!)
-	_add_part(_car_root, Vector3(0.09, 0.66, 2.15), Vector3(-0.88, 0.52, 0.02), mat_paint)
-	_add_part(_car_root, Vector3(0.09, 0.66, 2.15), Vector3(0.88, 0.52, 0.02), mat_paint)
+	# Side doors lower panels, rub-strips & chrome door handles (windows stay wide open above Y = 0.86)
+	for dx_side in [-0.88, 0.88]:
+		_add_part(_car_root, Vector3(0.09, 0.64, 2.12), Vector3(dx_side, 0.52, 0.04), mat_paint)
+	for side_s in [-1.0, 1.0]:
+		_add_part(_car_root, Vector3(0.025, 0.045, 2.06), Vector3(side_s * 0.925, 0.46, 0.04), mat_trim)
+		_add_part(_car_root, Vector3(0.03, 0.032, 0.13), Vector3(side_s * 0.935, 0.74, -0.18), mat_chrome)
+		_add_part(_car_root, Vector3(0.03, 0.032, 0.13), Vector3(side_s * 0.935, 0.74, 0.68), mat_chrome)
 
-	# Roof + A / B / C pillars (interior ceiling at Y = 1.54 gives clean clearance for tall hats)
-	_add_part(_car_root, Vector3(1.66, 0.06, 1.98), Vector3(0.0, 1.58, 0.22), mat_paint)
-	_add_part(_car_root, Vector3(1.62, 0.03, 1.92), Vector3(0.0, 1.54, 0.22), mat_interior)
-	for px in [-0.82, 0.82]:
-		_add_part(_car_root, Vector3(0.07, 0.78, 0.08), Vector3(px, 1.21, -0.90), mat_trim, Vector3(-24.0, 0.0, 0.0))  # A-pillar
-		_add_part(_car_root, Vector3(0.07, 0.72, 0.09), Vector3(px, 1.21, 0.28), mat_trim)  # B-pillar
-		_add_part(_car_root, Vector3(0.08, 0.80, 0.11), Vector3(px, 1.21, 1.24), mat_paint, Vector3(26.0, 0.0, 0.0))  # C-pillar
+	# Roof + properly raked A / B / C pillars (positive rot_x leans top toward +Z for A-pillars, negative for C-pillars)
+	_add_part(_car_root, Vector3(1.64, 0.06, 1.94), Vector3(0.0, 1.58, 0.22), mat_paint)
+	_add_part(_car_root, Vector3(1.58, 0.028, 1.88), Vector3(0.0, 1.545, 0.22), mat_interior)
+	for px in [-0.80, 0.80]:
+		_add_part(_car_root, Vector3(0.07, 0.80, 0.08), Vector3(px, 1.21, -0.895), mat_trim, Vector3(22.0, 0.0, 0.0))  # A-pillar
+		_add_part(_car_root, Vector3(0.07, 0.72, 0.09), Vector3(px * 1.025, 1.21, 0.28), mat_trim)  # B-pillar
+		_add_part(_car_root, Vector3(0.08, 0.82, 0.11), Vector3(px, 1.21, 1.335), mat_paint, Vector3(-24.0, 0.0, 0.0))  # C-pillar
 
-	# Subtle angled windshield + rear window tint
-	_add_part(_car_root, Vector3(1.56, 0.72, 0.015), Vector3(0.0, 1.21, -0.91), mat_glass, Vector3(-24.0, 0.0, 0.0))
-	_add_part(_car_root, Vector3(1.52, 0.66, 0.015), Vector3(0.0, 1.21, 1.26), mat_glass, Vector3(28.0, 0.0, 0.0))
-	# Rear-view mirror hanging at windshield top center
-	_add_part(_car_root, Vector3(0.025, 0.09, 0.025), Vector3(0.0, 1.49, -0.78), mat_trim)
-	_add_part(_car_root, Vector3(0.22, 0.065, 0.025), Vector3(0.0, 1.44, -0.78), mat_rim)
+	# Angled windshield + trim + cowl vent + wipers + rear window
+	_add_part(_car_root, Vector3(1.54, 0.78, 0.014), Vector3(0.0, 1.21, -0.905), mat_glass, Vector3(22.0, 0.0, 0.0))
+	_add_part(_car_root, Vector3(1.60, 0.03, 0.035), Vector3(0.0, 1.56, -0.76), mat_trim)
+	_add_part(_car_root, Vector3(1.56, 0.028, 0.11), Vector3(0.0, 0.865, -1.035), mat_trim)
+	_add_part(_car_root, Vector3(0.54, 0.014, 0.018), Vector3(-0.34, 0.885, -1.025), mat_trim, Vector3(0.0, 0.0, -4.0))
+	_add_part(_car_root, Vector3(0.54, 0.014, 0.018), Vector3(0.34, 0.885, -1.025), mat_trim, Vector3(0.0, 0.0, -4.0))
+	_add_part(_car_root, Vector3(1.50, 0.78, 0.014), Vector3(0.0, 1.21, 1.345), mat_glass, Vector3(-24.0, 0.0, 0.0))
 
-	# Side mirrors on front doors
-	_add_part(_car_root, Vector3(0.16, 0.09, 0.10), Vector3(-0.98, 0.89, -0.72), mat_trim)
-	_add_part(_car_root, Vector3(0.16, 0.09, 0.10), Vector3(0.98, 0.89, -0.72), mat_trim)
+	# Rear-view mirror at windshield top center (strictly separated Z planes: zero Z-fighting with hanger)
+	_add_part(_car_root, Vector3(0.044, 0.014, 0.044), Vector3(0.0, 1.524, -0.785), mat_trim)
+	_add_part(_car_root, Vector3(0.016, 0.072, 0.016), Vector3(0.0, 1.482, -0.790), mat_trim, Vector3(12.0, 0.0, 0.0))
+	_add_part(_car_root, Vector3(0.22, 0.060, 0.020), Vector3(0.0, 1.435, -0.770), mat_trim)
+	_add_part(_car_root, Vector3(0.204, 0.046, 0.004), Vector3(0.0, 1.435, -0.758), mat_mirror_face)
+
+	# Side mirrors on front doors (mount stalk, painted shell, reflective glass)
+	for sm_s in [-1.0, 1.0]:
+		_add_part(_car_root, Vector3(0.06, 0.06, 0.07), Vector3(sm_s * 0.89, 0.86, -0.76), mat_trim)
+		_add_part(_car_root, Vector3(0.15, 0.095, 0.09), Vector3(sm_s * 1.00, 0.89, -0.76), mat_paint)
+		_add_part(_car_root, Vector3(0.13, 0.075, 0.01), Vector3(sm_s * 1.00, 0.89, -0.713), mat_mirror_face)
 
 	# Dashboard, center console, gear shifter, gauges, warning lamps & RHD steering wheel
 	_add_part(_car_root, Vector3(1.66, 0.40, 0.38), Vector3(0.0, 0.76, -0.88), mat_dash)
@@ -386,7 +457,7 @@ func _build_car() -> void:
 		_add_part(_car_root, Vector3(0.48, 0.56, 0.10), Vector3(sp.x, 0.72, sp.z + 0.18), mat_seat, Vector3(-10.0, 0.0, 0.0))
 		_add_part(_car_root, Vector3(0.22, 0.13, 0.08), Vector3(sp.x, 1.04, sp.z + 0.22), mat_seat)
 
-	# 4 Wheels
+	# 4 Wheels with alloy rims, center caps & crossed spokes
 	var wheel_coords := [
 		Vector3(-0.88, 0.30, -1.36),
 		Vector3(0.88, 0.30, -1.36),
@@ -417,45 +488,80 @@ func _build_car() -> void:
 		hub_mi.material_override = mat_rim
 		hub_mi.rotation_degrees.z = 90.0
 		w_pivot.add_child(hub_mi)
+		var cap := CylinderMesh.new()
+		cap.top_radius = 0.055
+		cap.bottom_radius = 0.055
+		cap.height = 0.22
+		cap.radial_segments = 8
+		var cap_mi := MeshInstance3D.new()
+		cap_mi.mesh = cap
+		cap_mi.material_override = mat_chrome
+		cap_mi.rotation_degrees.z = 90.0
+		w_pivot.add_child(cap_mi)
+		var out_x := signf(wc.x) * 0.108
+		_add_part(w_pivot, Vector3(0.015, 0.28, 0.032), Vector3(out_x, 0.0, 0.0), mat_trim)
+		_add_part(w_pivot, Vector3(0.015, 0.032, 0.28), Vector3(out_x, 0.0, 0.0), mat_trim)
 		_car_wheels.append(w_pivot)
 
-	# Headlight lenses & SpotLight3Ds
-	_add_part(_car_root, Vector3(0.26, 0.13, 0.04), Vector3(-0.62, 0.62, -2.01), _headlight_bulb_mat)
-	_add_part(_car_root, Vector3(0.26, 0.13, 0.04), Vector3(0.62, 0.62, -2.01), _headlight_bulb_mat)
+	# Front Center Grille (chrome surround + 4 horizontal slats + center badge)
+	_add_part(_car_root, Vector3(0.80, 0.22, 0.03), Vector3(0.0, 0.625, -1.985), mat_grille_dark)
+	_add_part(_car_root, Vector3(0.82, 0.022, 0.028), Vector3(0.0, 0.735, -2.008), mat_chrome)
+	_add_part(_car_root, Vector3(0.82, 0.022, 0.028), Vector3(0.0, 0.515, -2.008), mat_chrome)
+	for g_sx in [-0.40, 0.40]:
+		_add_part(_car_root, Vector3(0.022, 0.24, 0.028), Vector3(g_sx, 0.625, -2.008), mat_chrome)
+	for gy in [0.555, 0.595, 0.635, 0.675]:
+		_add_part(_car_root, Vector3(0.76, 0.015, 0.026), Vector3(0.0, gy, -2.006), mat_trim)
+	_add_part(_car_root, Vector3(0.76, 0.010, 0.024), Vector3(0.0, 0.625, -2.012), mat_chrome)
+	_add_part(_car_root, Vector3(0.095, 0.068, 0.016), Vector3(0.0, 0.625, -2.018), mat_trim)
+	_add_part(_car_root, Vector3(0.062, 0.044, 0.014), Vector3(0.0, 0.625, -2.027), mat_chrome)
+
+	# Dual-Beam Headlamp Assemblies (housing, chrome bezel, parabolic reflector, dual bulbs, glass cover) & SpotLight3Ds
+	for hx in [-0.58, 0.58]:
+		var s_hx := signf(hx)
+		_add_part(_car_root, Vector3(0.33, 0.21, 0.045), Vector3(hx, 0.625, -1.985), mat_trim)
+		_add_part(_car_root, Vector3(0.33, 0.014, 0.020), Vector3(hx, 0.728, -2.006), mat_chrome)
+		_add_part(_car_root, Vector3(0.33, 0.014, 0.020), Vector3(hx, 0.522, -2.006), mat_chrome)
+		_add_part(_car_root, Vector3(0.29, 0.165, 0.014), Vector3(hx, 0.625, -2.004), mat_chrome)
+		_add_part(_car_root, Vector3(0.13, 0.12, 0.014), Vector3(hx + s_hx * 0.065, 0.625, -2.014), _headlight_bulb_mat)
+		_add_part(_car_root, Vector3(0.10, 0.10, 0.014), Vector3(hx - s_hx * 0.075, 0.625, -2.014), _headlight_bulb_mat)
+		_add_part(_car_root, Vector3(0.30, 0.175, 0.008), Vector3(hx, 0.625, -2.026), mat_headlamp_glass)
 	_headlight_l = SpotLight3D.new()
-	_headlight_l.position = Vector3(-0.62, 0.62, -2.06)
+	_headlight_l.position = Vector3(-0.58, 0.625, -2.08)
 	_headlight_l.light_color = Color(1.0, 0.93, 0.78)
 	_headlight_l.light_energy = 5.5
 	_headlight_l.spot_range = 42.0
 	_headlight_l.spot_angle = 36.0
 	_car_root.add_child(_headlight_l)
 	_headlight_r = SpotLight3D.new()
-	_headlight_r.position = Vector3(0.62, 0.62, -2.06)
+	_headlight_r.position = Vector3(0.58, 0.625, -2.08)
 	_headlight_r.light_color = Color(1.0, 0.93, 0.78)
 	_headlight_r.light_energy = 5.5
 	_headlight_r.spot_range = 42.0
 	_headlight_r.spot_angle = 36.0
 	_car_root.add_child(_headlight_r)
 
-	# Taillights
-	_add_part(_car_root, Vector3(0.24, 0.12, 0.04), Vector3(-0.66, 0.66, 2.04), mat_taillight)
-	_add_part(_car_root, Vector3(0.24, 0.12, 0.04), Vector3(0.66, 0.66, 2.04), mat_taillight)
+	# Taillight clusters (housing, red lens, white reverse lens)
+	for tx in [-0.64, 0.64]:
+		var s_tx := signf(tx)
+		_add_part(_car_root, Vector3(0.42, 0.15, 0.03), Vector3(tx, 0.66, 2.045), mat_trim)
+		_add_part(_car_root, Vector3(0.25, 0.12, 0.018), Vector3(tx + s_tx * 0.04, 0.66, 2.060), mat_taillight)
+		_add_part(_car_root, Vector3(0.11, 0.11, 0.018), Vector3(tx - s_tx * 0.15, 0.66, 2.060), mat_reverse_lens)
 
-	# 4 Amber Hazard Blinker Corners + 4 Corner Hazard OmniLights directly beside headlamps & taillights
-	var haz_coords := [
-		Vector3(-0.80, 0.62, -2.01),
-		Vector3(0.80, 0.62, -2.01),
-		Vector3(-0.82, 0.66, 2.04),
-		Vector3(0.82, 0.66, 2.04),
+	# 4 Amber Hazard Blinker Corners (wrap-around front fender corners + rear corners) & 4 Corner OmniLights
+	var haz_specs := [
+		{"pos": Vector3(-0.80, 0.625, -1.995), "sz": Vector3(0.13, 0.17, 0.085)},
+		{"pos": Vector3(0.80, 0.625, -1.995), "sz": Vector3(0.13, 0.17, 0.085)},
+		{"pos": Vector3(-0.82, 0.66, 2.055), "sz": Vector3(0.14, 0.13, 0.05)},
+		{"pos": Vector3(0.82, 0.66, 2.055), "sz": Vector3(0.14, 0.13, 0.05)},
 	]
-	for hc in haz_coords:
+	for hs in haz_specs:
 		var hm := _make_mat(Color(0.48, 0.22, 0.02), 0.25, 0.0, Color.BLACK, 3.2)
 		_hazard_mats.append(hm)
-		_add_part(_car_root, Vector3(0.14, 0.13, 0.055), hc, hm)
+		_add_part(_car_root, hs["sz"], hs["pos"], hm)
 
 	var haz_light_coords := [
-		Vector3(-0.80, 0.62, -2.08),
-		Vector3(0.80, 0.62, -2.08),
+		Vector3(-0.82, 0.625, -2.08),
+		Vector3(0.82, 0.625, -2.08),
 		Vector3(-0.82, 0.66, 2.12),
 		Vector3(0.82, 0.66, 2.12),
 	]
@@ -476,9 +582,9 @@ func _build_car() -> void:
 	_cabin_fill_light.omni_range = 2.8
 	_car_root.add_child(_cabin_fill_light)
 
-	# Thick black/charcoal engine smoke plume pool (36 layered soot puffs)
+	# Thick black/charcoal engine smoke plume pool (36 layered soot puffs across 3 hood seams)
 	for si in range(36):
-		var puff_r: float = lerpf(0.20, 0.28, fmod(float(si) * 0.37, 1.0))
+		var puff_r: float = lerpf(0.15, 0.22, fmod(float(si) * 0.37, 1.0))
 		var smoke_sphere := SphereMesh.new()
 		smoke_sphere.radius = puff_r
 		smoke_sphere.height = puff_r * 1.85
@@ -493,11 +599,14 @@ func _build_car() -> void:
 		var smi := MeshInstance3D.new()
 		smi.mesh = smoke_sphere
 		smi.material_override = sm
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		smi.visible = false
 		_car_root.add_child(smi)
 		_smoke_puffs.append({
 			"node": smi,
 			"mat": sm,
+			"puff_r": puff_r,
+			"seam_u": fmod(float(si) * 0.43, 1.0),
 			"phase": float(si) / 36.0,
 			"lane": -1.0 if (si % 3 == 0) else (1.0 if (si % 3 == 1) else 0.0),
 			"drift_x": sin(float(si) * 2.17) * 0.34,
@@ -609,12 +718,24 @@ func _build_engine_bay(mat_paint: Material, mat_trim: Material, mat_rim: Materia
 
 	var mat_spark := _make_mat(Color(1.0, 0.62, 0.15), 0.2, 0.0, Color(1.0, 0.45, 0.06), 3.6)
 	for spi in range(10):
-		var spk := _add_part(_car_root, Vector3(0.032, 0.032, 0.065), Vector3(0.0, 0.82, -1.65), mat_spark)
+		var seam_idx := spi % 3
+		var sp_origin: Vector3
+		var sp_dir: Vector3
+		if seam_idx == 0:
+			sp_origin = Vector3(-0.82, 0.84, -1.66)
+			sp_dir = Vector3(-randf_range(0.9, 1.5), randf_range(0.45, 1.15), randf_range(-0.45, 0.25))
+		elif seam_idx == 1:
+			sp_origin = Vector3(0.82, 0.84, -1.66)
+			sp_dir = Vector3(randf_range(0.9, 1.5), randf_range(0.45, 1.15), randf_range(-0.45, 0.25))
+		else:
+			sp_origin = Vector3(lerpf(-0.45, 0.45, float(spi) / 9.0), 0.80, -2.02)
+			sp_dir = Vector3(sin(float(spi) * 1.9) * 0.7, randf_range(0.45, 1.15), -randf_range(0.9, 1.4))
+		var spk := _add_part(_car_root, Vector3(0.032, 0.032, 0.065), sp_origin, mat_spark)
 		spk.visible = false
-		var ang := lerpf(-2.4, 2.4, float(spi) / 9.0)
 		_blow_sparks.append({
 			"node": spk,
-			"dir": Vector3(sin(ang) * 1.4, randf_range(0.55, 1.35), -cos(ang) * 0.9 - 0.5),
+			"origin": sp_origin,
+			"dir": sp_dir,
 			"delay": float(spi % 3) * 0.06,
 		})
 
@@ -826,34 +947,33 @@ func _build_ui() -> void:
 	var mono_font := SystemFont.new()
 	mono_font.font_names = PackedStringArray(["Consolas", "Courier New", "Monospace"])
 
+	var is_touch := _is_touch_device()
+
 	_seat_tag_label = Label.new()
 	_seat_tag_label.anchor_left = 0.0
 	_seat_tag_label.anchor_top = 0.0
 	_seat_tag_label.offset_left = 22
 	_seat_tag_label.offset_top = 12
 	_seat_tag_label.add_theme_font_override("font", mono_font)
-	_seat_tag_label.add_theme_font_size_override("font_size", 13)
+	_seat_tag_label.add_theme_font_size_override("font_size", 20 if is_touch else 13)
 	_seat_tag_label.add_theme_color_override("font_color", Color(0.84, 0.78, 0.68, 0.72))
 	_seat_tag_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_layer.add_child(_seat_tag_label)
 
 	_caption_label = Label.new()
-	_caption_label.anchor_left = 0.10
-	_caption_label.anchor_right = 0.90
-	_caption_label.anchor_top = 0.80
-	_caption_label.anchor_bottom = 0.91
+	_caption_label.anchor_left = 0.06 if is_touch else 0.10
+	_caption_label.anchor_right = 0.94 if is_touch else 0.90
+	_caption_label.anchor_top = 0.77 if is_touch else 0.80
+	_caption_label.anchor_bottom = 0.92 if is_touch else 0.91
 	_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_caption_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_caption_label.add_theme_font_size_override("font_size", 20)
+	_caption_label.add_theme_font_size_override("font_size", 28 if is_touch else 20)
 	_caption_label.add_theme_color_override("font_color", Color(0.90, 0.85, 0.77))
 	_caption_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.96))
 	_caption_label.add_theme_constant_override("outline_size", 5)
 	_caption_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_layer.add_child(_caption_label)
-
-	var net := get_node_or_null("/root/NetworkManager")
-	var is_touch: bool = bool(net.is_mobile_ui()) if (net and net.has_method("is_mobile_ui")) else (OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios"))
 
 	var skip_sb := StyleBoxFlat.new()
 	skip_sb.bg_color = Color(0.08, 0.06, 0.055, 0.92)
@@ -871,10 +991,10 @@ func _build_ui() -> void:
 	_skip_button.anchor_top = 1.0
 	_skip_button.anchor_bottom = 1.0
 	if is_touch:
-		_skip_button.offset_left = -156
+		_skip_button.offset_left = -196
 		_skip_button.offset_right = -20
-		_skip_button.offset_top = -98
-		_skip_button.offset_bottom = -52
+		_skip_button.offset_top = -104
+		_skip_button.offset_bottom = -50
 	else:
 		_skip_button.offset_left = -168
 		_skip_button.offset_right = -22
@@ -883,7 +1003,7 @@ func _build_ui() -> void:
 	_skip_button.text = "SKIP" if is_touch else "SKIP [SPACE]"
 	_skip_button.focus_mode = Control.FOCUS_NONE
 	_skip_button.add_theme_font_override("font", mono_font)
-	_skip_button.add_theme_font_size_override("font_size", 15 if is_touch else 13)
+	_skip_button.add_theme_font_size_override("font_size", 21 if is_touch else 13)
 	_skip_button.add_theme_color_override("font_color", Color(0.88, 0.83, 0.74))
 	_skip_button.add_theme_color_override("font_hover_color", Color(0.98, 0.92, 0.84))
 	_skip_button.add_theme_stylebox_override("normal", skip_sb)
@@ -921,20 +1041,15 @@ func _on_skip_pressed() -> void:
 func _input(event: InputEvent) -> void:
 	if _finished:
 		return
+	var is_touch := _is_touch_device()
+	if not is_touch and Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE:
+		# PC Pause Menu is open; do not skip or rotate cutscene while cursor is unlocked
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if _elapsed >= 0.6 and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_ESCAPE]:
+		if _elapsed >= 0.6 and event.keycode in [KEY_SPACE, KEY_ENTER]:
 			finish()
 			get_viewport().set_input_as_handled()
 			return
-	if _elapsed < ACT1_END:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			_is_dragging_look = event.pressed
-		elif event is InputEventMouseMotion and _is_dragging_look:
-			_user_yaw = clampf(_user_yaw - event.relative.x * 0.0042, deg_to_rad(-95.0), deg_to_rad(95.0))
-			_user_pitch = clampf(_user_pitch - event.relative.y * 0.0032, deg_to_rad(-20.0), deg_to_rad(25.0))
-		elif event is InputEventScreenDrag:
-			_user_yaw = clampf(_user_yaw - event.relative.x * 0.005, deg_to_rad(-95.0), deg_to_rad(95.0))
-			_user_pitch = clampf(_user_pitch - event.relative.y * 0.004, deg_to_rad(-20.0), deg_to_rad(25.0))
 
 
 func _process(delta: float) -> void:
@@ -1579,35 +1694,63 @@ func _update_smoke_plume(active: bool, intensity: float, t: float) -> void:
 		node.visible = true
 		var life := fmod(t * 0.58 + float(p["phase"]), 1.0)
 		var lane: float = float(p.get("lane", 0.0))
+		var seam_u: float = float(p.get("seam_u", 0.5))
+		var drift_x: float = float(p["drift_x"])
+		var drift_z: float = float(p["drift_z"])
+		var px: float
+		var py: float
+		var pz: float
+		var sc: float
+		var alpha: float
 		if is_hood_open:
-			var base_x := lane * 0.18
-			var base_z := -1.56
-			var base_y := 0.72
-			var rise_h := 2.65
-			node.position = Vector3(
-				base_x + float(p["drift_x"]) * life * 1.15,
-				base_y + life * rise_h,
-				base_z + float(p["drift_z"]) * life
-			)
-			var sc := lerpf(0.45, 1.95, life)
-			node.scale = Vector3.ONE * sc
-			var alpha := sin(life * PI) * 0.84 * intensity
-			mat.albedo_color.a = clampf(alpha, 0.0, 0.88)
+			# Open hood in Act 2: thick black plume rises directly out of the exposed engine bay
+			var base_x := lane * 0.24 + (seam_u - 0.5) * 0.22
+			var base_z := -1.58
+			var base_y := 0.74
+			var rise_h := 2.55
+			px = base_x + drift_x * life * 1.15
+			py = base_y + life * rise_h
+			pz = base_z + drift_z * life
+			sc = lerpf(0.45, 1.95, life)
+			alpha = clampf(sin(life * PI) * 0.84 * intensity, 0.0, 0.88)
 		else:
-			# Closed/rattling hood in Act 1: thick black soot pours from side hood seams & front grille
-			var base_x := lane * 0.62 if absf(lane) > 0.1 else 0.0
-			var base_z := -1.68 if absf(lane) > 0.1 else -1.94
-			var base_y := 0.84 if absf(lane) > 0.1 else 0.76
-			var rise_h := 1.45
-			node.position = Vector3(
-				base_x + float(p["drift_x"]) * life * 0.85,
-				base_y + life * rise_h,
-				base_z + (0.45 if absf(lane) > 0.1 else -0.25) * life + float(p["drift_z"]) * life
-			)
-			var sc := lerpf(0.32, 1.25, life)
-			node.scale = Vector3.ONE * sc
-			var alpha := sin(life * PI) * 0.78 * intensity
-			mat.albedo_color.a = clampf(alpha, 0.0, 0.84)
+			# Closed/ajar hood in Act 1: 3 realistic escape points along left seam, right seam, and front lip/grille
+			if lane < -0.5:
+				var base_x := -0.82
+				var base_z := lerpf(-1.90, -1.42, seam_u)
+				var base_y := 0.845
+				px = base_x - (0.12 + life * 0.54) + drift_x * life * 0.28
+				py = base_y + life * 1.42
+				pz = base_z + life * 0.14 + drift_z * life * 0.30
+			elif lane > 0.5:
+				var base_x := 0.82
+				var base_z := lerpf(-1.90, -1.42, seam_u)
+				var base_y := 0.845
+				px = base_x + (0.12 + life * 0.54) + drift_x * life * 0.28
+				py = base_y + life * 1.42
+				pz = base_z + life * 0.14 + drift_z * life * 0.30
+			else:
+				var base_x := lerpf(-0.56, 0.56, seam_u)
+				var base_z := -2.03
+				var base_y := 0.78
+				px = base_x + drift_x * life * 0.62
+				py = base_y + life * 1.50
+				pz = base_z - (0.10 + 0.20 * sin(life * PI * 0.65)) + life * 0.34 + drift_z * life * 0.25
+			sc = lerpf(0.30, 1.25, life)
+			alpha = clampf(sin(life * PI) * 0.80 * intensity, 0.0, 0.86)
+
+		# Hard Windshield Anti-Clip Guard: keep every puff clear in front of the raked windshield plane
+		var cur_r: float = float(p.get("puff_r", 0.20)) * sc
+		if absf(px) < (0.88 + cur_r) and py < (1.68 + cur_r):
+			var ws_t := clampf((py - 0.85) / 0.72, 0.0, 1.0)
+			var ws_z := lerpf(-1.04, -0.75, ws_t)
+			var max_safe_z := ws_z - cur_r - 0.08
+			if pz > max_safe_z:
+				pz = max_safe_z
+
+		node.position = Vector3(px, py, pz)
+		node.scale = Vector3.ONE * sc
+		mat.albedo_color.a = alpha
 
 
 func _update_blow_effects(t: float) -> void:
@@ -1633,7 +1776,8 @@ func _update_blow_effects(t: float) -> void:
 			continue
 		snode.visible = true
 		var dir: Vector3 = sp["dir"]
-		snode.position = Vector3(0.0, 0.82, -1.66) + dir * (sd * 1.9) + Vector3(0.0, -4.5 * sd * sd, 0.0)
+		var origin: Vector3 = sp.get("origin", Vector3(0.0, 0.80, -2.02))
+		snode.position = origin + dir * (sd * 1.9) + Vector3(0.0, -4.5 * sd * sd, 0.0)
 		var sc := maxf(0.1, 1.0 - sd / 0.65)
 		snode.scale = Vector3.ONE * sc
 

@@ -68,7 +68,7 @@ var _is_exiting_scene: bool = false
 
 func _ready() -> void:
 	# Clean up any previous editor preview children if reopening/reloading
-	for old_name in ["HouseEnvironment", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot"]:
+	for old_name in ["HouseEnvironment", "HouseDoors", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot"]:
 		var old_node := get_node_or_null(old_name)
 		if old_node and is_instance_valid(old_node):
 			old_node.queue_free()
@@ -408,7 +408,7 @@ func _show_waiting_for_host_camera() -> void:
 		lbl.set_anchors_preset(Control.PRESET_CENTER)
 		lbl.text = "SYNCING WITH HOST..."
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 22)
+		lbl.add_theme_font_size_override("font_size", 30 if _is_mobile_ui() else 22)
 		lbl.add_theme_color_override("font_color", Color(0.90, 0.88, 0.84))
 		_waiting_overlay.add_child(lbl)
 
@@ -543,7 +543,7 @@ func _show_network_notice(msg: String, color: Color = Color(0.95, 0.85, 0.55)) -
 	lbl.anchor_right = 0.8
 	lbl.anchor_top = 0.05
 	lbl.anchor_bottom = 0.12
-	lbl.add_theme_font_size_override("font_size", 18)
+	lbl.add_theme_font_size_override("font_size", 25 if _is_mobile_ui() else 18)
 	lbl.add_theme_color_override("font_color", color)
 	lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
 	lbl.add_theme_constant_override("outline_size", 4)
@@ -931,7 +931,14 @@ func _show_day_banner(title_text: String, sub_text: String = "") -> CanvasLayer:
 		var sub := Label.new()
 		sub.text = sub_text
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		sub.add_theme_font_size_override("font_size", 20)
+		sub.add_theme_font_size_override("font_size", 28 if _is_mobile_ui() else 20)
 		sub.add_theme_color_override("font_color", Color(0.90, 0.88, 0.84))
 		vbox.add_child(sub)
 	return layer
+
+
+func _is_mobile_ui() -> bool:
+	var net := get_node_or_null("/root/NetworkManager")
+	if net and net.has_method("is_mobile_ui"):
+		return bool(net.is_mobile_ui())
+	return OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")

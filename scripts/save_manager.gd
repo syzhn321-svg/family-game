@@ -18,7 +18,7 @@ const CHAPTERS: Array[Dictionary] = [
 		"id": 1,
 		"title": "Chapter 1: The Midnight Return",
 		"subtitle": "The Midnight Return • Solo Story Campaign",
-		"scene": "res://scenes/story_drive.tscn"
+		"scene": "res://scenes/main.tscn"
 	},
 	{
 		"id": 2,
