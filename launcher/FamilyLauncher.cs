@@ -117,12 +117,14 @@ namespace FamilyLauncherApp
                 cfg.PlayerName = "TestSurvivor";
                 cfg.InstallDir = "C:/Games/Family House";
                 cfg.InstalledVersion = "v0.2.0-pre-alpha";
+                cfg.CloseOnLaunch = false;
                 cfg.Save(cfgPath);
 
                 LauncherConfig loaded = LauncherConfig.Load(cfgPath);
                 if (loaded.PlayerName != cfg.PlayerName ||
                     loaded.InstallDir != cfg.InstallDir ||
-                    loaded.InstalledVersion != cfg.InstalledVersion)
+                    loaded.InstalledVersion != cfg.InstalledVersion ||
+                    loaded.CloseOnLaunch != cfg.CloseOnLaunch)
                 {
                     Console.Error.WriteLine("Config round-trip mismatch.");
                     return false;
@@ -257,6 +259,7 @@ namespace FamilyLauncherApp
         public string PlayerName = "";
         public string InstallDir = "";
         public string InstalledVersion = "";
+        public bool CloseOnLaunch = true;
 
         public static LauncherConfig Load(string cfgPath)
         {
@@ -297,6 +300,10 @@ namespace FamilyLauncherApp
                     if (key == "player_name") cfg.PlayerName = val;
                     else if (key == "install_dir") cfg.InstallDir = val;
                     else if (key == "installed_version") cfg.InstalledVersion = val;
+                    else if (key == "close_on_launch")
+                    {
+                        cfg.CloseOnLaunch = !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase) && val != "0";
+                    }
                 }
             }
             catch
@@ -318,6 +325,7 @@ namespace FamilyLauncherApp
             sb.Append("player_name=").AppendLine(QuoteCfgValue(PlayerName ?? ""));
             sb.Append("install_dir=").AppendLine(QuoteCfgValue((InstallDir ?? "").Replace('\\', '/')));
             sb.Append("installed_version=").AppendLine(QuoteCfgValue(InstalledVersion ?? ""));
+            sb.Append("close_on_launch=").AppendLine(CloseOnLaunch ? "true" : "false");
             File.WriteAllText(cfgPath, sb.ToString(), new UTF8Encoding(false));
         }
 
@@ -992,6 +1000,113 @@ namespace FamilyLauncherApp
         }
     }
 
+    internal sealed class BwCheckBox : Control
+    {
+        private bool _checked = true;
+        private bool _hovered = false;
+
+        public event EventHandler CheckedChanged;
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked != value)
+                {
+                    _checked = value;
+                    Invalidate();
+                    if (CheckedChanged != null)
+                    {
+                        CheckedChanged(this, EventArgs.Empty);
+                    }
+                }
+            }
+        }
+
+        public BwCheckBox()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            TabStop = false;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            Checked = !Checked;
+            base.OnClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Rectangle r = ClientRectangle;
+            Color bgCol = Parent != null ? Parent.BackColor : Color.FromArgb(9, 9, 11);
+            using (SolidBrush bgBrush = new SolidBrush(bgCol))
+            {
+                g.FillRectangle(bgBrush, r);
+            }
+
+            int boxSize = 14;
+            int bx = 0;
+            int by = (r.Height - boxSize) / 2;
+            Rectangle boxRect = new Rectangle(bx, by, boxSize, boxSize);
+
+            if (_checked)
+            {
+                Color fill = Color.FromArgb(236, 236, 240);
+                using (SolidBrush fillBrush = new SolidBrush(fill))
+                using (Pen borderPen = new Pen(fill, 1))
+                {
+                    g.FillRectangle(fillBrush, boxRect);
+                    g.DrawRectangle(borderPen, boxRect);
+                }
+
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (Pen checkPen = new Pen(Color.FromArgb(10, 10, 13), 1.8f))
+                {
+                    g.DrawLines(checkPen, new Point[]
+                    {
+                        new Point(bx + 3, by + 7),
+                        new Point(bx + 6, by + 10),
+                        new Point(bx + 11, by + 4)
+                    });
+                }
+                g.SmoothingMode = SmoothingMode.None;
+            }
+            else
+            {
+                Color fill = _hovered ? Color.FromArgb(24, 24, 30) : Color.FromArgb(14, 14, 18);
+                Color border = _hovered ? Color.FromArgb(112, 112, 124) : Color.FromArgb(56, 56, 66);
+                using (SolidBrush fillBrush = new SolidBrush(fill))
+                using (Pen borderPen = new Pen(border, 1))
+                {
+                    g.FillRectangle(fillBrush, boxRect);
+                    g.DrawRectangle(borderPen, boxRect);
+                }
+            }
+
+            Color fg = _hovered ? Color.FromArgb(230, 230, 236) : Color.FromArgb(156, 156, 166);
+            Rectangle textRect = new Rectangle(22, 0, Math.Max(1, r.Width - 22), r.Height);
+            TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            TextRenderer.DrawText(g, Text ?? "", Font, textRect, fg, flags);
+        }
+    }
+
     internal sealed class VhsProgressBar : Control
     {
         private float _value = 0f;
@@ -1328,6 +1443,7 @@ namespace FamilyLauncherApp
         private BwButton _checkBtn;
         private BwButton _openFolderBtn;
         private BwButton _getLauncherBtn;
+        private BwCheckBox _closeOnLaunchCheck;
 
         private SharedGameSettings _sharedSettings = new SharedGameSettings();
         private BwButton[] _displayModeBtns;
@@ -1736,14 +1852,29 @@ namespace FamilyLauncherApp
             AttachHoverTooltip(_getLauncherBtn, delegate { return "A newer launcher is on GitHub. Open release page."; });
             Controls.Add(_getLauncherBtn);
 
-            BwButton ejectBtn = new BwButton();
-            ejectBtn.Quiet = true;
-            ejectBtn.Text = "Exit";
-            ejectBtn.Bounds = new Rectangle(rightColX, bodyBottom - 34, rightColW, 34);
-            ejectBtn.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
-            ejectBtn.Click += delegate { if (!_isDownloading) Close(); };
-            AttachHoverTooltip(ejectBtn, delegate { return "Close the Family launcher."; });
-            Controls.Add(ejectBtn);
+            _closeOnLaunchCheck = new BwCheckBox();
+            _closeOnLaunchCheck.Text = "Close on launch";
+            _closeOnLaunchCheck.Checked = true;
+            _closeOnLaunchCheck.Bounds = new Rectangle(rightColX, bodyBottom - 26, rightColW, 24);
+            _closeOnLaunchCheck.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
+            _closeOnLaunchCheck.CheckedChanged += delegate
+            {
+                if (!_loadingUi) SaveConfig();
+                if (!string.IsNullOrEmpty(_hoverTooltipText))
+                {
+                    _hoverTooltipText = _closeOnLaunchCheck.Checked
+                        ? "Launcher will close automatically when starting the game."
+                        : "Keep the launcher open after starting the game.";
+                    RefreshStatusDisplay();
+                }
+            };
+            AttachHoverTooltip(_closeOnLaunchCheck, delegate
+            {
+                return _closeOnLaunchCheck.Checked
+                    ? "Launcher will close automatically when starting the game."
+                    : "Keep the launcher open after starting the game.";
+            });
+            Controls.Add(_closeOnLaunchCheck);
 
             AcceptButton = _playBtn;
         }
@@ -1989,6 +2120,10 @@ namespace FamilyLauncherApp
             }
             _customInstallDir = cfg.InstallDir;
             _installedVersion = cfg.InstalledVersion;
+            if (_closeOnLaunchCheck != null)
+            {
+                _closeOnLaunchCheck.Checked = cfg.CloseOnLaunch;
+            }
         }
 
         private void SaveConfig()
@@ -1997,6 +2132,7 @@ namespace FamilyLauncherApp
             cfg.PlayerName = _nameInput != null ? _nameInput.Text.Trim() : "";
             cfg.InstallDir = _customInstallDir;
             cfg.InstalledVersion = _installedVersion;
+            cfg.CloseOnLaunch = _closeOnLaunchCheck == null || _closeOnLaunchCheck.Checked;
             cfg.Save(LauncherLogic.GetConfigPath());
         }
 
@@ -2429,7 +2565,14 @@ namespace FamilyLauncherApp
                 psi.Arguments = args;
                 psi.WorkingDirectory = Path.GetDirectoryName(exePath);
                 Process.Start(psi);
-                Close();
+                if (_closeOnLaunchCheck == null || _closeOnLaunchCheck.Checked)
+                {
+                    Close();
+                }
+                else
+                {
+                    SetDefaultStatus("Game launched.");
+                }
             }
             catch (Exception ex)
             {
