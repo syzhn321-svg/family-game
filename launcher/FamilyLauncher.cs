@@ -836,35 +836,17 @@ namespace FamilyLauncherApp
 
         public static void DrawCornerBrackets(Graphics g, Rectangle bounds, int armLen, int thick, Color col)
         {
-            int w = bounds.Width;
-            int h = bounds.Height;
-            if (w < 6 || h < 6) return;
-            int a = Math.Min(armLen, Math.Min(w, h) / 2 - 1);
-            int x0 = bounds.X;
-            int y0 = bounds.Y;
-            using (SolidBrush br = new SolidBrush(col))
-            {
-                // Top-Left
-                g.FillRectangle(br, x0, y0, a, thick);
-                g.FillRectangle(br, x0, y0, thick, a);
-                // Top-Right
-                g.FillRectangle(br, x0 + w - a, y0, a, thick);
-                g.FillRectangle(br, x0 + w - thick, y0, thick, a);
-                // Bottom-Left
-                g.FillRectangle(br, x0, y0 + h - thick, a, thick);
-                g.FillRectangle(br, x0, y0 + h - a, thick, a);
-                // Bottom-Right
-                g.FillRectangle(br, x0 + w - a, y0 + h - thick, a, thick);
-                g.FillRectangle(br, x0 + w - thick, y0 + h - a, thick, a);
-            }
+            // Retained as no-op fallback if needed; minimal UI uses clean 1px hairlines.
         }
     }
 
     internal sealed class BwButton : Button
     {
         public bool Inverted = false;
-        public bool DrawBrackets = true;
-        public int BracketArm = 8;
+        public bool Borderless = false;
+        public bool Quiet = false;
+        public bool DrawBrackets = false;
+        public int BracketArm = 0;
 
         private bool _hovered = false;
         private bool _pressed = false;
@@ -928,52 +910,71 @@ namespace FamilyLauncherApp
             Color border;
             Color fg;
 
+            if (Borderless)
+            {
+                bg = _pressed ? Color.FromArgb(46, 46, 54) : (_hovered ? Color.FromArgb(30, 30, 36) : Color.FromArgb(14, 14, 18));
+                fg = Enabled ? (_hovered ? Color.FromArgb(245, 245, 248) : Color.FromArgb(132, 132, 142)) : Color.FromArgb(70, 70, 76);
+                using (SolidBrush bgBrush = new SolidBrush(bg))
+                {
+                    g.FillRectangle(bgBrush, r);
+                }
+                TextFormatFlags hFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+                TextRenderer.DrawText(g, Text ?? "", Font, r, fg, hFlags);
+                return;
+            }
+
             if (!Enabled)
             {
-                bg = Inverted ? Color.FromArgb(145, 145, 145) : Color.FromArgb(10, 10, 12);
-                border = Color.FromArgb(72, 72, 76);
-                fg = Inverted ? Color.FromArgb(24, 24, 26) : Color.FromArgb(95, 95, 100);
+                bg = Inverted ? Color.FromArgb(135, 135, 140) : Color.FromArgb(15, 15, 19);
+                border = Color.FromArgb(34, 34, 40);
+                fg = Inverted ? Color.FromArgb(24, 24, 28) : Color.FromArgb(88, 88, 96);
             }
             else if (Inverted)
             {
                 if (_pressed)
                 {
-                    bg = Color.FromArgb(198, 198, 198);
-                    border = Color.FromArgb(235, 235, 235);
-                    fg = Color.FromArgb(6, 6, 8);
+                    bg = Color.FromArgb(204, 204, 210);
+                    border = Color.FromArgb(220, 220, 226);
+                    fg = Color.FromArgb(9, 9, 11);
                 }
                 else if (_hovered)
                 {
                     bg = Color.FromArgb(255, 255, 255);
                     border = Color.FromArgb(255, 255, 255);
-                    fg = Color.FromArgb(4, 4, 6);
+                    fg = Color.FromArgb(6, 6, 8);
                 }
                 else
                 {
-                    bg = Color.FromArgb(238, 238, 238);
-                    border = Color.FromArgb(255, 255, 255);
-                    fg = Color.FromArgb(10, 10, 12);
+                    bg = Color.FromArgb(234, 234, 240);
+                    border = Color.FromArgb(240, 240, 246);
+                    fg = Color.FromArgb(10, 10, 13);
                 }
+            }
+            else if (Quiet)
+            {
+                bg = _pressed ? Color.FromArgb(32, 32, 38) : (_hovered ? Color.FromArgb(24, 24, 30) : Color.FromArgb(13, 13, 16));
+                border = _hovered ? Color.FromArgb(74, 74, 84) : Color.FromArgb(36, 36, 42);
+                fg = _hovered ? Color.FromArgb(230, 230, 236) : Color.FromArgb(148, 148, 158);
             }
             else
             {
                 if (_pressed)
                 {
-                    bg = Color.FromArgb(238, 238, 238);
-                    border = Color.FromArgb(255, 255, 255);
-                    fg = Color.FromArgb(10, 10, 12);
+                    bg = Color.FromArgb(40, 40, 48);
+                    border = Color.FromArgb(142, 142, 152);
+                    fg = Color.FromArgb(255, 255, 255);
                 }
                 else if (_hovered)
                 {
-                    bg = Color.FromArgb(36, 36, 40);
-                    border = Color.FromArgb(255, 255, 255);
-                    fg = Color.FromArgb(255, 255, 255);
+                    bg = Color.FromArgb(29, 29, 36);
+                    border = Color.FromArgb(112, 112, 124);
+                    fg = Color.FromArgb(248, 248, 252);
                 }
                 else
                 {
-                    bg = Color.FromArgb(11, 11, 13);
-                    border = Color.FromArgb(92, 92, 98);
-                    fg = Color.FromArgb(214, 214, 218);
+                    bg = Color.FromArgb(18, 18, 22);
+                    border = Color.FromArgb(44, 44, 52);
+                    fg = Color.FromArgb(206, 206, 214);
                 }
             }
 
@@ -981,24 +982,9 @@ namespace FamilyLauncherApp
             {
                 g.FillRectangle(bgBrush, r);
             }
-
             using (Pen borderPen = new Pen(border, 1))
             {
                 g.DrawRectangle(borderPen, 0, 0, Math.Max(1, r.Width - 1), Math.Max(1, r.Height - 1));
-            }
-
-            if (DrawBrackets && Enabled)
-            {
-                if (Inverted)
-                {
-                    Rectangle insetRect = new Rectangle(r.X + 4, r.Y + 4, r.Width - 8, r.Height - 8);
-                    LauncherLogic.DrawCornerBrackets(g, insetRect, Math.Max(5, BracketArm - 2), 2, Color.FromArgb(16, 16, 18));
-                }
-                else
-                {
-                    Color bracketCol = _hovered ? Color.FromArgb(255, 255, 255) : Color.FromArgb(220, 220, 224);
-                    LauncherLogic.DrawCornerBrackets(g, r, BracketArm, 2, bracketCol);
-                }
             }
 
             TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
@@ -1033,42 +1019,31 @@ namespace FamilyLauncherApp
         {
             Graphics g = e.Graphics;
             Rectangle r = ClientRectangle;
-            using (SolidBrush bg = new SolidBrush(Color.FromArgb(8, 8, 10)))
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(24, 24, 30)))
             {
                 g.FillRectangle(bg, r);
             }
             if (_value > 0f)
             {
-                int fillW = (int)Math.Round((r.Width - 4) * (_value / 100f));
+                int fillW = (int)Math.Round(r.Width * (_value / 100f));
                 if (fillW > 0)
                 {
-                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(238, 238, 240)))
+                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(232, 232, 238)))
                     {
-                        g.FillRectangle(fill, 2, 2, fillW, Math.Max(1, r.Height - 4));
-                    }
-                    using (Pen tickPen = new Pen(Color.FromArgb(20, 20, 22), 1))
-                    {
-                        for (int x = 14; x < 2 + fillW; x += 14)
-                        {
-                            g.DrawLine(tickPen, x, 2, x, r.Height - 3);
-                        }
+                        g.FillRectangle(fill, 0, 0, fillW, r.Height);
                     }
                 }
-            }
-            using (Pen pen = new Pen(Color.FromArgb(148, 148, 154), 1))
-            {
-                g.DrawRectangle(pen, 0, 0, Math.Max(1, r.Width - 1), Math.Max(1, r.Height - 1));
             }
         }
     }
 
     internal sealed class BorderPanel : Panel
     {
-        public Color BorderColor = Color.FromArgb(95, 95, 102);
+        public Color BorderColor = Color.FromArgb(40, 40, 48);
         public int BorderThickness = 1;
         public bool ShowCornerBrackets = false;
         public Color BracketColor = Color.FromArgb(245, 245, 245);
-        public int BracketArm = 12;
+        public int BracketArm = 0;
 
         public BorderPanel()
         {
@@ -1083,17 +1058,12 @@ namespace FamilyLauncherApp
                 int off = BorderThickness / 2;
                 e.Graphics.DrawRectangle(p, off, off, Math.Max(1, Width - BorderThickness), Math.Max(1, Height - BorderThickness));
             }
-            if (ShowCornerBrackets)
-            {
-                LauncherLogic.DrawCornerBrackets(e.Graphics, ClientRectangle, BracketArm, 2, BracketColor);
-            }
         }
     }
 
     internal sealed class VhsCassettePanel : Panel
     {
         private float _reelAngle = 18f;
-        public string TapeBadgeText = "TAPE 01 // VHS";
 
         public event MouseEventHandler DragMouseDown;
 
@@ -1125,182 +1095,196 @@ namespace FamilyLauncherApp
 
             Rectangle r = ClientRectangle;
 
-            // Outer recessed deck well
-            using (SolidBrush deckBg = new SolidBrush(Color.FromArgb(8, 8, 10)))
+            // Matte charcoal cassette body
+            using (SolidBrush bodyBg = new SolidBrush(Color.FromArgb(19, 19, 23)))
             {
-                g.FillRectangle(deckBg, r);
+                g.FillRectangle(bodyBg, r);
             }
 
-            // Subtle scanline texture across deck background
-            using (Pen scanPen = new Pen(Color.FromArgb(16, 255, 255, 255), 1))
+            // Subtle inner casing bevel & top ridge line
+            using (Pen ridgePen = new Pen(Color.FromArgb(30, 30, 38), 1))
             {
-                for (int y = 3; y < r.Height - 2; y += 4)
-                {
-                    g.DrawLine(scanPen, 2, y, r.Width - 3, y);
-                }
+                g.DrawLine(ridgePen, 14, 5, r.Width - 15, 5);
             }
 
-            // Cassette housing geometry
-            Rectangle shell = new Rectangle(12, 10, r.Width - 24, r.Height - 20);
-            using (SolidBrush shellBg = new SolidBrush(Color.FromArgb(16, 16, 19)))
+            // 4 tiny recessed corner screws
+            DrawScrew(g, 8, 8);
+            DrawScrew(g, r.Width - 13, 8);
+            DrawScrew(g, 8, r.Height - 13);
+            DrawScrew(g, r.Width - 13, r.Height - 13);
+
+            // Upper muted-slate cassette label area (calm dark tone, no harsh white glare)
+            Rectangle labelRect = new Rectangle(18, 9, r.Width - 36, 51);
+            using (SolidBrush labelBg = new SolidBrush(Color.FromArgb(27, 27, 34)))
             {
-                g.FillRectangle(shellBg, shell);
+                g.FillRectangle(labelBg, labelRect);
             }
-            using (Pen shellBorder = new Pen(Color.FromArgb(132, 132, 138), 1))
+            using (Pen labelBorder = new Pen(Color.FromArgb(44, 44, 54), 1))
             {
-                g.DrawRectangle(shellBorder, shell);
+                g.DrawRectangle(labelBorder, labelRect);
+            }
+            using (Pen labelRule = new Pen(Color.FromArgb(42, 42, 50), 1))
+            {
+                g.DrawLine(labelRule, labelRect.Left + 10, labelRect.Bottom - 19, labelRect.Right - 10, labelRect.Bottom - 19);
             }
 
-            // Corner mold notches / screws on cassette shell
-            int screwSize = 4;
-            using (SolidBrush screwBrush = new SolidBrush(Color.FromArgb(74, 74, 80)))
+            using (Font titleFont = new Font("Segoe UI", 14.5f, FontStyle.Bold))
+            using (Font subFont = new Font("Segoe UI", 7.5f, FontStyle.Bold))
+            using (Font sideFont = new Font("Consolas", 7.5f, FontStyle.Regular))
+            using (SolidBrush titleBrush = new SolidBrush(Color.FromArgb(240, 240, 244)))
+            using (SolidBrush subBrush = new SolidBrush(Color.FromArgb(132, 132, 144)))
+            using (SolidBrush sideBrush = new SolidBrush(Color.FromArgb(118, 118, 130)))
             {
-                g.FillEllipse(screwBrush, shell.Left + 6, shell.Top + 6, screwSize, screwSize);
-                g.FillEllipse(screwBrush, shell.Right - 10, shell.Top + 6, screwSize, screwSize);
-                g.FillEllipse(screwBrush, shell.Left + 6, shell.Bottom - 10, screwSize, screwSize);
-                g.FillEllipse(screwBrush, shell.Right - 10, shell.Bottom - 10, screwSize, screwSize);
+                g.DrawString("F A M I L Y", titleFont, titleBrush, new PointF(labelRect.Left + 10, labelRect.Top + 3));
+                g.DrawString("CO-OP SURVIVAL HORROR", subFont, subBrush, new PointF(labelRect.Left + 12, labelRect.Bottom - 16));
+
+                RectangleF sideRect = new RectangleF(labelRect.Right - 110, labelRect.Top + 6, 100, 16);
+                StringFormat rf = new StringFormat();
+                rf.Alignment = StringAlignment.Far;
+                g.DrawString("SIDE A | 60", sideFont, sideBrush, sideRect, rf);
+                rf.Dispose();
             }
 
-            // Top white adhesive tape label
-            Rectangle labelRect = new Rectangle(shell.Left + 18, shell.Top + 10, shell.Width - 36, 70);
-            using (SolidBrush labelBrush = new SolidBrush(Color.FromArgb(238, 238, 238)))
+            // Center recessed tape window bay
+            Rectangle bayRect = new Rectangle(18, 67, r.Width - 36, 50);
+            using (SolidBrush bayBg = new SolidBrush(Color.FromArgb(10, 10, 13)))
             {
-                g.FillRectangle(labelBrush, labelRect);
+                g.FillRectangle(bayBg, bayRect);
             }
-            using (Pen rulePen = new Pen(Color.FromArgb(196, 196, 200), 1))
+            using (Pen bayBorder = new Pen(Color.FromArgb(42, 42, 50), 1))
             {
-                g.DrawLine(rulePen, labelRect.Left + 8, labelRect.Bottom - 22, labelRect.Right - 8, labelRect.Bottom - 22);
-            }
-            using (Pen darkStripe = new Pen(Color.FromArgb(24, 24, 26), 2))
-            {
-                g.DrawLine(darkStripe, labelRect.Left, labelRect.Bottom - 2, labelRect.Right, labelRect.Bottom - 2);
+                g.DrawRectangle(bayBorder, bayRect);
             }
 
-            using (Font titleFont = new Font("Consolas", 21f, FontStyle.Bold))
-            using (Font subFont = new Font("Consolas", 8.5f, FontStyle.Bold))
-            using (Font stampFont = new Font("Consolas", 8.5f, FontStyle.Bold))
-            using (SolidBrush blackInk = new SolidBrush(Color.FromArgb(12, 12, 14)))
-            using (SolidBrush midInk = new SolidBrush(Color.FromArgb(54, 54, 58)))
-            {
-                g.DrawString("F A M I L Y", titleFont, blackInk, new PointF(labelRect.Left + 10, labelRect.Top + 8));
-
-                RectangleF badgeRect = new RectangleF(labelRect.Right - 160, labelRect.Top + 10, 150, 20);
-                StringFormat rightFmt = new StringFormat();
-                rightFmt.Alignment = StringAlignment.Far;
-                g.DrawString(TapeBadgeText, stampFont, midInk, badgeRect, rightFmt);
-                rightFmt.Dispose();
-
-                g.DrawString("CO-OP SURVIVAL HORROR", subFont, midInk, new PointF(labelRect.Left + 12, labelRect.Bottom - 18));
-            }
-
-            // Lower tape window bay with two reels and central window
-            int bayTop = labelRect.Bottom + 10;
-            int bayH = shell.Bottom - bayTop - 10;
-            Rectangle bayRect = new Rectangle(shell.Left + 18, bayTop, shell.Width - 36, bayH);
-            using (SolidBrush bayBrush = new SolidBrush(Color.FromArgb(9, 9, 11)))
-            {
-                g.FillRectangle(bayBrush, bayRect);
-            }
-            using (Pen bayPen = new Pen(Color.FromArgb(90, 90, 96), 1))
-            {
-                g.DrawRectangle(bayPen, bayRect);
-            }
-
-            int reelRadius = Math.Max(18, Math.Min(24, (bayH - 12) / 2));
             int cy = bayRect.Top + bayRect.Height / 2;
-            int leftCx = bayRect.Left + 56;
-            int rightCx = bayRect.Right - 56;
+            int leftCx = bayRect.Left + 74;
+            int rightCx = bayRect.Right - 74;
+            int reelR = 15;
 
-            // Central magnetic tape guide window
-            int winLeft = leftCx + reelRadius + 16;
-            int winRight = rightCx - reelRadius - 16;
-            if (winRight - winLeft > 30)
+            // Central magnetic tape viewing window
+            int winLeft = leftCx + reelR + 18;
+            int winRight = rightCx - reelR - 18;
+            if (winRight - winLeft > 40)
             {
-                Rectangle winRect = new Rectangle(winLeft, cy - 13, winRight - winLeft, 26);
-                using (SolidBrush winBg = new SolidBrush(Color.FromArgb(5, 5, 7)))
+                Rectangle winRect = new Rectangle(winLeft, cy - 12, winRight - winLeft, 24);
+                using (SolidBrush winBg = new SolidBrush(Color.FromArgb(7, 7, 9)))
                 {
                     g.FillRectangle(winBg, winRect);
                 }
-                using (Pen winBorder = new Pen(Color.FromArgb(128, 128, 134), 1))
+                using (SolidBrush ribbonBg = new SolidBrush(Color.FromArgb(24, 24, 30)))
+                {
+                    g.FillRectangle(ribbonBg, winRect.Left + 1, cy + 1, winRect.Width - 2, 10);
+                }
+                using (Pen winBorder = new Pen(Color.FromArgb(46, 46, 56), 1))
                 {
                     g.DrawRectangle(winBorder, winRect);
                 }
-                using (Pen tickPen = new Pen(Color.FromArgb(110, 110, 116), 1))
+                using (Pen tickPen = new Pen(Color.FromArgb(62, 62, 72), 1))
                 {
                     int midX = winRect.Left + winRect.Width / 2;
-                    g.DrawLine(tickPen, midX, winRect.Top + 4, midX, winRect.Bottom - 4);
-                    g.DrawLine(tickPen, midX - 24, winRect.Top + 7, midX - 24, winRect.Bottom - 7);
-                    g.DrawLine(tickPen, midX + 24, winRect.Top + 7, midX + 24, winRect.Bottom - 7);
-                }
-                using (Font gaugeFont = new Font("Consolas", 7.5f, FontStyle.Bold))
-                using (SolidBrush gaugeInk = new SolidBrush(Color.FromArgb(156, 156, 162)))
-                {
-                    g.DrawString("E", gaugeFont, gaugeInk, new PointF(winRect.Left + 6, cy - 6));
-                    g.DrawString("F", gaugeFont, gaugeInk, new PointF(winRect.Right - 16, cy - 6));
+                    g.DrawLine(tickPen, midX, winRect.Top + 3, midX, winRect.Top + 9);
+                    g.DrawLine(tickPen, midX - 28, winRect.Top + 4, midX - 28, winRect.Top + 8);
+                    g.DrawLine(tickPen, midX + 28, winRect.Top + 4, midX + 28, winRect.Top + 8);
                 }
             }
 
-            DrawTapeReel(g, leftCx, cy, reelRadius, _reelAngle, 5);
-            DrawTapeReel(g, rightCx, cy, reelRadius, _reelAngle + 25f, 3);
+            DrawTapeReel(g, leftCx, cy, reelR, 21, _reelAngle, 3);
+            DrawTapeReel(g, rightCx, cy, reelR, 17, _reelAngle + 28f, 1);
 
-            // Outer frame border + white corner brackets
-            g.SmoothingMode = SmoothingMode.None;
-            using (Pen framePen = new Pen(Color.FromArgb(105, 105, 112), 1))
+            // Bottom iconic cassette trapezoid ridge + guide/capstan holes
+            int trapBotW = 246;
+            int trapTopW = 220;
+            int trapTopY = 124;
+            int trapBotY = r.Height - 1;
+            int mid = r.Width / 2;
+            Point[] trapPts = new Point[]
             {
-                g.DrawRectangle(framePen, 0, 0, Math.Max(1, r.Width - 1), Math.Max(1, r.Height - 1));
+                new Point(mid - trapTopW / 2, trapTopY),
+                new Point(mid + trapTopW / 2, trapTopY),
+                new Point(mid + trapBotW / 2, trapBotY),
+                new Point(mid - trapBotW / 2, trapBotY)
+            };
+            using (SolidBrush trapBg = new SolidBrush(Color.FromArgb(23, 23, 29)))
+            using (Pen trapBorder = new Pen(Color.FromArgb(44, 44, 54), 1))
+            {
+                g.FillPolygon(trapBg, trapPts);
+                g.DrawPolygon(trapBorder, trapPts);
             }
-            LauncherLogic.DrawCornerBrackets(g, r, 12, 2, Color.FromArgb(245, 245, 245));
+
+            // Guide holes (outer circles) + capstan slots (inner rounded boxes)
+            int holeY = trapTopY + 12;
+            using (SolidBrush holeBg = new SolidBrush(Color.FromArgb(9, 9, 11)))
+            using (Pen holeRim = new Pen(Color.FromArgb(48, 48, 58), 1))
+            {
+                g.FillEllipse(holeBg, mid - 86, holeY - 4, 8, 8);
+                g.DrawEllipse(holeRim, mid - 86, holeY - 4, 8, 8);
+                g.FillEllipse(holeBg, mid + 78, holeY - 4, 8, 8);
+                g.DrawEllipse(holeRim, mid + 78, holeY - 4, 8, 8);
+
+                g.FillRectangle(holeBg, mid - 46, holeY - 4, 10, 8);
+                g.DrawRectangle(holeRim, mid - 46, holeY - 4, 10, 8);
+                g.FillRectangle(holeBg, mid + 36, holeY - 4, 10, 8);
+                g.DrawRectangle(holeRim, mid + 36, holeY - 4, 10, 8);
+            }
+
+            g.SmoothingMode = SmoothingMode.None;
+            using (Pen borderPen = new Pen(Color.FromArgb(44, 44, 52), 1))
+            {
+                g.DrawRectangle(borderPen, 0, 0, Math.Max(1, r.Width - 1), Math.Max(1, r.Height - 1));
+            }
         }
 
-        private static void DrawTapeReel(Graphics g, int cx, int cy, int outerR, float angleDeg, int tapeRingCount)
+        private static void DrawScrew(Graphics g, int x, int y)
         {
-            // Dark magnetic tape spool wrapped around reel
-            int tapeR = outerR + 4;
-            using (SolidBrush tapeBrush = new SolidBrush(Color.FromArgb(24, 24, 28)))
+            using (SolidBrush scBg = new SolidBrush(Color.FromArgb(14, 14, 18)))
+            using (Pen scRim = new Pen(Color.FromArgb(46, 46, 54), 1))
             {
-                g.FillEllipse(tapeBrush, cx - tapeR, cy - tapeR, tapeR * 2, tapeR * 2);
+                g.FillEllipse(scBg, x, y, 5, 5);
+                g.DrawEllipse(scRim, x, y, 5, 5);
             }
-            using (Pen tapeEdgePen = new Pen(Color.FromArgb(72, 72, 78), 1))
+        }
+
+        private static void DrawTapeReel(Graphics g, int cx, int cy, int outerR, int spoolR, float angleDeg, int tapeRingCount)
+        {
+            using (SolidBrush spoolBg = new SolidBrush(Color.FromArgb(24, 24, 30)))
             {
-                g.DrawEllipse(tapeEdgePen, cx - tapeR, cy - tapeR, tapeR * 2, tapeR * 2);
+                g.FillEllipse(spoolBg, cx - spoolR, cy - spoolR, spoolR * 2, spoolR * 2);
+            }
+            using (Pen spoolEdge = new Pen(Color.FromArgb(52, 52, 62), 1))
+            {
+                g.DrawEllipse(spoolEdge, cx - spoolR, cy - spoolR, spoolR * 2, spoolR * 2);
                 for (int t = 1; t <= tapeRingCount; t++)
                 {
-                    int rr = outerR + t;
-                    if (rr < tapeR)
+                    int rr = outerR + t * 2;
+                    if (rr < spoolR)
                     {
-                        g.DrawEllipse(tapeEdgePen, cx - rr, cy - rr, rr * 2, rr * 2);
+                        g.DrawEllipse(spoolEdge, cx - rr, cy - rr, rr * 2, rr * 2);
                     }
                 }
             }
 
-            // White reel hub
-            using (SolidBrush hubBrush = new SolidBrush(Color.FromArgb(228, 228, 232)))
+            using (Pen rimPen = new Pen(Color.FromArgb(176, 176, 186), 2.0f))
             {
-                g.FillEllipse(hubBrush, cx - outerR, cy - outerR, outerR * 2, outerR * 2);
-            }
-            int innerR = Math.Max(6, outerR - 6);
-            using (SolidBrush wellBrush = new SolidBrush(Color.FromArgb(14, 14, 16)))
-            {
-                g.FillEllipse(wellBrush, cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+                g.DrawEllipse(rimPen, cx - outerR + 1, cy - outerR + 1, (outerR - 1) * 2, (outerR - 1) * 2);
             }
 
-            // 6 rotating white teeth/spokes inside hub
-            using (Pen toothPen = new Pen(Color.FromArgb(232, 232, 236), 2.2f))
+            int spokeR = outerR - 3;
+            using (Pen spokePen = new Pen(Color.FromArgb(168, 168, 178), 1.6f))
             {
-                for (int i = 0; i < 6; i++)
+                for (int i = 0; i < 3; i++)
                 {
                     double rad = (angleDeg + i * 60.0) * Math.PI / 180.0;
-                    float x1 = cx + (float)(Math.Cos(rad) * 4.5);
-                    float y1 = cy + (float)(Math.Sin(rad) * 4.5);
-                    float x2 = cx + (float)(Math.Cos(rad) * (innerR + 1));
-                    float y2 = cy + (float)(Math.Sin(rad) * (innerR + 1));
-                    g.DrawLine(toothPen, x1, y1, x2, y2);
+                    float dx = (float)(Math.Cos(rad) * spokeR);
+                    float dy = (float)(Math.Sin(rad) * spokeR);
+                    g.DrawLine(spokePen, cx - dx, cy - dy, cx + dx, cy + dy);
                 }
             }
 
-            using (SolidBrush pinBrush = new SolidBrush(Color.FromArgb(220, 220, 224)))
+            using (SolidBrush hubBg = new SolidBrush(Color.FromArgb(12, 12, 15)))
+            using (Pen hubBorder = new Pen(Color.FromArgb(170, 170, 180), 1.2f))
             {
-                g.FillEllipse(pinBrush, cx - 3, cy - 3, 6, 6);
+                g.FillEllipse(hubBg, cx - 4, cy - 4, 8, 8);
+                g.DrawEllipse(hubBorder, cx - 4, cy - 4, 8, 8);
             }
         }
     }
@@ -1327,7 +1311,6 @@ namespace FamilyLauncherApp
 
         private Panel _headerBar;
         private Label _recLabel;
-        private Label _clockLabel;
         private Label _versionLabel;
         private VhsCassettePanel _cassettePanel;
         private BorderPanel _optionsPanel;
@@ -1364,24 +1347,28 @@ namespace FamilyLauncherApp
         private bool _launcherUpdateAvailable = false;
         private bool _launchAfterInstall = false;
         private bool _loadingUi = true;
+        private string _defaultStatusText = "Checking for updates...";
+        private string _hoverTooltipText = "";
 
-        private readonly Color _bgDeep = Color.FromArgb(6, 6, 8);
-        private readonly Color _bgPanel = Color.FromArgb(12, 12, 14);
-        private readonly Color _bgInput = Color.FromArgb(6, 6, 8);
-        private readonly Color _borderDim = Color.FromArgb(90, 90, 96);
-        private readonly Color _borderBright = Color.FromArgb(245, 245, 248);
+        private delegate string TooltipProvider();
+
+        private readonly Color _bgDeep = Color.FromArgb(9, 9, 11);
+        private readonly Color _bgPanel = Color.FromArgb(14, 14, 18);
+        private readonly Color _bgInput = Color.FromArgb(14, 14, 18);
+        private readonly Color _borderDim = Color.FromArgb(40, 40, 48);
+        private readonly Color _borderBright = Color.FromArgb(140, 140, 152);
 
         public LauncherForm(bool previewMode, bool startInOptions)
         {
             _previewMode = previewMode;
-            Text = "FAMILY // PC LAUNCHER";
+            Text = "Family Launcher";
             FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(820, 480);
+            ClientSize = new Size(700, 428);
             BackColor = _bgDeep;
             ForeColor = Color.FromArgb(236, 236, 240);
-            Font = new Font("Consolas", 9.5f, FontStyle.Regular);
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             KeyPreview = true;
             DoubleBuffered = true;
 
@@ -1401,8 +1388,9 @@ namespace FamilyLauncherApp
 
             if (_previewMode)
             {
-                _statusLabel.Text = "TAPE READY // INSERTED IN DRIVE";
-                _versionLabel.Text = string.IsNullOrEmpty(_installedVersion) ? "v0.2.0-pre-alpha" : _installedVersion;
+                bool exeExists = File.Exists(LauncherLogic.GetGameExePath(_customInstallDir));
+                SetDefaultStatus(exeExists ? "Ready to play." : "Game not installed yet. Click Download Game.");
+                _versionLabel.Text = string.IsNullOrEmpty(_installedVersion) ? "v0.2.1-pre-alpha" : _installedVersion;
                 if (startInOptions)
                 {
                     SetOptionsView(true);
@@ -1455,27 +1443,10 @@ namespace FamilyLauncherApp
             base.OnPaint(e);
             Graphics g = e.Graphics;
             Rectangle r = ClientRectangle;
-
-            using (Pen scanPen = new Pen(Color.FromArgb(14, 255, 255, 255), 1))
-            {
-                for (int y = 2; y < r.Height - 2; y += 4)
-                {
-                    g.DrawLine(scanPen, 2, y, r.Width - 3, y);
-                }
-            }
-
-            using (Pen outerBorder = new Pen(Color.FromArgb(95, 95, 102), 1))
+            using (Pen outerBorder = new Pen(Color.FromArgb(42, 42, 48), 1))
             {
                 g.DrawRectangle(outerBorder, 0, 0, r.Width - 1, r.Height - 1);
             }
-
-            Rectangle innerShell = new Rectangle(10, 10, r.Width - 20, r.Height - 20);
-            using (Pen innerBorder = new Pen(Color.FromArgb(52, 52, 56), 1))
-            {
-                g.DrawRectangle(innerBorder, innerShell);
-            }
-
-            LauncherLogic.DrawCornerBrackets(g, new Rectangle(4, 4, r.Width - 8, r.Height - 8), 16, 2, Color.FromArgb(245, 245, 245));
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -1500,24 +1471,25 @@ namespace FamilyLauncherApp
             _vhsTimer.Tick += delegate
             {
                 _tickCount++;
-                if (_tickCount % 12 == 0)
+                if (_tickCount % 12 == 0 && (_isChecking || _isDownloading))
                 {
                     _recDotVisible = !_recDotVisible;
                     if (_headerBar != null) _headerBar.Invalidate();
                 }
-                if (_tickCount % 20 == 0 && _clockLabel != null)
+                else if (!_isChecking && !_isDownloading && !_recDotVisible)
                 {
-                    _clockLabel.Text = DateTime.Now.ToString("MMM dd yyyy  HH:mm:ss").ToUpperInvariant();
+                    _recDotVisible = true;
+                    if (_headerBar != null) _headerBar.Invalidate();
                 }
                 if (_cassettePanel != null)
                 {
                     if (_isDownloading)
                     {
-                        _cassettePanel.AdvanceReels(9.0f);
+                        _cassettePanel.AdvanceReels(7.5f);
                     }
                     else if (_isChecking)
                     {
-                        _cassettePanel.AdvanceReels(4.0f);
+                        _cassettePanel.AdvanceReels(3.5f);
                     }
                 }
             };
@@ -1539,104 +1511,96 @@ namespace FamilyLauncherApp
         {
             int leftMargin = 24;
             int rightMargin = ClientSize.Width - 24;
-            int innerW = rightMargin - leftMargin;
 
-            // Top VHS OSD Bar (replaces default Windows title bar)
+            // Minimal top bar (borderless draggable header)
             _headerBar = new Panel();
-            _headerBar.Bounds = new Rectangle(leftMargin, 18, innerW, 38);
+            _headerBar.Bounds = new Rectangle(1, 1, ClientSize.Width - 2, 38);
             _headerBar.BackColor = _bgPanel;
             _headerBar.Paint += delegate(object s, PaintEventArgs pe)
             {
                 Graphics g = pe.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Color dotCol = _isDownloading
-                    ? Color.FromArgb(245, 245, 245)
-                    : (_recDotVisible ? Color.FromArgb(220, 38, 38) : Color.FromArgb(68, 18, 18));
+                    ? Color.FromArgb(228, 228, 234)
+                    : (_recDotVisible ? Color.FromArgb(172, 36, 36) : Color.FromArgb(72, 22, 22));
                 using (SolidBrush dotBrush = new SolidBrush(dotCol))
                 {
-                    g.FillEllipse(dotBrush, 12, 14, 10, 10);
+                    g.FillEllipse(dotBrush, 20, 15, 7, 7);
                 }
                 g.SmoothingMode = SmoothingMode.None;
-                using (Pen borderPen = new Pen(Color.FromArgb(84, 84, 90), 1))
+                using (Pen bottomLine = new Pen(Color.FromArgb(30, 30, 36), 1))
                 {
-                    g.DrawRectangle(borderPen, 0, 0, _headerBar.Width - 1, _headerBar.Height - 1);
+                    g.DrawLine(bottomLine, 0, _headerBar.Height - 1, _headerBar.Width, _headerBar.Height - 1);
                 }
             };
             _headerBar.MouseDown += delegate(object s, MouseEventArgs me) { BeginWindowDrag(me); };
             Controls.Add(_headerBar);
 
             _recLabel = new Label();
-            _recLabel.Text = "REC  //  SP  CH-03";
-            _recLabel.Bounds = new Rectangle(28, 1, 185, _headerBar.Height - 2);
+            _recLabel.Text = "FAMILY";
+            _recLabel.Bounds = new Rectangle(34, 1, 66, _headerBar.Height - 2);
             _recLabel.TextAlign = ContentAlignment.MiddleLeft;
-            _recLabel.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
-            _recLabel.ForeColor = Color.FromArgb(240, 240, 244);
+            _recLabel.Font = new Font("Segoe UI", 9.25f, FontStyle.Bold);
+            _recLabel.ForeColor = Color.FromArgb(234, 234, 240);
             _recLabel.MouseDown += delegate(object s, MouseEventArgs me) { BeginWindowDrag(me); };
             _headerBar.Controls.Add(_recLabel);
 
-            _clockLabel = new Label();
-            _clockLabel.Text = DateTime.Now.ToString("MMM dd yyyy  HH:mm:ss").ToUpperInvariant();
-            _clockLabel.Bounds = new Rectangle(220, 1, 230, _headerBar.Height - 2);
-            _clockLabel.TextAlign = ContentAlignment.MiddleLeft;
-            _clockLabel.Font = new Font("Consolas", 9.5f, FontStyle.Regular);
-            _clockLabel.ForeColor = Color.FromArgb(172, 172, 178);
-            _clockLabel.MouseDown += delegate(object s, MouseEventArgs me) { BeginWindowDrag(me); };
-            _headerBar.Controls.Add(_clockLabel);
-
             _versionLabel = new Label();
-            _versionLabel.Text = "NO TAPE";
-            _versionLabel.Bounds = new Rectangle(_headerBar.Width - 235, 1, 160, _headerBar.Height - 2);
-            _versionLabel.TextAlign = ContentAlignment.MiddleRight;
-            _versionLabel.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
-            _versionLabel.ForeColor = Color.FromArgb(242, 242, 246);
+            _versionLabel.Text = "";
+            _versionLabel.Bounds = new Rectangle(100, 1, 200, _headerBar.Height - 2);
+            _versionLabel.TextAlign = ContentAlignment.MiddleLeft;
+            _versionLabel.Font = new Font("Consolas", 8.5f, FontStyle.Regular);
+            _versionLabel.ForeColor = Color.FromArgb(120, 120, 130);
             _versionLabel.MouseDown += delegate(object s, MouseEventArgs me) { BeginWindowDrag(me); };
             _headerBar.Controls.Add(_versionLabel);
 
             BwButton minBtn = new BwButton();
             minBtn.Text = "_";
-            minBtn.Bounds = new Rectangle(_headerBar.Width - 66, 7, 26, 24);
-            minBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
-            minBtn.DrawBrackets = false;
+            minBtn.Bounds = new Rectangle(_headerBar.Width - 62, 6, 26, 26);
+            minBtn.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            minBtn.Borderless = true;
             minBtn.Click += delegate { WindowState = FormWindowState.Minimized; };
+            AttachHoverTooltip(minBtn, delegate { return "Minimize launcher to the taskbar."; });
             _headerBar.Controls.Add(minBtn);
 
             BwButton closeBtn = new BwButton();
-            closeBtn.Text = "X";
-            closeBtn.Bounds = new Rectangle(_headerBar.Width - 34, 7, 26, 24);
-            closeBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
-            closeBtn.DrawBrackets = false;
+            closeBtn.Text = "×";
+            closeBtn.Bounds = new Rectangle(_headerBar.Width - 32, 6, 26, 26);
+            closeBtn.Font = new Font("Segoe UI", 11f, FontStyle.Regular);
+            closeBtn.Borderless = true;
             closeBtn.Click += delegate { if (!_isDownloading) Close(); };
+            AttachHoverTooltip(closeBtn, delegate { return "Close the Family launcher."; });
             _headerBar.Controls.Add(closeBtn);
 
-            int bodyTop = _headerBar.Bottom + 16;
-            int bodyBottom = ClientSize.Height - 24;
-            int rightColW = 216;
+            int bodyTop = _headerBar.Bottom + 17;
+            int bodyBottom = ClientSize.Height - 22;
+            int rightColW = 176;
             int rightColX = rightMargin - rightColW;
-            int leftColW = rightColX - 24 - leftMargin;
+            int leftColW = rightColX - 28 - leftMargin;
 
-            // Vertical divider
+            // Quiet vertical divider
             Panel vsep = new Panel();
-            vsep.Bounds = new Rectangle(rightColX - 13, bodyTop, 1, bodyBottom - bodyTop);
-            vsep.BackColor = Color.FromArgb(62, 62, 68);
+            vsep.Bounds = new Rectangle(rightColX - 15, bodyTop, 1, bodyBottom - bodyTop);
+            vsep.BackColor = Color.FromArgb(30, 30, 36);
             Controls.Add(vsep);
 
-            // Hero VHS Cassette Panel
+            // Matte-black cassette shell
             _cassettePanel = new VhsCassettePanel();
-            _cassettePanel.Bounds = new Rectangle(leftMargin, bodyTop, leftColW, 182);
+            _cassettePanel.Bounds = new Rectangle(leftMargin, bodyTop, leftColW, 152);
             _cassettePanel.DragMouseDown += delegate(object s, MouseEventArgs me) { BeginWindowDrag(me); };
             Controls.Add(_cassettePanel);
 
             // Call-Sign Input
             int nameLabelY = _cassettePanel.Bottom + 14;
             _nameTitleLabel = new Label();
-            _nameTitleLabel.Text = "SURVIVOR CALL-SIGN";
+            _nameTitleLabel.Text = "CALL-SIGN";
             _nameTitleLabel.Bounds = new Rectangle(leftMargin, nameLabelY, leftColW, 16);
-            _nameTitleLabel.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-            _nameTitleLabel.ForeColor = Color.FromArgb(186, 186, 192);
+            _nameTitleLabel.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+            _nameTitleLabel.ForeColor = Color.FromArgb(132, 132, 142);
             Controls.Add(_nameTitleLabel);
 
             _nameFrame = new BorderPanel();
-            _nameFrame.Bounds = new Rectangle(leftMargin, nameLabelY + 19, leftColW, 38);
+            _nameFrame.Bounds = new Rectangle(leftMargin, nameLabelY + 19, leftColW, 36);
             _nameFrame.BackColor = _bgInput;
             _nameFrame.BorderColor = _borderDim;
             _nameFrame.BorderThickness = 1;
@@ -1646,8 +1610,8 @@ namespace FamilyLauncherApp
             _nameInput.Bounds = new Rectangle(10, 9, _nameFrame.Width - 20, 20);
             _nameInput.BorderStyle = BorderStyle.None;
             _nameInput.BackColor = _bgInput;
-            _nameInput.ForeColor = Color.FromArgb(245, 245, 248);
-            _nameInput.Font = new Font("Consolas", 10.5f, FontStyle.Regular);
+            _nameInput.ForeColor = Color.FromArgb(240, 240, 244);
+            _nameInput.Font = new Font("Segoe UI", 10f, FontStyle.Regular);
             _nameInput.MaxLength = 24;
             _nameInput.TextChanged += delegate
             {
@@ -1667,15 +1631,15 @@ namespace FamilyLauncherApp
             _nameFrame.Controls.Add(_nameInput);
 
             // Install Location
-            int installLabelY = _nameFrame.Bottom + 12;
+            int installLabelY = _nameFrame.Bottom + 14;
             _installTitleLabel = new Label();
-            _installTitleLabel.Text = "TAPE DRIVE LOCATION";
+            _installTitleLabel.Text = "INSTALL LOCATION";
             _installTitleLabel.Bounds = new Rectangle(leftMargin, installLabelY, leftColW, 16);
-            _installTitleLabel.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-            _installTitleLabel.ForeColor = Color.FromArgb(186, 186, 192);
+            _installTitleLabel.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+            _installTitleLabel.ForeColor = Color.FromArgb(132, 132, 142);
             Controls.Add(_installTitleLabel);
 
-            int browseW = 92;
+            int browseW = 80;
             _pathFrame = new BorderPanel();
             _pathFrame.Bounds = new Rectangle(leftMargin, installLabelY + 19, leftColW - browseW - 8, 34);
             _pathFrame.BackColor = _bgInput;
@@ -1684,88 +1648,100 @@ namespace FamilyLauncherApp
             Controls.Add(_pathFrame);
 
             _installPathInput = new TextBox();
-            _installPathInput.Bounds = new Rectangle(10, 8, _pathFrame.Width - 20, 18);
+            _installPathInput.Bounds = new Rectangle(10, 9, _pathFrame.Width - 20, 18);
             _installPathInput.BorderStyle = BorderStyle.None;
             _installPathInput.BackColor = _bgInput;
-            _installPathInput.ForeColor = Color.FromArgb(182, 182, 188);
-            _installPathInput.Font = new Font("Consolas", 8.5f, FontStyle.Regular);
+            _installPathInput.ForeColor = Color.FromArgb(166, 166, 174);
+            _installPathInput.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular);
             _installPathInput.ReadOnly = true;
             _installPathInput.TabStop = false;
             _pathFrame.Controls.Add(_installPathInput);
 
             _browseBtn = new BwButton();
-            _browseBtn.Text = "BROWSE";
+            _browseBtn.Text = "Browse";
             _browseBtn.Bounds = new Rectangle(leftMargin + leftColW - browseW, installLabelY + 19, browseW, 34);
-            _browseBtn.Font = new Font("Consolas", 9f, FontStyle.Bold);
-            _browseBtn.BracketArm = 6;
+            _browseBtn.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
             _browseBtn.Click += delegate { OnBrowsePressed(); };
+            AttachHoverTooltip(_browseBtn, delegate { return "Choose where to install or locate the game."; });
             Controls.Add(_browseBtn);
 
-            // Shared Video Config Panel (overlays left pane cleanly when OPTIONS is active)
-            BuildOptionsPanel(leftMargin, bodyTop, leftColW, (bodyBottom - 42) - bodyTop);
+            // Clean inline Video Settings card
+            BuildOptionsPanel(leftMargin, bodyTop, leftColW, 290);
 
-            // Status & VHS Tracking Bar
+            // Status / Hover Tooltip & Minimal Progress Bar
             _statusLabel = new Label();
-            _statusLabel.Text = "LOADING DRIVE STATUS...";
+            _statusLabel.Text = _defaultStatusText;
             _statusLabel.Bounds = new Rectangle(leftMargin, bodyBottom - 34, leftColW, 18);
-            _statusLabel.Font = new Font("Consolas", 8.75f, FontStyle.Regular);
-            _statusLabel.ForeColor = Color.FromArgb(204, 204, 210);
+            _statusLabel.Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
+            _statusLabel.ForeColor = Color.FromArgb(156, 156, 166);
             Controls.Add(_statusLabel);
 
             _progressBar = new VhsProgressBar();
-            _progressBar.Bounds = new Rectangle(leftMargin, bodyBottom - 12, leftColW, 12);
+            _progressBar.Bounds = new Rectangle(leftMargin, bodyBottom - 8, leftColW, 4);
             _progressBar.Visible = false;
             Controls.Add(_progressBar);
 
-            // Right Command Deck (Exact Inverted / Dark B&W Game UI Style)
+            // Right Command Column
             _playBtn = new BwButton();
             _playBtn.Inverted = true;
-            _playBtn.BracketArm = 11;
-            _playBtn.Text = "PLAY TAPE";
-            _playBtn.Bounds = new Rectangle(rightColX, bodyTop, rightColW, 54);
-            _playBtn.Font = new Font("Consolas", 11.5f, FontStyle.Bold);
+            _playBtn.Text = "Play";
+            _playBtn.Bounds = new Rectangle(rightColX, bodyTop, rightColW, 44);
+            _playBtn.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
             _playBtn.Click += delegate { OnLaunchPressed(); };
+            AttachHoverTooltip(_playBtn, delegate
+            {
+                bool hasExe = File.Exists(LauncherLogic.GetGameExePath(_customInstallDir));
+                if (!hasExe) return "Download and install the latest game build.";
+                if (_updateNeeded && !string.IsNullOrEmpty(_remoteZipUrl)) return "Update to the newest release and launch the game.";
+                return "Launch the game using your current call-sign.";
+            });
             Controls.Add(_playBtn);
 
             _optionsBtn = new BwButton();
-            _optionsBtn.BracketArm = 9;
-            _optionsBtn.Text = "OPTIONS";
-            _optionsBtn.Bounds = new Rectangle(rightColX, bodyTop + 64, rightColW, 38);
-            _optionsBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
+            _optionsBtn.Text = "Options";
+            _optionsBtn.Bounds = new Rectangle(rightColX, bodyTop + 54, rightColW, 34);
+            _optionsBtn.Font = new Font("Segoe UI", 9.25f, FontStyle.Regular);
             _optionsBtn.Click += delegate { SetOptionsView(!_showingOptions); };
+            AttachHoverTooltip(_optionsBtn, delegate
+            {
+                return _showingOptions
+                    ? "Return to the main cassette view."
+                    : "Adjust video settings synced with the game.";
+            });
             Controls.Add(_optionsBtn);
 
             _checkBtn = new BwButton();
-            _checkBtn.BracketArm = 9;
-            _checkBtn.Text = "CHECK UPDATES";
-            _checkBtn.Bounds = new Rectangle(rightColX, bodyTop + 110, rightColW, 38);
-            _checkBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
+            _checkBtn.Text = "Check Updates";
+            _checkBtn.Bounds = new Rectangle(rightColX, bodyTop + 96, rightColW, 34);
+            _checkBtn.Font = new Font("Segoe UI", 9.25f, FontStyle.Regular);
             _checkBtn.Click += delegate { CheckForUpdates(); };
+            AttachHoverTooltip(_checkBtn, delegate { return "Check GitHub for newer game or launcher updates."; });
             Controls.Add(_checkBtn);
 
             _openFolderBtn = new BwButton();
-            _openFolderBtn.BracketArm = 9;
-            _openFolderBtn.Text = "OPEN FOLDER";
-            _openFolderBtn.Bounds = new Rectangle(rightColX, bodyTop + 156, rightColW, 38);
-            _openFolderBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
+            _openFolderBtn.Text = "Open Folder";
+            _openFolderBtn.Bounds = new Rectangle(rightColX, bodyTop + 138, rightColW, 34);
+            _openFolderBtn.Font = new Font("Segoe UI", 9.25f, FontStyle.Regular);
             _openFolderBtn.Click += delegate { OnOpenFolderPressed(); };
+            AttachHoverTooltip(_openFolderBtn, delegate { return "Open the game install folder in File Explorer."; });
             Controls.Add(_openFolderBtn);
 
             _getLauncherBtn = new BwButton();
-            _getLauncherBtn.BracketArm = 9;
-            _getLauncherBtn.Text = "GET LAUNCHER";
-            _getLauncherBtn.Bounds = new Rectangle(rightColX, bodyTop + 202, rightColW, 38);
-            _getLauncherBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
+            _getLauncherBtn.Text = "Update Launcher";
+            _getLauncherBtn.Bounds = new Rectangle(rightColX, bodyTop + 180, rightColW, 34);
+            _getLauncherBtn.Font = new Font("Segoe UI", 9.25f, FontStyle.Regular);
             _getLauncherBtn.Visible = false;
             _getLauncherBtn.Click += delegate { OnGetLauncherPressed(); };
+            AttachHoverTooltip(_getLauncherBtn, delegate { return "A newer launcher is on GitHub. Open release page."; });
             Controls.Add(_getLauncherBtn);
 
             BwButton ejectBtn = new BwButton();
-            ejectBtn.BracketArm = 9;
-            ejectBtn.Text = "EJECT";
-            ejectBtn.Bounds = new Rectangle(rightColX, bodyBottom - 42, rightColW, 42);
-            ejectBtn.Font = new Font("Consolas", 9.5f, FontStyle.Bold);
+            ejectBtn.Quiet = true;
+            ejectBtn.Text = "Exit";
+            ejectBtn.Bounds = new Rectangle(rightColX, bodyBottom - 34, rightColW, 34);
+            ejectBtn.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
             ejectBtn.Click += delegate { if (!_isDownloading) Close(); };
+            AttachHoverTooltip(ejectBtn, delegate { return "Close the Family launcher."; });
             Controls.Add(ejectBtn);
 
             AcceptButton = _playBtn;
@@ -1776,71 +1752,95 @@ namespace FamilyLauncherApp
             _optionsPanel = new BorderPanel();
             _optionsPanel.Bounds = new Rectangle(x, y, w, h);
             _optionsPanel.BackColor = _bgPanel;
-            _optionsPanel.BorderColor = Color.FromArgb(108, 108, 114);
+            _optionsPanel.BorderColor = Color.FromArgb(38, 38, 46);
             _optionsPanel.BorderThickness = 1;
-            _optionsPanel.ShowCornerBrackets = true;
-            _optionsPanel.BracketArm = 12;
             _optionsPanel.Visible = false;
             Controls.Add(_optionsPanel);
 
             Label headerLbl = new Label();
-            headerLbl.Text = "VIDEO CONFIG // SHARED WITH GAME";
-            headerLbl.Bounds = new Rectangle(18, 12, w - 36, 22);
-            headerLbl.Font = new Font("Consolas", 10f, FontStyle.Bold);
-            headerLbl.ForeColor = Color.FromArgb(245, 245, 248);
+            headerLbl.Text = "Video Settings";
+            headerLbl.Bounds = new Rectangle(16, 12, 200, 20);
+            headerLbl.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            headerLbl.ForeColor = Color.FromArgb(236, 236, 240);
             _optionsPanel.Controls.Add(headerLbl);
 
+            Label syncLbl = new Label();
+            syncLbl.Text = "Synced with game";
+            syncLbl.Bounds = new Rectangle(w - 196, 14, 180, 18);
+            syncLbl.TextAlign = ContentAlignment.MiddleRight;
+            syncLbl.Font = new Font("Segoe UI", 8f, FontStyle.Regular);
+            syncLbl.ForeColor = Color.FromArgb(118, 118, 128);
+            _optionsPanel.Controls.Add(syncLbl);
+
             Panel divider = new Panel();
-            divider.Bounds = new Rectangle(18, 38, w - 36, 1);
-            divider.BackColor = Color.FromArgb(64, 64, 70);
+            divider.Bounds = new Rectangle(16, 38, w - 32, 1);
+            divider.BackColor = Color.FromArgb(34, 34, 42);
             _optionsPanel.Controls.Add(divider);
 
-            int rowW = w - 36;
-            string[] dispLabels = new string[] { "WINDOWED", "FULLSCREEN", "EXCLUSIVE" };
-            _displayModeBtns = CreateSegmentedRow(_optionsPanel, "DISPLAY MODE", 18, 50, rowW, dispLabels, delegate(int idx)
+            int rowW = w - 32;
+            string[] dispLabels = new string[] { "Windowed", "Fullscreen", "Exclusive" };
+            string[] dispTips = new string[]
+            {
+                "Run the game in a standard resizable window.",
+                "Borderless fullscreen matching your desktop resolution.",
+                "Dedicated fullscreen display mode for desktop."
+            };
+            _displayModeBtns = CreateSegmentedRow(_optionsPanel, "DISPLAY MODE", 16, 48, rowW, dispLabels, dispTips, delegate(int idx)
             {
                 _sharedSettings.DisplayMode = idx;
                 SaveSharedSettingsToDisk();
             });
 
-            string[] vsyncLabels = new string[] { "ENABLED", "DISABLED" };
-            _vsyncBtns = CreateSegmentedRow(_optionsPanel, "VSYNC", 18, 114, rowW, vsyncLabels, delegate(int idx)
+            string[] vsyncLabels = new string[] { "Enabled", "Disabled" };
+            string[] vsyncTips = new string[]
+            {
+                "Sync frame rate to monitor refresh to prevent tearing.",
+                "Disable VSync for lower input latency."
+            };
+            _vsyncBtns = CreateSegmentedRow(_optionsPanel, "VSYNC", 16, 104, rowW, vsyncLabels, vsyncTips, delegate(int idx)
             {
                 _sharedSettings.VsyncEnabled = (idx == 0);
                 SaveSharedSettingsToDisk();
             });
 
-            string[] scaleLabels = new string[] { "NATIVE", "HIGH", "NORMAL", "LOW" };
+            string[] scaleLabels = new string[] { "Native", "High", "Normal", "Low" };
             string[] scaleValues = new string[] { "Native", "High", "Normal", "Low" };
-            _renderScaleBtns = CreateSegmentedRow(_optionsPanel, "RENDER SCALE", 18, 178, rowW, scaleLabels, delegate(int idx)
+            string[] scaleTips = new string[]
+            {
+                "Native resolution render scale (100%).",
+                "High clarity retro render scale (55%).",
+                "Balanced retro horror render scale (35%).",
+                "Low performance render scale (22%)."
+            };
+            _renderScaleBtns = CreateSegmentedRow(_optionsPanel, "RENDER SCALE", 16, 160, rowW, scaleLabels, scaleTips, delegate(int idx)
             {
                 _sharedSettings.RenderScalePreset = scaleValues[idx];
                 SaveSharedSettingsToDisk();
             });
 
-            string[] vhsLabels = new string[] { "OFF", "LIGHT", "NORMAL", "HEAVY" };
+            string[] vhsLabels = new string[] { "Off", "Light", "Normal", "Heavy" };
             string[] vhsValues = new string[] { "Off", "Light", "Normal", "Heavy" };
-            _vhsPresetBtns = CreateSegmentedRow(_optionsPanel, "VHS FILTER", 18, 242, rowW, vhsLabels, delegate(int idx)
+            string[] vhsTips = new string[]
+            {
+                "Turn off the VHS screen filter cleanly.",
+                "Subtle VHS scanlines and tape distortion.",
+                "Standard VHS camcorder visual preset.",
+                "Strong retro VHS tape static and distortion."
+            };
+            _vhsPresetBtns = CreateSegmentedRow(_optionsPanel, "VHS FILTER", 16, 216, rowW, vhsLabels, vhsTips, delegate(int idx)
             {
                 _sharedSettings.VhsPreset = vhsValues[idx];
                 SaveSharedSettingsToDisk();
             });
-
-            Label footerLbl = new Label();
-            footerLbl.Text = "SYNCED DIRECTLY WITH GAME OPTIONS (SETTINGS.CFG)";
-            footerLbl.Bounds = new Rectangle(18, h - 28, w - 36, 18);
-            footerLbl.Font = new Font("Consolas", 8f, FontStyle.Regular);
-            footerLbl.ForeColor = Color.FromArgb(148, 148, 154);
-            _optionsPanel.Controls.Add(footerLbl);
         }
 
-        private BwButton[] CreateSegmentedRow(Control parent, string title, int x, int y, int width, string[] labels, Action<int> onPick)
+        private BwButton[] CreateSegmentedRow(Control parent, string title, int x, int y, int width, string[] labels, string[] tooltips, Action<int> onPick)
         {
             Label titleLbl = new Label();
             titleLbl.Text = title;
-            titleLbl.Bounds = new Rectangle(x, y, width, 16);
-            titleLbl.Font = new Font("Consolas", 8.25f, FontStyle.Bold);
-            titleLbl.ForeColor = Color.FromArgb(182, 182, 188);
+            titleLbl.Bounds = new Rectangle(x, y, width, 15);
+            titleLbl.Font = new Font("Segoe UI", 7.75f, FontStyle.Bold);
+            titleLbl.ForeColor = Color.FromArgb(128, 128, 138);
             parent.Controls.Add(titleLbl);
 
             int gap = 6;
@@ -1850,21 +1850,64 @@ namespace FamilyLauncherApp
             for (int i = 0; i < n; i++)
             {
                 int capturedIdx = i;
+                string tip = (tooltips != null && i < tooltips.Length) ? tooltips[i] : "";
                 BwButton b = new BwButton();
                 b.Text = labels[i];
                 int bx = x + i * (btnW + gap);
                 int bw = (i == n - 1) ? (x + width - bx) : btnW;
-                b.Bounds = new Rectangle(bx, y + 20, bw, 34);
-                b.Font = new Font("Consolas", 8.75f, FontStyle.Bold);
-                b.BracketArm = 6;
+                b.Bounds = new Rectangle(bx, y + 18, bw, 28);
+                b.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular);
                 b.Click += delegate
                 {
                     onPick(capturedIdx);
                 };
+                if (!string.IsNullOrEmpty(tip))
+                {
+                    AttachHoverTooltip(b, delegate { return tip; });
+                }
                 parent.Controls.Add(b);
                 btns[i] = b;
             }
             return btns;
+        }
+
+        private void AttachHoverTooltip(Control ctrl, TooltipProvider provider)
+        {
+            if (ctrl == null || provider == null) return;
+            ctrl.MouseEnter += delegate
+            {
+                _hoverTooltipText = provider();
+                RefreshStatusDisplay();
+            };
+            ctrl.MouseLeave += delegate
+            {
+                _hoverTooltipText = "";
+                RefreshStatusDisplay();
+            };
+            ctrl.VisibleChanged += delegate
+            {
+                if (!ctrl.Visible && !string.IsNullOrEmpty(_hoverTooltipText))
+                {
+                    _hoverTooltipText = "";
+                    RefreshStatusDisplay();
+                }
+            };
+        }
+
+        private void SetDefaultStatus(string text)
+        {
+            _defaultStatusText = text ?? "";
+            RefreshStatusDisplay();
+        }
+
+        private void RefreshStatusDisplay()
+        {
+            if (_statusLabel == null) return;
+            bool showHover = !_isDownloading && !string.IsNullOrEmpty(_hoverTooltipText);
+            _statusLabel.Text = showHover ? _hoverTooltipText : _defaultStatusText;
+            _statusLabel.ForeColor = showHover
+                ? Color.FromArgb(216, 216, 224)
+                : Color.FromArgb(156, 156, 166);
         }
 
         private void SetOptionsView(bool show)
@@ -1882,7 +1925,7 @@ namespace FamilyLauncherApp
             if (_installTitleLabel != null) _installTitleLabel.Visible = !show;
             if (_pathFrame != null) _pathFrame.Visible = !show;
             if (_browseBtn != null) _browseBtn.Visible = !show;
-            if (_optionsBtn != null) _optionsBtn.Text = show ? "BACK TO TAPE" : "OPTIONS";
+            if (_optionsBtn != null) _optionsBtn.Text = show ? "Back" : "Options";
         }
 
         private void LoadSharedSettingsFromDisk()
@@ -1897,17 +1940,11 @@ namespace FamilyLauncherApp
             {
                 _sharedSettings.SavePreservingOtherKeys(SharedGameSettings.GetSharedSettingsPath());
                 SyncOptionsButtons();
-                if (_statusLabel != null)
-                {
-                    _statusLabel.Text = "VIDEO CONFIG SAVED TO GAME SETTINGS.";
-                }
+                SetDefaultStatus("Saved to game settings.");
             }
             catch
             {
-                if (_statusLabel != null)
-                {
-                    _statusLabel.Text = "FAILED TO WRITE SHARED SETTINGS.CFG.";
-                }
+                SetDefaultStatus("Could not write settings.cfg.");
             }
         }
 
@@ -1981,7 +2018,7 @@ namespace FamilyLauncherApp
                 }
                 else
                 {
-                    _versionLabel.Text = exeExists ? "TAPE READY" : "NO TAPE";
+                    _versionLabel.Text = exeExists ? "Installed" : "";
                 }
             }
             UpdateLaunchButtonText();
@@ -2006,41 +2043,25 @@ namespace FamilyLauncherApp
                 _getLauncherBtn.Top = _openFolderBtn.Bottom + 8;
             }
 
-            if (_recLabel != null)
-            {
-                if (_isDownloading)
-                {
-                    _recLabel.Text = "LOAD //  SP  CH-03";
-                }
-                else if (exeExists && !_updateNeeded)
-                {
-                    _recLabel.Text = "PLAY //  SP  CH-03";
-                }
-                else
-                {
-                    _recLabel.Text = "REC  //  SP  CH-03";
-                }
-            }
-
             if (_isDownloading)
             {
                 _playBtn.Enabled = false;
-                _playBtn.Text = exeExists ? "UPDATING TAPE..." : "LOADING TAPE...";
+                _playBtn.Text = exeExists ? "Updating..." : "Downloading...";
                 return;
             }
 
             _playBtn.Enabled = true;
             if (!exeExists)
             {
-                _playBtn.Text = "DOWNLOAD TAPE";
+                _playBtn.Text = "Download Game";
             }
             else if (_updateNeeded && !string.IsNullOrEmpty(_remoteZipUrl))
             {
-                _playBtn.Text = string.Format("UPDATE ({0})", _remoteVersion);
+                _playBtn.Text = "Update & Play";
             }
             else
             {
-                _playBtn.Text = "PLAY TAPE";
+                _playBtn.Text = "Play";
             }
         }
 
@@ -2069,7 +2090,7 @@ namespace FamilyLauncherApp
                     bool exeExists = File.Exists(LauncherLogic.GetGameExePath(_customInstallDir));
                     if (!exeExists && !string.IsNullOrEmpty(_remoteZipUrl))
                     {
-                        _statusLabel.Text = "NO TAPE AT SELECTED DRIVE. CLICK DOWNLOAD TAPE.";
+                        SetDefaultStatus("Not installed in selected folder. Click Download Game.");
                     }
                     UpdateLaunchButtonText();
                 }
@@ -2101,7 +2122,7 @@ namespace FamilyLauncherApp
             if (_isDownloading || _isChecking) return;
             _isChecking = true;
             UpdateLaunchButtonText();
-            _statusLabel.Text = "SCANNING GITHUB RELEASE FEED...";
+            SetDefaultStatus("Checking for updates...");
 
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -2143,7 +2164,7 @@ namespace FamilyLauncherApp
             _isChecking = false;
             if (!ok)
             {
-                _statusLabel.Text = "OFFLINE OR SIGNAL UNREACHABLE.";
+                SetDefaultStatus("Offline or unable to reach update server.");
                 UpdateLaunchButtonText();
                 return;
             }
@@ -2160,7 +2181,7 @@ namespace FamilyLauncherApp
 
             if (info == null || string.IsNullOrEmpty(info.TagName))
             {
-                _statusLabel.Text = "READY FOR PLAYBACK.";
+                SetDefaultStatus("Ready to play.");
                 UpdateLaunchButtonText();
                 return;
             }
@@ -2194,22 +2215,22 @@ namespace FamilyLauncherApp
 
             if (!exeExists)
             {
-                _statusLabel.Text = !string.IsNullOrEmpty(_remoteZipUrl)
-                    ? "NO TAPE INSTALLED. CLICK DOWNLOAD TAPE."
-                    : "NO WINDOWS BUILD FOUND IN LATEST RELEASE.";
+                SetDefaultStatus(!string.IsNullOrEmpty(_remoteZipUrl)
+                    ? "Game not installed yet. Click Download Game."
+                    : "No Windows build found in latest release.");
             }
             else if (_updateNeeded && !string.IsNullOrEmpty(_remoteZipUrl))
             {
-                _statusLabel.Text = string.Format("NEW TAPE AVAILABLE: {0}", _remoteVersion);
+                SetDefaultStatus(string.Format("Update available: {0}", _remoteVersion));
             }
             else if (_launcherUpdateAvailable && !string.IsNullOrEmpty(_remoteHtmlUrl))
             {
-                _statusLabel.Text = "NEW LAUNCHER ON GITHUB // CLICK GET LAUNCHER.";
+                SetDefaultStatus("Launcher update available on GitHub.");
             }
             else
             {
                 string shown = !string.IsNullOrEmpty(_installedVersion) ? _installedVersion : _remoteVersion;
-                _statusLabel.Text = string.Format("TAPE UP TO DATE ({0}).", shown);
+                SetDefaultStatus(string.Format("Up to date ({0}).", shown));
             }
             UpdateLaunchButtonText();
         }
@@ -2219,7 +2240,7 @@ namespace FamilyLauncherApp
             string pName = _nameInput != null ? _nameInput.Text.Trim() : "";
             if (string.IsNullOrEmpty(pName))
             {
-                _statusLabel.Text = "ENTER SURVIVOR CALL-SIGN BEFORE PLAYBACK.";
+                SetDefaultStatus("Please enter your call-sign first.");
                 if (_nameInput != null) _nameInput.Focus();
                 return;
             }
@@ -2238,7 +2259,7 @@ namespace FamilyLauncherApp
                 {
                     try { Process.Start(_remoteHtmlUrl); } catch { }
                 }
-                _statusLabel.Text = "MISSING EXECUTABLE IN GAME FOLDER.";
+                SetDefaultStatus("Game executable not found in game folder.");
                 return;
             }
 
@@ -2253,7 +2274,7 @@ namespace FamilyLauncherApp
             _progressBar.Value = 0f;
             _progressBar.Visible = true;
             UpdateLaunchButtonText();
-            _statusLabel.Text = "INITIALIZING TAPE TRANSFER...";
+            SetDefaultStatus("Starting download...");
 
             string url = _remoteZipUrl;
             string zipPath = LauncherLogic.GetDownloadZipPath(_customInstallDir);
@@ -2310,13 +2331,13 @@ namespace FamilyLauncherApp
                                             {
                                                 float pct = (float)((double)gotSnap / (double)totalSnap * 100.0);
                                                 _progressBar.Value = pct;
-                                                _statusLabel.Text = string.Format("TRANSFERRING TAPE... {0:0.0} / {1:0.0} MB",
-                                                    gotSnap / 1048576.0, totalSnap / 1048576.0);
+                                                SetDefaultStatus(string.Format("Downloading... {0:0.0} / {1:0.0} MB",
+                                                    gotSnap / 1048576.0, totalSnap / 1048576.0));
                                             }
                                             else
                                             {
-                                                _statusLabel.Text = string.Format("TRANSFERRING TAPE... {0:0.0} MB",
-                                                    gotSnap / 1048576.0);
+                                                SetDefaultStatus(string.Format("Downloading... {0:0.0} MB",
+                                                    gotSnap / 1048576.0));
                                             }
                                         });
                                     }
@@ -2330,7 +2351,7 @@ namespace FamilyLauncherApp
                     {
                         SafeUiInvoke(delegate
                         {
-                            _statusLabel.Text = "UNPACKING TAPE ARCHIVE...";
+                            SetDefaultStatus("Extracting files...");
                         });
                         extractOk = LauncherLogic.ExtractZipToGameDir(zipPath, gameDir);
                     }
@@ -2361,7 +2382,7 @@ namespace FamilyLauncherApp
 
             if (!downloadOk)
             {
-                _statusLabel.Text = string.Format("TRANSFER FAILED (HTTP {0}).", httpCode);
+                SetDefaultStatus(string.Format("Download failed (HTTP {0}).", httpCode));
                 UpdateLaunchButtonText();
                 return;
             }
@@ -2372,7 +2393,7 @@ namespace FamilyLauncherApp
                 _updateNeeded = false;
                 SaveConfig();
                 RefreshInstalledState();
-                _statusLabel.Text = string.Format("UPDATED TO {0}.", _installedVersion);
+                SetDefaultStatus(string.Format("Updated to {0}.", _installedVersion));
                 if (_launchAfterInstall)
                 {
                     string pName = _nameInput != null ? _nameInput.Text.Trim() : "";
@@ -2381,7 +2402,7 @@ namespace FamilyLauncherApp
             }
             else
             {
-                _statusLabel.Text = "ARCHIVE EXTRACTION FAILED.";
+                SetDefaultStatus("Failed to extract archive.");
                 UpdateLaunchButtonText();
             }
         }
@@ -2391,7 +2412,7 @@ namespace FamilyLauncherApp
             string exePath = LauncherLogic.GetGameExePath(_customInstallDir);
             if (!File.Exists(exePath))
             {
-                _statusLabel.Text = string.Format("MISSING {0}", exePath);
+                SetDefaultStatus(string.Format("Missing {0}", exePath));
                 return;
             }
 
@@ -2411,7 +2432,7 @@ namespace FamilyLauncherApp
             }
             catch (Exception ex)
             {
-                _statusLabel.Text = "LAUNCH ERROR: " + ex.Message;
+                SetDefaultStatus("Launch error: " + ex.Message);
             }
         }
 
