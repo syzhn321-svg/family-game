@@ -91,7 +91,42 @@ var voice_speaker: Node = null
 var touch_move_vector: Vector2 = Vector2.ZERO
 var touch_crouch_active: bool = false
 var touch_crank_held: bool = false
+var touch_interact_held: bool = false
+var is_pouring_petrol: bool = false
+var _pour_blend: float = 0.0
+var _pour_anim_t: float = 0.0
 var is_in_cutscene: bool = false
+var seated_car: Node3D = null
+var seated_car_slot: int = -1
+enum HideState { NONE = 0, ENTERING = 1, HIDING = 2, EXITING = 3 }
+var hiding_spot: Node3D = null
+var is_hiding: bool = false
+var _pocong_was_manifested: bool = false
+var _pocong_hide_immune: bool = false
+@export var hide_mode: int = 0
+var _hide_state: int = HideState.NONE
+var _hide_transition_t: float = 0.0
+const HIDE_ENTER_DURATION: float = 0.72
+const HIDE_EXIT_DURATION: float = 0.62
+var _inside_wardrobe_spot: Node3D = null
+var _wardrobe_fov_blend: float = 0.0
+var _hide_start_pos: Vector3 = Vector3.ZERO
+var _hide_target_pos: Vector3 = Vector3.ZERO
+var _hide_exit_pos: Vector3 = Vector3.ZERO
+var _hide_start_yaw: float = 0.0
+var _hide_target_yaw: float = 0.0
+var _hide_start_head_y: float = 0.0
+var _hide_target_head_y: float = 0.0
+var _hide_peek_limit_rad: float = deg_to_rad(45.0)
+var _hide_pitch_min_rad: float = deg_to_rad(-26.0)
+var _hide_pitch_max_rad: float = deg_to_rad(24.0)
+var _pre_hide_pos: Vector3 = Vector3.ZERO
+var _hide_vignette_layer: CanvasLayer = null
+var _hide_vignette_rect: ColorRect = null
+var _hide_vignette_mat: ShaderMaterial = null
+var _hide_heartbeat_player: AudioStreamPlayer = null
+var _hide_heartbeat_timer: float = 0.0
+static var _cached_heartbeat_wav: AudioStreamWAV = null
 var external_interact_available: bool = false
 var external_interact_text: String = "USE"
 var external_drop_available: bool = false
@@ -152,7 +187,7 @@ const POCONG_DRAG_DAMPING: float = 0.68
 const POCONG_DRAG_DAMPING_MOBILE: float = 0.86
 const POCONG_ZOOM_FOV_NEAR: float = 38.0
 const POCONG_ZOOM_FOV_FAR: float = 26.0
-const POCONG_ZOOM_IN_SPEED: float = 5.5
+const POCONG_ZOOM_IN_SPEED: float = 8.5
 const POCONG_ZOOM_OUT_SPEED: float = 7.5
 
 @export var sanity: float = MAX_SANITY
@@ -191,6 +226,21 @@ var _last_fp_carried: String = ""
 enum HotbarSlot { FLASHLIGHT = 0, ITEM = 1 }
 const ITEM_DISPLAY_NAMES := {
 	"sanity_pills": "Sanity Pills",
+	"key_grille_living": "Living Grille Key",
+	"key_grille_guest": "Guest Grille Key",
+	"key_grille_porch": "Porch Side Key",
+	"key_grille_garage": "Garage Grille Key",
+	"key_grille_kitchen": "Back Door Key",
+	"key_front_gate": "Front Gate Key",
+	"key_back_gate": "Back Gate Key",
+	"bolt_cutter": "Bolt Cutter",
+	"crowbar": "Crowbar",
+	"gate_fuse": "Gate Fuse",
+	"car_battery": "Car Battery",
+	"spark_plug": "Spark Plug",
+	"petrol_can": "Petrol Can",
+	"air_gun": "Air Gun",
+	"car_key": "Car Key",
 }
 # Items that can be used directly on self while held (shows mobile USE button;
 # world-target items like keys are NOT listed here and instead unlock via door interact).
@@ -497,6 +547,8 @@ func _ready() -> void:
 			mobile_controls.flashlight_pressed.connect(_on_mobile_flashlight_pressed)
 			mobile_controls.crank_held.connect(func(active: bool) -> void: touch_crank_held = active)
 			mobile_controls.interact_pressed.connect(_trigger_interact)
+			if mobile_controls.has_signal("interact_held"):
+				mobile_controls.interact_held.connect(func(active: bool) -> void: touch_interact_held = active)
 			mobile_controls.drop_pressed.connect(_trigger_drop)
 			if mobile_controls.has_signal("use_item_pressed"):
 				mobile_controls.use_item_pressed.connect(_trigger_use_item)
@@ -763,6 +815,9 @@ func _update_fp_rig(delta: float) -> void:
 		_update_lockpick_fp_hands(delta)
 		return
 
+	if is_under_bed_hiding():
+		return
+
 	if _lockpick_fp_tool_r and is_instance_valid(_lockpick_fp_tool_r):
 		_lockpick_fp_tool_r.visible = false
 	if _lockpick_fp_tool_l and is_instance_valid(_lockpick_fp_tool_l):
@@ -859,6 +914,27 @@ func _update_fp_rig(delta: float) -> void:
 		if fp_left_arm and fp_left_arm.visible:
 			fp_left_arm.visible = false
 
+	# Petrol can pouring animation in first person
+	var want_pour := is_pouring_petrol and active_slot == HotbarSlot.ITEM and carried_item_id == "petrol_can"
+	var prev_pour := _pour_blend
+	_pour_blend = move_toward(_pour_blend, 1.0 if want_pour else 0.0, delta * 6.0)
+	if _pour_blend > 0.002:
+		_pour_anim_t += delta
+		var glug := sin(_pour_anim_t * 9.5) * 3.5
+		if fp_item_container and is_instance_valid(fp_item_container):
+			fp_item_container.position = Vector3(0.20, -0.22, -0.36).lerp(Vector3(0.06, -0.17, -0.45), _pour_blend)
+			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0).lerp(Vector3(-26.0 + glug, 10.0, 48.0), _pour_blend)
+		if fp_right_arm and is_instance_valid(fp_right_arm):
+			fp_right_arm.position = Vector3(0.20, -0.22, -0.36).lerp(Vector3(0.11, -0.19, -0.43), _pour_blend)
+			fp_right_arm.rotation_degrees = Vector3(10.0, -10.0, 2.0).lerp(Vector3(-12.0 + glug * 0.5, 4.0, 32.0), _pour_blend)
+	elif prev_pour > 0.002 and active_slot == HotbarSlot.ITEM and carried_item_id == "petrol_can":
+		if fp_item_container and is_instance_valid(fp_item_container):
+			fp_item_container.position = Vector3(0.20, -0.22, -0.36)
+			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0)
+		if fp_right_arm and is_instance_valid(fp_right_arm):
+			fp_right_arm.position = Vector3(0.20, -0.22, -0.36)
+			fp_right_arm.rotation_degrees = Vector3(10.0, -10.0, 2.0)
+
 
 func _process(delta: float) -> void:
 	if is_in_cutscene:
@@ -897,7 +973,8 @@ func _process(delta: float) -> void:
 				life_state == LifeState.DOWNED,
 				life_state == LifeState.DEAD,
 				is_lockpicking,
-				door_reach_blend
+				door_reach_blend,
+				hide_mode
 			)
 	else:
 		# Smoothly interpolate remote peer transform & camera orientation from throttled 20Hz sync
@@ -923,6 +1000,9 @@ func _process(delta: float) -> void:
 		if head:
 			if life_state == LifeState.DOWNED:
 				head.position.y = lerpf(head.position.y, -0.35, clampf(delta * 12.0, 0.0, 1.0))
+			elif hide_mode == 2 or hide_mode == 3:
+				var prone_y := -(nek.position.y - 0.20) if nek else -1.44
+				head.position.y = lerpf(head.position.y, prone_y, clampf(delta * 12.0, 0.0, 1.0))
 			elif life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE:
 				head.position.y = lerpf(head.position.y, crouching_depth if crouching else 0.0, clampf(delta * 12.0, 0.0, 1.0))
 
@@ -968,7 +1048,8 @@ func _process(delta: float) -> void:
 				life_state == LifeState.DOWNED,
 				life_state == LifeState.DEAD,
 				is_lockpicking,
-				door_reach_blend
+				door_reach_blend,
+				hide_mode
 			)
 			retro_skeleton.set_paranoid_outline(life_state == LifeState.DOWNED, _paranoid_pulse_t)
 
@@ -993,7 +1074,7 @@ func _process(delta: float) -> void:
 		# 14.0m to 18.0m: fade into darkness
 		# Beyond 18.0m: hidden
 		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-		if life_state == LifeState.DEAD or is_multiplayer_authority() or _spectated_fp:
+		if life_state == LifeState.DEAD or is_multiplayer_authority() or _spectated_fp or hide_mode == 1 or hide_mode == 2:
 			name_tag.visible = false
 			if voice_indicator:
 				voice_indicator.visible = false
@@ -1519,6 +1600,182 @@ func _add_tooltip_corner_brackets(target: Control, arm_len: float = 16.0, thick:
 		holder.add_child(cr)
 
 
+func is_seated_in_car() -> bool:
+	return seated_car != null and is_instance_valid(seated_car) and seated_car_slot >= 0
+
+
+func enter_car_seat(car: Node3D, slot: int) -> void:
+	if car == null or not is_instance_valid(car) or slot < 0:
+		return
+	seated_car = car
+	seated_car_slot = slot
+	crouching = false
+	walking = false
+	velocity = Vector3.ZERO
+	flashlight_is_on = false
+	if standing_collision_shape:
+		standing_collision_shape.disabled = true
+	if crouching_collision_shape:
+		crouching_collision_shape.disabled = true
+	if fp_rig and is_instance_valid(fp_rig):
+		fp_rig.visible = false
+	if car.has_method("get_seat_world_transform"):
+		var seat_xf: Transform3D = car.get_seat_world_transform(slot)
+		global_position = seat_xf.origin
+		rotation.y = seat_xf.basis.get_euler().y
+	if nek:
+		nek.rotation.y = 0.0
+	if head:
+		head.position.y = 0.0
+
+
+func exit_car_seat(exit_world_pos: Vector3) -> void:
+	seated_car = null
+	seated_car_slot = -1
+	velocity = Vector3.ZERO
+	global_position = exit_world_pos
+	if standing_collision_shape:
+		standing_collision_shape.disabled = false
+	if crouching_collision_shape:
+		crouching_collision_shape.disabled = true
+	if nek:
+		nek.rotation.y = 0.0
+	if fp_rig and is_instance_valid(fp_rig) and not is_in_cutscene:
+		fp_rig.visible = is_multiplayer_authority()
+
+
+func is_player_hiding() -> bool:
+	return is_hiding
+
+
+func is_under_bed_hiding() -> bool:
+	return _hide_state != HideState.NONE
+
+
+func is_fully_under_bed() -> bool:
+	return _hide_state == HideState.HIDING and hiding_spot != null and is_instance_valid(hiding_spot)
+
+
+func is_fully_hiding() -> bool:
+	return is_fully_under_bed()
+
+
+func enter_hiding_spot(spot: Node3D, hide_world_pos: Vector3, exit_world_pos: Vector3, face_yaw: float, peek_limit_deg: float = 40.0, spot_kind: int = 0) -> void:
+	if spot == null or not is_instance_valid(spot):
+		return
+	_pre_hide_pos = exit_world_pos
+	hiding_spot = spot
+	is_hiding = false
+	hide_mode = 3 if spot_kind == 1 else 1
+	_hide_state = HideState.ENTERING
+	_hide_transition_t = 0.0
+	_hide_peek_limit_rad = deg_to_rad(peek_limit_deg)
+	_hide_pitch_min_rad = deg_to_rad(-14.0)
+	_hide_pitch_max_rad = deg_to_rad(22.0)
+
+	var nek_y := nek.position.y if nek else 1.64
+	_hide_target_head_y = -(nek_y - 0.20)
+
+	_hide_start_pos = global_position
+	_hide_target_pos = hide_world_pos
+	_hide_exit_pos = exit_world_pos
+	_hide_start_yaw = rotation.y
+	_hide_target_yaw = face_yaw
+	_hide_start_head_y = head.position.y if head else 0.0
+
+	crouching = false
+	_was_crouching = false
+	walking = false
+	is_cranking = false
+	crank_reach_blend = 0.0
+	velocity = Vector3.ZERO
+	if standing_collision_shape:
+		standing_collision_shape.disabled = true
+	if crouching_collision_shape:
+		crouching_collision_shape.disabled = true
+	if fp_rig and is_instance_valid(fp_rig):
+		fp_rig.visible = is_multiplayer_authority()
+	if fp_item_container and is_instance_valid(fp_item_container):
+		fp_item_container.visible = false
+	if is_multiplayer_authority():
+		_ensure_hide_vignette()
+		_hide_heartbeat_timer = 0.25
+		if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+			mobile_controls._check_platform_visibility()
+
+
+func exit_hiding_spot(fallback_exit_pos: Vector3) -> void:
+	if _hide_state == HideState.NONE:
+		return
+	is_hiding = false
+	if hide_mode == 2:
+		hide_mode = 3
+	_hide_state = HideState.EXITING
+	_hide_transition_t = 0.0
+	_hide_start_pos = global_position
+	_hide_start_head_y = head.position.y if head else _hide_target_head_y
+	if _hide_exit_pos == Vector3.ZERO:
+		_hide_exit_pos = _pre_hide_pos if _pre_hide_pos != Vector3.ZERO else fallback_exit_pos
+	if nek:
+		_hide_start_yaw = rotation.y + nek.rotation.y
+		rotation.y = _hide_start_yaw
+		nek.rotation.y = 0.0
+	else:
+		_hide_start_yaw = rotation.y
+	_hide_target_yaw = _hide_start_yaw
+
+
+func force_exit_hiding_immediate() -> void:
+	var ward_spot := _inside_wardrobe_spot if (_inside_wardrobe_spot != null and is_instance_valid(_inside_wardrobe_spot)) else hiding_spot
+	if hiding_spot != null and is_instance_valid(hiding_spot):
+		if hiding_spot.has_method("request_clear_occupant"):
+			hiding_spot.request_clear_occupant(get_multiplayer_authority())
+		elif hiding_spot.has_method("clear_occupant"):
+			hiding_spot.clear_occupant(get_multiplayer_authority())
+	if _hide_state != HideState.NONE:
+		if _hide_exit_pos != Vector3.ZERO:
+			global_position = _hide_exit_pos
+		elif _pre_hide_pos != Vector3.ZERO:
+			global_position = _pre_hide_pos
+	elif ward_spot != null and is_instance_valid(ward_spot) and ward_spot.has_method("get_front_stand_world_pos"):
+		global_position = ward_spot.get_front_stand_world_pos()
+	hiding_spot = null
+	_inside_wardrobe_spot = null
+	is_hiding = false
+	_pocong_was_manifested = false
+	_pocong_hide_immune = false
+	hide_mode = 0
+	_hide_state = HideState.NONE
+	_hide_transition_t = 0.0
+	_wardrobe_fov_blend = 0.0
+	_hide_exit_pos = Vector3.ZERO
+	_pre_hide_pos = Vector3.ZERO
+	velocity = Vector3.ZERO
+	if head:
+		head.position.y = 0.0
+		head.rotation.x = 0.0
+	if eyes:
+		eyes.rotation.z = 0.0
+	if nek:
+		nek.rotation.y = 0.0
+	if camera_3d and is_instance_valid(camera_3d):
+		camera_3d.fov = _base_camera_fov
+	if life_state == LifeState.ALIVE:
+		if standing_collision_shape:
+			standing_collision_shape.disabled = false
+		if crouching_collision_shape:
+			crouching_collision_shape.disabled = true
+	if fp_item_container and is_instance_valid(fp_item_container):
+		fp_item_container.visible = true
+	if fp_rig and is_instance_valid(fp_rig) and not is_in_cutscene and life_state == LifeState.ALIVE:
+		fp_rig.visible = is_multiplayer_authority()
+		_update_fp_item_model()
+	_set_hide_vignette_amount(0.0)
+	_restore_interact_prompt_layout()
+	if is_multiplayer_authority() and mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+		mobile_controls._check_platform_visibility()
+
+
 func set_cutscene_mode(active: bool) -> void:
 	is_in_cutscene = active
 	if retro_skeleton and is_instance_valid(retro_skeleton):
@@ -1907,14 +2164,19 @@ func _input(event: InputEvent) -> void:
 		if _pocong_locked and event.relative.length_squared() > 2.0:
 			_pocong_resist_timer = 0.18
 		var drag_mult := POCONG_DRAG_DAMPING if _pocong_locked else 1.0
-		if free_looking and not _pocong_locked:
+		if (free_looking or is_seated_in_car() or is_fully_under_bed()) and not _pocong_locked:
 			nek.rotate_y(deg_to_rad(-event.relative.x * mouse_sens * drag_mult))
-			nek.rotation.y = clamp(nek.rotation.y, deg_to_rad(-120), deg_to_rad(120))
-		else:
+			var yaw_limit := _hide_peek_limit_rad if is_fully_under_bed() else (deg_to_rad(85.0) if is_seated_in_car() else deg_to_rad(120.0))
+			nek.rotation.y = clamp(nek.rotation.y, -yaw_limit, yaw_limit)
+		elif not is_under_bed_hiding():
 			rotate_y(deg_to_rad(-event.relative.x * mouse_sens * drag_mult))
 		
-		head.rotate_x(deg_to_rad(-event.relative.y * mouse_sens * drag_mult))
-		head.rotation.x = clamp(head.rotation.x, deg_to_rad(-89), deg_to_rad(89))
+		if not is_under_bed_hiding() or is_fully_under_bed():
+			head.rotate_x(deg_to_rad(-event.relative.y * mouse_sens * drag_mult))
+			if is_fully_under_bed():
+				head.rotation.x = clampf(head.rotation.x, _hide_pitch_min_rad, _hide_pitch_max_rad)
+			else:
+				head.rotation.x = clamp(head.rotation.x, -deg_to_rad(89.0), deg_to_rad(89.0))
 
 	# Single Inventory Item Slot (TAB / Q: Switch Flashlight <-> Inventory on PC, 1: Equip Item, G: Drop Item)
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -1980,7 +2242,7 @@ func _on_mobile_flashlight_pressed() -> void:
 
 
 func _toggle_flashlight(allow_auto_equip: bool = false) -> void:
-	if not has_flashlight or not flashlight_enabled_by_host:
+	if not has_flashlight or not flashlight_enabled_by_host or _hide_state == HideState.ENTERING or _hide_state == HideState.EXITING:
 		return
 	if active_slot != HotbarSlot.FLASHLIGHT:
 		if allow_auto_equip:
@@ -2002,6 +2264,18 @@ func _toggle_flashlight(allow_auto_equip: bool = false) -> void:
 	print("Flashlight: toggled %s (Noise impulse added: +0.38, total: %.2f)" % ["ON" if flashlight_is_on else "OFF", noise_level])
 
 
+func is_interact_held() -> bool:
+	if not is_multiplayer_authority():
+		return false
+	if is_in_cutscene or wake_state != WakeState.AWAKE or life_state != LifeState.ALIVE or is_lockpicking or is_seated_in_car() or is_under_bed_hiding():
+		return false
+	return Input.is_action_pressed("interact") or touch_interact_held
+
+
+func set_pouring_animation(active: bool) -> void:
+	is_pouring_petrol = active
+
+
 func _trigger_interact() -> void:
 	if wake_state != WakeState.AWAKE or is_in_cutscene or is_lockpicking:
 		return
@@ -2010,6 +2284,14 @@ func _trigger_interact() -> void:
 
 func _perform_interact() -> void:
 	if life_state != LifeState.ALIVE:
+		return
+	if is_seated_in_car():
+		if not bool(seated_car.get("is_departing")) and seated_car.has_method("request_exit_seat"):
+			seated_car.request_exit_seat(self)
+		return
+	if is_under_bed_hiding():
+		if is_fully_under_bed() and hiding_spot.has_method("request_exit"):
+			hiding_spot.request_exit(self)
 		return
 	var downed_mate := _find_nearby_downed_teammate()
 	if downed_mate:
@@ -2026,10 +2308,14 @@ func _perform_interact() -> void:
 		else:
 			downed_mate.request_revive()
 		return
+	var handled_interact := false
 	if interact_ray_cast and interact_ray_cast.is_colliding():
 		var col = interact_ray_cast.get_collider()
 		if col and col.has_method("interact"):
 			col.interact(self)
+			handled_interact = true
+	if not handled_interact and _inside_wardrobe_spot != null and is_instance_valid(_inside_wardrobe_spot) and _inside_wardrobe_spot.has_method("toggle_wardrobe_doors"):
+		_inside_wardrobe_spot.toggle_wardrobe_doors(self)
 
 
 func _trigger_drop() -> void:
@@ -2089,9 +2375,18 @@ func apply_touch_look(relative: Vector2) -> void:
 	if _pocong_locked and relative.length_squared() > 1.5:
 		_pocong_resist_timer = 0.28
 	var drag_mult := POCONG_DRAG_DAMPING_MOBILE if _pocong_locked else 1.0
-	rotate_y(deg_to_rad(-relative.x * mouse_sens * drag_mult))
-	head.rotate_x(deg_to_rad(-relative.y * mouse_sens * drag_mult))
-	head.rotation.x = clampf(head.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
+	if (is_seated_in_car() or is_fully_under_bed()) and not _pocong_locked:
+		nek.rotate_y(deg_to_rad(-relative.x * mouse_sens * drag_mult))
+		var touch_yaw_limit := _hide_peek_limit_rad if is_fully_under_bed() else deg_to_rad(85.0)
+		nek.rotation.y = clampf(nek.rotation.y, -touch_yaw_limit, touch_yaw_limit)
+	elif not is_under_bed_hiding():
+		rotate_y(deg_to_rad(-relative.x * mouse_sens * drag_mult))
+	if not is_under_bed_hiding() or is_fully_under_bed():
+		head.rotate_x(deg_to_rad(-relative.y * mouse_sens * drag_mult))
+		if is_fully_under_bed():
+			head.rotation.x = clampf(head.rotation.x, _hide_pitch_min_rad, _hide_pitch_max_rad)
+		else:
+			head.rotation.x = clampf(head.rotation.x, -deg_to_rad(89.0), deg_to_rad(89.0))
 
 
 func toggle_mic_mute() -> void:
@@ -2278,52 +2573,46 @@ func _physics_process(delta: float) -> void:
 	_update_pontianak_light_haunt(delta)
 	_update_pocong_gaze_lock(delta)
 
-	# Flashlight remote sync & battery processing (stowed flashlight in Slot 2 does not drain)
-	if is_flashlight_slot_active() and flashlight_is_on:
+	if is_seated_in_car():
+		if seated_car.has_method("get_seat_world_transform"):
+			var seat_xf: Transform3D = seated_car.get_seat_world_transform(seated_car_slot)
+			global_position = seat_xf.origin
+			rotation.y = seat_xf.basis.get_euler().y
+		rotation.x = 0.0
+		rotation.z = 0.0
+		velocity = Vector3.ZERO
+		noise_level = clampf(noise_impulse, 0.0, 1.0)
+		if noise_impulse > 0.0:
+			noise_impulse = move_toward(noise_impulse, 0.0, delta * 1.6)
+		_process_voice_chat(delta)
+		_maybe_sync_vitals(delta)
+		_update_noise_hud(delta)
+		_publish_sync_transforms()
 		if is_multiplayer_authority():
-			if flashlight_mode in ["normal", "uv", "lantern"]:
-				flashlight_battery = 100.0
-				if flashlight_mode == "uv":
-					flashlight_energy = 1.3
-				elif flashlight_mode == "lantern":
-					flashlight_energy = 2.0
+			var departing: bool = bool(seated_car.get("is_departing"))
+			var can_exit := not departing
+			var exit_prompt := "Exit Car" if can_exit else ""
+			if _is_mobile_profile() and mobile_controls:
+				mobile_controls.set_drop_visible(false)
+				mobile_controls.set_interact_visible(can_exit, "Exit Car")
+			if crosshair_ring:
+				crosshair_ring.visible = can_exit and crosshair_enabled
+			if interact_prompt_label:
+				if can_exit:
+					interact_prompt_label.add_theme_font_size_override("font_size", 25 if _is_mobile_profile() else 14)
+					interact_prompt_label.add_theme_constant_override("outline_size", 5 if _is_mobile_profile() else 4)
+					interact_prompt_label.text = exit_prompt if _is_mobile_profile() else ("[E] " + exit_prompt)
+					interact_prompt_label.visible = true
 				else:
-					flashlight_energy = 2.0
-				_apply_flashlight_energy(flashlight_energy)
-			elif flashlight_mode in ["crank", "battery"]:
-				var drain_speed := crank_battery_drain_speed if flashlight_mode == "crank" else battery_drain_speed
-				flashlight_battery = max(0.0, flashlight_battery - drain_speed * delta)
-				
-				if flashlight_battery > 20.0:
-					flashlight_energy = 2.0
-				elif flashlight_battery > 0.0:
-					# Dims and flickers slightly when battery is low
-					var ratio := flashlight_battery / 20.0
-					flashlight_energy = lerp(0.4, 1.8, ratio) * randf_range(0.85, 1.0)
-				else:
-					# Emergency glow: never completely blind!
-					flashlight_energy = 0.15
-				
-				_apply_flashlight_energy(flashlight_energy)
-		else:
-			_apply_flashlight_energy(flashlight_energy)
+					interact_prompt_label.visible = false
+		return
 
-		# Raycast to stop volumetric beam at walls, doors, obstacles, and other players
-		if beam_mesh and beam_mesh.visible:
-			var target_dist: float = 8.0
-			if beam_ray_cast:
-				beam_ray_cast.force_raycast_update()
-				if beam_ray_cast.is_colliding():
-					var hit_pt: Vector3 = beam_ray_cast.get_collision_point()
-					target_dist = clampf(flashlight.global_position.distance_to(hit_pt), 0.05, 8.0)
+	if is_under_bed_hiding():
+		_process_hiding_state(delta)
+		return
 
-			if beam_mesh.material_override:
-				var mat := beam_mesh.material_override as ShaderMaterial
-				if mat:
-					var cur_max: float = mat.get_shader_parameter("max_beam_dist") if mat.get_shader_parameter("max_beam_dist") != null else 8.0
-					# Snap inward immediately when blocked so the beam never pokes through a moving player
-					var next_max: float = target_dist if target_dist < cur_max else lerpf(cur_max, target_dist, delta * 18.0)
-					mat.set_shader_parameter("max_beam_dist", next_max)
+	_process_flashlight_power(delta)
+	_update_manual_wardrobe_state(delta)
 	
 	var is_paused: bool = is_lockpicking or is_tooltip_open or (mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open())
 
@@ -2546,6 +2835,10 @@ func _physics_process(delta: float) -> void:
 					elif col.has_method("get_interact_prompt"):
 						prompt_msg = str(col.get_interact_prompt())
 
+	if not can_interact_now and _inside_wardrobe_spot != null and is_instance_valid(_inside_wardrobe_spot):
+		can_interact_now = true
+		prompt_msg = "Close Wardrobe" if bool(_inside_wardrobe_spot.get("wardrobe_doors_open")) else "Open Wardrobe"
+
 	var is_touch_ui: bool = _is_mobile_profile()
 	if _hotbar_feedback_timer > 0.0:
 		_hotbar_feedback_timer = maxf(0.0, _hotbar_feedback_timer - delta)
@@ -2636,6 +2929,11 @@ func _exit_tree() -> void:
 	if _spectate_cam and is_instance_valid(_spectate_cam):
 		_spectate_cam.queue_free()
 	_spectate_cam = null
+	if _hide_vignette_layer and is_instance_valid(_hide_vignette_layer):
+		_hide_vignette_layer.queue_free()
+	_hide_vignette_layer = null
+	if _hide_heartbeat_player and is_instance_valid(_hide_heartbeat_player):
+		_hide_heartbeat_player.stop()
 
 
 func _on_voip_peer_connected(peer_id: int) -> void:
@@ -2889,6 +3187,8 @@ func receive_caught_by_pocong() -> void:
 func _handle_caught_by_enemy(enemy_type: String) -> void:
 	if not is_multiplayer_authority() or life_state != LifeState.ALIVE or _revive_grace_timer > 0.0:
 		return
+	if is_player_hiding():
+		force_exit_hiding_immediate()
 	if has_method("apply_jumpscare_shake"):
 		call("apply_jumpscare_shake", 0.65)
 	flashlight_is_on = false
@@ -3010,6 +3310,9 @@ func _enter_dead_state() -> void:
 	touch_move_vector = Vector2.ZERO
 	touch_crouch_active = false
 	touch_crank_held = false
+	touch_interact_held = false
+	is_pouring_petrol = false
+	_pour_blend = 0.0
 	_set_screaming_active(false)
 	if _scream_player_3d and is_instance_valid(_scream_player_3d):
 		_scream_player_3d.queue_free()
@@ -3404,6 +3707,11 @@ func _clear_life_overlay() -> void:
 
 
 func reset_for_new_day(spawn_pos: Vector3) -> void:
+	if seated_car != null and is_instance_valid(seated_car) and seated_car.has_method("remove_peer_from_seat"):
+		seated_car.remove_peer_from_seat(get_multiplayer_authority())
+	seated_car = null
+	seated_car_slot = -1
+	force_exit_hiding_immediate()
 	life_state = LifeState.ALIVE
 	sanity = MAX_SANITY
 	active_slot = HotbarSlot.FLASHLIGHT
@@ -3432,6 +3740,9 @@ func reset_for_new_day(spawn_pos: Vector3) -> void:
 	touch_move_vector = Vector2.ZERO
 	touch_crouch_active = false
 	touch_crank_held = false
+	touch_interact_held = false
+	is_pouring_petrol = false
+	_pour_blend = 0.0
 	flashlight_is_on = false
 	flashlight_energy = 100.0
 	flashlight_battery = 100.0
@@ -3562,6 +3873,8 @@ func consume_carried_item() -> String:
 func drop_carried_item(force_drop: bool = false) -> bool:
 	if not is_multiplayer_authority():
 		return false
+	if not force_drop and (is_seated_in_car() or is_under_bed_hiding()):
+		return false
 	if not force_drop and (active_slot != HotbarSlot.ITEM or not has_carried_item()):
 		return false
 	if not has_carried_item():
@@ -3572,7 +3885,6 @@ func drop_carried_item(force_drop: bool = false) -> bool:
 		cur_scene._handle_drop_item(self, dropped_id)
 	carried_item_id = ""
 	sanity_pills_count = 0
-	active_slot = HotbarSlot.FLASHLIGHT
 	noise_impulse = clampf(noise_impulse + 0.28, 0.0, 1.0)
 	noise_level = clampf(noise_level + 0.28, 0.0, 1.0)
 	_update_light_visibility()
@@ -4043,10 +4355,28 @@ func _update_pocong_gaze_lock(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
 
-	if is_in_cutscene or wake_state != WakeState.AWAKE or life_state != LifeState.ALIVE or _revive_grace_timer > 0.0:
+	var any_manifested := false
+	for p_node in get_tree().get_nodes_in_group("pocong"):
+		if not (p_node is Node3D) or not is_instance_valid(p_node):
+			continue
+		var p_m := bool(p_node.call("is_currently_manifested")) if p_node.has_method("is_currently_manifested") else (bool(p_node.get("is_active")) and bool(p_node.get("is_manifested")) and not bool(p_node.get("cutscene_controlled")))
+		if p_m:
+			any_manifested = true
+			break
+	if not is_hiding:
+		_pocong_hide_immune = false
+		_pocong_was_manifested = any_manifested
+	else:
+		if not _pocong_was_manifested:
+			_pocong_hide_immune = true
+		elif not any_manifested:
+			_pocong_was_manifested = false
+			_pocong_hide_immune = true
+
+	if is_in_cutscene or wake_state != WakeState.AWAKE or life_state != LifeState.ALIVE or _revive_grace_timer > 0.0 or _pocong_hide_immune:
 		_clear_pocong_lock()
 		_pocong_stare_intensity = move_toward(_pocong_stare_intensity, 0.0, delta * 4.0)
-		if camera_3d and is_instance_valid(camera_3d):
+		if camera_3d and is_instance_valid(camera_3d) and not is_under_bed_hiding() and _wardrobe_fov_blend <= 0.01:
 			if is_in_cutscene or life_state != LifeState.ALIVE:
 				camera_3d.fov = _base_camera_fov
 			elif absf(camera_3d.fov - _base_camera_fov) >= 0.05:
@@ -4122,11 +4452,11 @@ func _update_pocong_gaze_lock(delta: float) -> void:
 			free_looking = false
 			nek.rotation.y = lerp_angle(nek.rotation.y, 0.0, clampf(delta * 16.0, 0.0, 1.0))
 
-		var resist_scale: float = (0.22 if is_mob else 0.32) if _pocong_resist_timer > 0.0 else 1.0
-		var yaw_gain: float = 1.8 if is_mob else 2.8
-		var pitch_gain: float = 1.5 if is_mob else 2.4
-		var max_yaw_deg: float = 38.0 if is_mob else 62.0
-		var max_pitch_deg: float = 28.0 if is_mob else 46.0
+		var resist_scale: float = (0.14 if is_mob else 0.18) if _pocong_resist_timer > 0.0 else 1.0
+		var yaw_gain: float = 4.6 if is_mob else 7.5
+		var pitch_gain: float = 4.0 if is_mob else 6.8
+		var max_yaw_deg: float = 115.0 if is_mob else 180.0
+		var max_pitch_deg: float = 95.0 if is_mob else 150.0
 
 		var horiz := Vector3(locked_face_pos.x - global_position.x, 0.0, locked_face_pos.z - global_position.z)
 		if horiz.length_squared() > 0.002:
@@ -4372,4 +4702,396 @@ static func _get_or_build_pocong_dread_wav() -> AudioStreamWAV:
 	wav.loop_end = total
 	wav.data = data
 	_cached_pocong_dread_wav = wav
+	return wav
+
+
+func _process_flashlight_power(delta: float) -> void:
+	# Flashlight remote sync & battery processing (stowed flashlight in Slot 2 does not drain)
+	if not (is_flashlight_slot_active() and flashlight_is_on):
+		return
+	if is_multiplayer_authority():
+		if flashlight_mode in ["normal", "uv", "lantern"]:
+			flashlight_battery = 100.0
+			flashlight_energy = 1.3 if flashlight_mode == "uv" else 2.0
+			_apply_flashlight_energy(flashlight_energy)
+		elif flashlight_mode in ["crank", "battery"]:
+			var drain_speed := crank_battery_drain_speed if flashlight_mode == "crank" else battery_drain_speed
+			flashlight_battery = max(0.0, flashlight_battery - drain_speed * delta)
+			if flashlight_battery > 20.0:
+				flashlight_energy = 2.0
+			elif flashlight_battery > 0.0:
+				var ratio := flashlight_battery / 20.0
+				flashlight_energy = lerp(0.4, 1.8, ratio) * randf_range(0.85, 1.0)
+			else:
+				flashlight_energy = 0.15
+			_apply_flashlight_energy(flashlight_energy)
+	else:
+		_apply_flashlight_energy(flashlight_energy)
+
+	# Raycast to stop volumetric beam at walls, doors, obstacles, and other players
+	if beam_mesh and beam_mesh.visible:
+		var target_dist: float = 8.0
+		if beam_ray_cast:
+			beam_ray_cast.force_raycast_update()
+			if beam_ray_cast.is_colliding():
+				var hit_pt: Vector3 = beam_ray_cast.get_collision_point()
+				target_dist = clampf(flashlight.global_position.distance_to(hit_pt), 0.05, 8.0)
+
+		if beam_mesh.material_override:
+			var mat := beam_mesh.material_override as ShaderMaterial
+			if mat:
+				var cur_max: float = mat.get_shader_parameter("max_beam_dist") if mat.get_shader_parameter("max_beam_dist") != null else 8.0
+				var next_max: float = target_dist if target_dist < cur_max else lerpf(cur_max, target_dist, delta * 18.0)
+				mat.set_shader_parameter("max_beam_dist", next_max)
+
+
+func _update_manual_wardrobe_state(delta: float) -> void:
+	var found_spot: Node3D = null
+	if is_inside_tree():
+		for hs in get_tree().get_nodes_in_group("hiding_spots"):
+			if is_instance_valid(hs) and hs.has_method("is_world_point_inside_wardrobe"):
+				if bool(hs.is_world_point_inside_wardrobe(global_position)):
+					found_spot = hs as Node3D
+					break
+	_inside_wardrobe_spot = found_spot
+	var closed_inside := (found_spot != null) and found_spot.has_method("is_wardrobe_closed") and bool(found_spot.is_wardrobe_closed())
+	if is_multiplayer_authority():
+		if closed_inside:
+			is_hiding = true
+			hide_mode = 1
+			hiding_spot = found_spot
+			_wardrobe_fov_blend = move_toward(_wardrobe_fov_blend, 1.0, delta * 3.5)
+			if camera_3d and is_instance_valid(camera_3d):
+				camera_3d.fov = lerpf(_base_camera_fov, _base_camera_fov - 4.0, _wardrobe_fov_blend)
+			_update_hiding_immersion(delta)
+		else:
+			is_hiding = false
+			hide_mode = 0
+			hiding_spot = null
+			if _wardrobe_fov_blend > 0.0:
+				_wardrobe_fov_blend = move_toward(_wardrobe_fov_blend, 0.0, delta * 4.5)
+				if camera_3d and is_instance_valid(camera_3d) and not _pocong_locked:
+					camera_3d.fov = lerpf(_base_camera_fov, _base_camera_fov - 4.0, _wardrobe_fov_blend)
+				_set_hide_vignette_amount(_wardrobe_fov_blend)
+	else:
+		if found_spot == null and hide_mode == 1 and is_inside_tree():
+			var best_d := 1.6
+			for hs in get_tree().get_nodes_in_group("hiding_spots"):
+				if is_instance_valid(hs) and hs is Node3D and hs.get("spot_kind") == 0:
+					var d := global_position.distance_to((hs as Node3D).global_position)
+					if d < best_d:
+						best_d = d
+						found_spot = hs as Node3D
+		var spot_closed := (found_spot != null) and found_spot.has_method("is_wardrobe_closed") and bool(found_spot.is_wardrobe_closed())
+		if hide_mode == 2:
+			is_hiding = true
+		elif hide_mode == 3:
+			is_hiding = false
+		elif found_spot != null:
+			is_hiding = spot_closed
+			hiding_spot = found_spot if spot_closed else null
+		else:
+			is_hiding = false
+			hiding_spot = null
+
+
+func _update_bed_crawl_fp_hands(u: float, is_crawling: bool, is_entering: bool) -> void:
+	if not is_multiplayer_authority() or not fp_rig or not is_instance_valid(fp_rig):
+		return
+	fp_rig.visible = true
+	if fp_item_container and is_instance_valid(fp_item_container):
+		fp_item_container.visible = false
+	if not is_crawling:
+		var brace_y := lerpf(-0.46, -0.30, u) if is_entering else lerpf(-0.30, -0.46, u)
+		var brace_z := lerpf(-0.22, -0.40, u) if is_entering else lerpf(-0.40, -0.22, u)
+		if fp_left_arm and is_instance_valid(fp_left_arm):
+			fp_left_arm.visible = true
+			fp_left_arm.position = Vector3(-0.24, brace_y, brace_z)
+			fp_left_arm.rotation_degrees = Vector3(24.0, 12.0, -8.0)
+		if fp_right_arm and is_instance_valid(fp_right_arm):
+			fp_right_arm.visible = true
+			fp_right_arm.position = Vector3(0.24, brace_y, brace_z)
+			fp_right_arm.rotation_degrees = Vector3(24.0, -12.0, 8.0)
+	else:
+		var stroke := sin(u * TAU)
+		var l_z := -0.34 - stroke * 0.12
+		var r_z := -0.34 + stroke * 0.12
+		var l_y := -0.28 + maxf(0.0, stroke) * 0.04
+		var r_y := -0.28 + maxf(0.0, -stroke) * 0.04
+		if fp_left_arm and is_instance_valid(fp_left_arm):
+			fp_left_arm.visible = true
+			fp_left_arm.position = Vector3(-0.23, l_y, l_z)
+			fp_left_arm.rotation_degrees = Vector3(14.0 - stroke * 8.0, 10.0, -6.0)
+		if fp_right_arm and is_instance_valid(fp_right_arm):
+			fp_right_arm.visible = true
+			fp_right_arm.position = Vector3(0.23, r_y, r_z)
+			fp_right_arm.rotation_degrees = Vector3(14.0 + stroke * 8.0, -10.0, 6.0)
+
+
+func _process_hiding_state(delta: float) -> void:
+	rotation.x = 0.0
+	rotation.z = 0.0
+	velocity = Vector3.ZERO
+	noise_level = clampf(noise_impulse, 0.0, 1.0)
+	if noise_impulse > 0.0:
+		noise_impulse = move_toward(noise_impulse, 0.0, delta * 1.6)
+	_process_flashlight_power(delta)
+	_process_voice_chat(delta)
+	_maybe_sync_vitals(delta)
+	_update_flashlight_hud(delta)
+	_update_noise_hud(delta)
+
+	var is_auth := is_multiplayer_authority()
+	var is_touch_ui := _is_mobile_profile()
+
+	if _hide_state == HideState.ENTERING:
+		_hide_transition_t = minf(1.0, _hide_transition_t + delta / HIDE_ENTER_DURATION)
+		var lean_pos := _hide_start_pos.lerp(_hide_target_pos, 0.15)
+		if is_auth:
+			if _hide_transition_t < 0.40:
+				var u := clampf(_hide_transition_t / 0.40, 0.0, 1.0)
+				var s := u * u * (3.0 - 2.0 * u)
+				global_position = _hide_start_pos.lerp(lean_pos, s)
+				rotation.y = lerp_angle(_hide_start_yaw, _hide_target_yaw, s * 0.45)
+				if head:
+					head.position.y = lerpf(_hide_start_head_y, _hide_target_head_y + 0.04, s)
+					head.rotation.x = lerpf(0.0, deg_to_rad(-12.0), s)
+				if eyes:
+					eyes.rotation.z = sin(u * PI) * deg_to_rad(-3.5)
+				_set_hide_vignette_amount(s * 0.35)
+				_update_bed_crawl_fp_hands(u, false, true)
+			else:
+				var u := clampf((_hide_transition_t - 0.40) / 0.60, 0.0, 1.0)
+				var s := u * u * (3.0 - 2.0 * u)
+				global_position = lean_pos.lerp(_hide_target_pos, s)
+				rotation.y = lerp_angle(lerp_angle(_hide_start_yaw, _hide_target_yaw, 0.45), _hide_target_yaw, s)
+				if nek:
+					nek.rotation.y = lerp_angle(nek.rotation.y, 0.0, s)
+				if head:
+					head.position.y = lerpf(_hide_target_head_y + 0.04, _hide_target_head_y, s) + sin(u * TAU) * 0.022
+					head.rotation.x = lerpf(deg_to_rad(-12.0), 0.0, s)
+				if eyes:
+					eyes.rotation.z = sin(u * TAU) * deg_to_rad(5.0)
+				if camera_3d and is_instance_valid(camera_3d):
+					camera_3d.fov = lerpf(_base_camera_fov, _base_camera_fov - 6.0, s)
+				_set_hide_vignette_amount(lerpf(0.35, 1.0, s))
+				_update_bed_crawl_fp_hands(u, true, true)
+		if _hide_transition_t >= 1.0:
+			_hide_state = HideState.HIDING
+			is_hiding = true
+			hide_mode = 2
+			if is_auth:
+				global_position = _hide_target_pos
+				rotation.y = _hide_target_yaw
+				if head:
+					head.position.y = _hide_target_head_y
+					head.rotation.x = 0.0
+				if eyes:
+					eyes.rotation.z = 0.0
+				if camera_3d and is_instance_valid(camera_3d):
+					camera_3d.fov = _base_camera_fov - 6.0
+				if fp_rig and is_instance_valid(fp_rig):
+					fp_rig.visible = false
+				_set_hide_vignette_amount(1.0)
+
+	elif _hide_state == HideState.HIDING:
+		if is_auth:
+			global_position = _hide_target_pos
+			if head:
+				head.position.y = _hide_target_head_y
+			_update_hiding_immersion(delta)
+
+	elif _hide_state == HideState.EXITING:
+		_hide_transition_t = minf(1.0, _hide_transition_t + delta / HIDE_EXIT_DURATION)
+		var out_edge := _hide_start_pos.lerp(_hide_exit_pos, 0.86)
+		if is_auth:
+			if _hide_transition_t < 0.58:
+				var u := clampf(_hide_transition_t / 0.58, 0.0, 1.0)
+				var s := u * u * (3.0 - 2.0 * u)
+				global_position = _hide_start_pos.lerp(out_edge, s)
+				if head:
+					head.position.y = _hide_start_head_y + sin(u * TAU) * 0.020
+				if eyes:
+					eyes.rotation.z = -sin(u * TAU) * deg_to_rad(4.5)
+				_set_hide_vignette_amount(lerpf(1.0, 0.35, s))
+				_update_bed_crawl_fp_hands(u, true, false)
+			else:
+				var u := clampf((_hide_transition_t - 0.58) / 0.42, 0.0, 1.0)
+				var s := u * u * (3.0 - 2.0 * u)
+				global_position = out_edge.lerp(_hide_exit_pos, s)
+				if head:
+					head.position.y = lerpf(_hide_start_head_y, 0.0, s)
+				if eyes:
+					eyes.rotation.z = lerpf(eyes.rotation.z, 0.0, s)
+				if camera_3d and is_instance_valid(camera_3d):
+					camera_3d.fov = lerpf(_base_camera_fov - 6.0, _base_camera_fov, s)
+				_set_hide_vignette_amount(lerpf(0.35, 0.0, s))
+				_update_bed_crawl_fp_hands(u, false, false)
+		if _hide_transition_t >= 1.0:
+			if is_auth:
+				global_position = _hide_exit_pos
+				if head:
+					head.position.y = 0.0
+				if eyes:
+					eyes.rotation.z = 0.0
+				if camera_3d and is_instance_valid(camera_3d):
+					camera_3d.fov = _base_camera_fov
+				_set_hide_vignette_amount(0.0)
+				_restore_interact_prompt_layout()
+			hiding_spot = null
+			is_hiding = false
+			hide_mode = 0
+			_hide_state = HideState.NONE
+			_hide_transition_t = 0.0
+			_hide_exit_pos = Vector3.ZERO
+			_pre_hide_pos = Vector3.ZERO
+			if standing_collision_shape:
+				standing_collision_shape.disabled = false
+			if crouching_collision_shape:
+				crouching_collision_shape.disabled = true
+			if fp_item_container and is_instance_valid(fp_item_container):
+				fp_item_container.visible = true
+			if fp_rig and is_instance_valid(fp_rig) and not is_in_cutscene and life_state == LifeState.ALIVE:
+				fp_rig.visible = is_auth
+				_update_fp_item_model()
+			if is_auth and mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
+				mobile_controls._check_platform_visibility()
+
+	_publish_sync_transforms()
+
+	if is_auth:
+		var show_exit := (_hide_state == HideState.HIDING)
+		var exit_txt := "Crawl Out"
+		if is_touch_ui and mobile_controls:
+			mobile_controls.set_drop_visible(false)
+			if mobile_controls.has_method("set_use_item_visible"):
+				mobile_controls.set_use_item_visible(false, "USE")
+			mobile_controls.set_interact_visible(show_exit, exit_txt)
+		if crosshair_ring:
+			crosshair_ring.visible = false
+		if interact_prompt_label:
+			if show_exit:
+				interact_prompt_label.anchor_left = 0.14 if is_touch_ui else 0.20
+				interact_prompt_label.anchor_right = 0.86 if is_touch_ui else 0.80
+				interact_prompt_label.anchor_top = 0.78 if is_touch_ui else 0.80
+				interact_prompt_label.anchor_bottom = 0.88 if is_touch_ui else 0.88
+				interact_prompt_label.add_theme_font_size_override("font_size", 25 if is_touch_ui else 14)
+				interact_prompt_label.add_theme_constant_override("outline_size", 5 if is_touch_ui else 4)
+				interact_prompt_label.text = exit_txt if is_touch_ui else ("[E] " + exit_txt)
+				interact_prompt_label.visible = true
+			else:
+				interact_prompt_label.visible = false
+
+
+func _update_hiding_immersion(delta: float) -> void:
+	var nearest_dist := INF
+	for node in get_tree().get_nodes_in_group("pontianak"):
+		if not (node is Node3D) or not is_instance_valid(node):
+			continue
+		if node.get("is_active") == false:
+			continue
+		nearest_dist = minf(nearest_dist, global_position.distance_to((node as Node3D).global_position))
+
+	var danger := clampf(1.0 - (nearest_dist / 14.0), 0.0, 1.0)
+	var pulse := 0.0
+	if danger > 0.05:
+		_hide_heartbeat_timer -= delta
+		var interval := lerpf(1.05, 0.42, danger)
+		if _hide_heartbeat_timer <= 0.0:
+			_hide_heartbeat_timer = interval
+			_play_hide_heartbeat(danger)
+		pulse = 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.001 * lerpf(4.0, 11.0, danger))
+	else:
+		_hide_heartbeat_timer = minf(_hide_heartbeat_timer, 0.25)
+
+	_set_hide_vignette_amount(1.0 + danger * 0.35 * pulse)
+
+
+func _restore_interact_prompt_layout() -> void:
+	if not interact_prompt_label or not is_instance_valid(interact_prompt_label):
+		return
+	var is_mob := _is_mobile_profile()
+	interact_prompt_label.anchor_left = 0.14 if is_mob else 0.20
+	interact_prompt_label.anchor_right = 0.86 if is_mob else 0.80
+	interact_prompt_label.anchor_top = 0.54 if is_mob else 0.55
+	interact_prompt_label.anchor_bottom = 0.65 if is_mob else 0.63
+	interact_prompt_label.visible = false
+
+
+func _ensure_hide_vignette() -> void:
+	if _hide_vignette_layer and is_instance_valid(_hide_vignette_layer):
+		return
+	var shader_code := """shader_type canvas_item;
+uniform float strength : hint_range(0.0, 1.5) = 0.0;
+
+void fragment() {
+	vec2 p = UV - vec2(0.5);
+	float ellip = length(vec2(p.x * 1.18, p.y * 1.08));
+	float mask = smoothstep(0.24, 0.72, ellip);
+	float alpha = clamp(mask * 0.86 * strength, 0.0, 0.92);
+	COLOR = vec4(0.01, 0.01, 0.015, alpha);
+}
+"""
+	var sh := Shader.new()
+	sh.code = shader_code
+	_hide_vignette_mat = ShaderMaterial.new()
+	_hide_vignette_mat.shader = sh
+
+	_hide_vignette_layer = CanvasLayer.new()
+	_hide_vignette_layer.name = "HideVignetteOverlay"
+	_hide_vignette_layer.layer = 16
+
+	_hide_vignette_rect = ColorRect.new()
+	_hide_vignette_rect.name = "HideVignette"
+	_hide_vignette_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hide_vignette_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hide_vignette_rect.material = _hide_vignette_mat
+	_hide_vignette_rect.visible = false
+	_hide_vignette_layer.add_child(_hide_vignette_rect)
+	add_child(_hide_vignette_layer)
+
+
+func _set_hide_vignette_amount(amount: float) -> void:
+	if amount <= 0.01:
+		if _hide_vignette_rect and is_instance_valid(_hide_vignette_rect):
+			_hide_vignette_rect.visible = false
+		return
+	_ensure_hide_vignette()
+	if _hide_vignette_rect and is_instance_valid(_hide_vignette_rect):
+		_hide_vignette_rect.visible = true
+	if _hide_vignette_mat:
+		_hide_vignette_mat.set_shader_parameter("strength", clampf(amount, 0.0, 1.4))
+
+
+func _play_hide_heartbeat(danger: float) -> void:
+	if not _hide_heartbeat_player or not is_instance_valid(_hide_heartbeat_player):
+		_hide_heartbeat_player = AudioStreamPlayer.new()
+		_hide_heartbeat_player.name = "HideHeartbeatAudio"
+		_hide_heartbeat_player.stream = _get_or_build_heartbeat_wav()
+		add_child(_hide_heartbeat_player)
+	_hide_heartbeat_player.volume_db = lerpf(-16.0, -3.5, danger)
+	_hide_heartbeat_player.pitch_scale = lerpf(0.92, 1.16, danger)
+	_hide_heartbeat_player.play()
+
+
+static func _get_or_build_heartbeat_wav() -> AudioStreamWAV:
+	if _cached_heartbeat_wav != null:
+		return _cached_heartbeat_wav
+	var rate := 16000
+	var dur := 0.34
+	var total := int(float(rate) * dur)
+	var data := PackedByteArray()
+	data.resize(total * 2)
+	for i: int in range(total):
+		var t := float(i) / float(rate)
+		var lub := sin(TAU * 48.0 * t) * exp(-t * 28.0) * 0.72
+		var dt2 := maxf(0.0, t - 0.14)
+		var dub := (sin(TAU * 42.0 * dt2) * exp(-dt2 * 30.0) * 0.52) if t >= 0.14 else 0.0
+		var s := clampf(lub + dub, -0.92, 0.92)
+		data.encode_s16(i * 2, int(s * 32767.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.data = data
+	_cached_heartbeat_wav = wav
 	return wav

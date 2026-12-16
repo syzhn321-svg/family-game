@@ -9,6 +9,7 @@ signal flashlight_pressed()
 signal crank_pressed()
 signal crank_held(active: bool)
 signal interact_pressed()
+signal interact_held(active: bool)
 signal drop_pressed()
 signal use_item_pressed()
 
@@ -94,6 +95,9 @@ func _ready() -> void:
 	if crank_button:
 		crank_button.button_down.connect(_on_crank_button_down)
 		crank_button.button_up.connect(_on_crank_button_up)
+	if interact_button:
+		interact_button.button_down.connect(_on_interact_button_down)
+		interact_button.button_up.connect(_on_interact_button_up)
 
 	if flashlight_button:
 		var fl_icon := _load_ui_icon(PATH_FLASHLIGHT_ICON)
@@ -127,23 +131,25 @@ func _check_platform_visibility() -> void:
 	layer = 60
 
 	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
+	var is_hiding_now: bool = (player_ref != null) and player_ref.has_method("is_under_bed_hiding") and bool(player_ref.is_under_bed_hiding())
 	var show_touch: bool = is_touch_active and not suppress_touch
+	var show_unhidden_touch: bool = show_touch and not is_hiding_now
 
 	# On-screen touch gameplay controls are only visible when touch controls are active
 	if joystick_area:
-		joystick_area.visible = show_touch
+		joystick_area.visible = show_unhidden_touch
 	if look_area:
 		look_area.visible = show_touch
 	if crouch_button:
-		crouch_button.visible = show_touch
+		crouch_button.visible = show_unhidden_touch
 	if settings_button:
 		settings_button.visible = show_touch
 	if interact_button:
 		interact_button.visible = show_touch and _external_interact_visible
 	if drop_button:
-		drop_button.visible = show_touch and _external_drop_visible
+		drop_button.visible = show_unhidden_touch and _external_drop_visible
 	if use_item_button:
-		use_item_button.visible = show_touch and _external_use_item_visible
+		use_item_button.visible = show_unhidden_touch and _external_use_item_visible
 	_layout_item_action_buttons()
 	var has_light: bool = (player_ref != null and player_ref.get("has_flashlight") == true)
 	var f_mode: String = str(player_ref.get("flashlight_mode")) if player_ref else ""
@@ -152,7 +158,7 @@ func _check_platform_visibility() -> void:
 	if flashlight_button:
 		flashlight_button.visible = show_touch and has_light and light_enabled and (f_mode != "disabled")
 	if crank_button:
-		crank_button.visible = show_touch and has_light and light_enabled and (f_mode == "crank") and slot_is_light
+		crank_button.visible = show_unhidden_touch and has_light and light_enabled and (f_mode == "crank") and slot_is_light
 
 	# Touch Controls Size options are only visible on mobile touch devices
 	if more_options_button:
@@ -619,23 +625,28 @@ func set_interact_visible(can_interact: bool, _unused: String = "") -> void:
 	_external_interact_visible = can_interact
 	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
 	if interact_button:
-		interact_button.visible = is_touch_active and not suppress_touch and can_interact
+		var now_vis := is_touch_active and not suppress_touch and can_interact
+		interact_button.visible = now_vis
+		if not now_vis:
+			interact_held.emit(false)
 
 
 func set_drop_visible(can_drop: bool) -> void:
 	_external_drop_visible = can_drop
 	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
+	var is_hiding_now: bool = (player_ref != null) and player_ref.has_method("is_under_bed_hiding") and bool(player_ref.is_under_bed_hiding())
 	if drop_button:
-		drop_button.visible = is_touch_active and not suppress_touch and can_drop
+		drop_button.visible = is_touch_active and not suppress_touch and not is_hiding_now and can_drop
 	_layout_item_action_buttons()
 
 
 func set_use_item_visible(can_use: bool, label_txt: String = "USE") -> void:
 	_external_use_item_visible = can_use
 	var suppress_touch: bool = (player_ref != null) and (bool(player_ref.get("is_in_cutscene")) or bool(player_ref.get("is_lockpicking")))
+	var is_hiding_now: bool = (player_ref != null) and player_ref.has_method("is_under_bed_hiding") and bool(player_ref.is_under_bed_hiding())
 	if use_item_button:
 		use_item_button.text = label_txt
-		use_item_button.visible = is_touch_active and not suppress_touch and can_use
+		use_item_button.visible = is_touch_active and not suppress_touch and not is_hiding_now and can_use
 	_layout_item_action_buttons()
 
 
@@ -1024,6 +1035,14 @@ func _on_btn_size_large_pressed() -> void:
 
 func _on_interact_button_pressed() -> void:
 	interact_pressed.emit()
+
+
+func _on_interact_button_down() -> void:
+	interact_held.emit(true)
+
+
+func _on_interact_button_up() -> void:
+	interact_held.emit(false)
 
 
 func _on_drop_button_pressed() -> void:

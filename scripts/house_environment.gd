@@ -14,6 +14,11 @@ const HOUSE_DECORATIONS_SCRIPT := preload("res://scripts/house_decorations.gd")
 const CELLAR_DOOR_SCRIPT := preload("res://scripts/cellar_door.gd")
 const ATTIC_DOOR_SCRIPT := preload("res://scripts/attic_door.gd")
 const HOUSE_DOOR_SCRIPT := preload("res://scripts/house_door.gd")
+const COMPOUND_GATE_SCRIPT := preload("res://scripts/compound_gate.gd")
+const GARAGE_CAR_SCRIPT := preload("res://scripts/garage_car.gd")
+const HIDING_SPOT_SCRIPT := preload("res://scripts/hiding_spot.gd")
+const SEARCHABLE_CONTAINER_SCRIPT := preload("res://scripts/searchable_container.gd")
+const STONE_WELL_SCRIPT := preload("res://scripts/stone_well.gd")
 
 static var _texture_cache: Dictionary = {}
 
@@ -50,8 +55,30 @@ var mat_door_wood_ext: StandardMaterial3D
 var mat_door_trim: StandardMaterial3D
 var mat_door_brass: StandardMaterial3D
 var mat_door_grille: StandardMaterial3D
+var mat_door_grille_white: StandardMaterial3D
 var mat_door_alu: StandardMaterial3D
 var mat_door_glass: StandardMaterial3D
+var mat_door_glass_tinted: StandardMaterial3D
+var mat_door_flower_glass: StandardMaterial3D
+var mat_door_green_int: StandardMaterial3D
+var mat_door_green_int_trim: StandardMaterial3D
+var mat_door_green_ext: StandardMaterial3D
+var mat_door_green_ext_trim: StandardMaterial3D
+var mat_door_cream: StandardMaterial3D
+var mat_door_cream_trim: StandardMaterial3D
+var mat_door_white: StandardMaterial3D
+var mat_door_white_trim: StandardMaterial3D
+var mat_door_pvc_blue: StandardMaterial3D
+var mat_door_pvc_blue_trim: StandardMaterial3D
+var mat_door_chrome: StandardMaterial3D
+var mat_door_fold_brown: StandardMaterial3D
+var mat_door_fold_brown_seam: StandardMaterial3D
+var mat_door_fold_cream: StandardMaterial3D
+var mat_door_fold_cream_seam: StandardMaterial3D
+var mat_door_bifold_white_frame: StandardMaterial3D
+var mat_door_bifold_white_panel: StandardMaterial3D
+var mat_door_curtain_blue: StandardMaterial3D
+var roadside_streetlights: Array = []
 
 # Compound Boundary Coordinates (Calculated with 10m setback from house)
 # House AABB: X [-7.98, 40.11], Z [-15.72, 23.55], Center (16.07, 3.91)
@@ -85,14 +112,100 @@ func build(main_node: Node3D) -> void:
 	_build_basement_cellar(main_node)
 	_build_attic_and_stairs(main_node)
 	_build_house_doors(main_node)
+	roadside_streetlights.clear()
 	_build_perimeter_brick_walls(main_node)
 	_build_path_and_road(main_node)
+	var front_gate := main_node.get_node_or_null("FrontMainGate")
+	if front_gate and front_gate.has_method("set_streetlights"):
+		front_gate.set_streetlights(roadside_streetlights)
 	_build_foliage(main_node)
 	_setup_mood_lighting(main_node)
 	# Build interior decorations and exterior structures if not already instanced in scene
 	if main_node.get_node_or_null("HouseFurniture") == null and main_node.get_node_or_null("DecorationsRoot") == null:
 		var dec = HOUSE_DECORATIONS_SCRIPT.new()
 		dec.build(main_node, home_node)
+	if main_node.get_node_or_null("GarageCar") == null:
+		var car := GARAGE_CAR_SCRIPT.new()
+		car.name = "GarageCar"
+		car.position = Vector3(43.9, 0.015, -10.2)
+		main_node.add_child(car)
+		car.setup()
+	_attach_slice3_interactables(main_node)
+
+
+func _attach_slice3_interactables(main_node: Node3D) -> void:
+	var furn_root := main_node.get_node_or_null("HouseFurniture")
+	if furn_root == null:
+		furn_root = main_node.get_node_or_null("DecorationsRoot")
+	if furn_root == null:
+		return
+
+	# 1. Wardrobe Hiding Spots (5)
+	var wardrobe_specs: Array[Dictionary] = [
+		{"path": "Room1_MasterBedroom/Wardrobe", "front_sign": 1.0},
+		{"path": "Room3_FloorMattressBedroom/Wardrobe", "front_sign": 1.0},
+		{"path": "Room5_11_BedroomSuite/SuiteWardrobe", "front_sign": 1.0},
+		{"path": "Room12_Bedroom/Wardrobe_12", "front_sign": -1.0},
+		{"path": "Room15_Bedroom/Wardrobe_15", "front_sign": -1.0},
+	]
+	for w_spec: Dictionary in wardrobe_specs:
+		var prop := furn_root.get_node_or_null(str(w_spec["path"])) as Node3D
+		if prop and prop.get_node_or_null("HidingSpot") == null:
+			var hs := HIDING_SPOT_SCRIPT.new()
+			hs.name = "HidingSpot"
+			prop.add_child(hs)
+			hs.setup(HIDING_SPOT_SCRIPT.SpotKind.WARDROBE, "Wardrobe", Vector3(1.5, 2.2, 1.5), Vector3(0.0, 1.1, 0.0), float(w_spec["front_sign"]))
+
+	# 2. Under-Bed Hiding Spots (4 raised frame beds)
+	var bed_specs: Array[Dictionary] = [
+		{"path": "Room1_MasterBedroom/MasterBed_King", "size": Vector3(2.2, 0.72, 2.35)},
+		{"path": "Room5_11_BedroomSuite/Bed_Queen_WindowSide", "size": Vector3(1.8, 0.72, 2.2)},
+		{"path": "Room13_GapBed/QueenBed_GapFill", "size": Vector3(1.85, 0.72, 2.25)},
+		{"path": "Room15_Bedroom/KingBed_15", "size": Vector3(2.2, 0.72, 2.35)},
+	]
+	for b_spec: Dictionary in bed_specs:
+		var prop := furn_root.get_node_or_null(str(b_spec["path"])) as Node3D
+		if prop and prop.get_node_or_null("HidingSpot") == null:
+			var hs := HIDING_SPOT_SCRIPT.new()
+			hs.name = "HidingSpot"
+			prop.add_child(hs)
+			hs.setup(HIDING_SPOT_SCRIPT.SpotKind.UNDER_BED, "Bed", b_spec["size"] as Vector3, Vector3(0.0, 0.36, 0.0))
+
+	# 3. Searchable Containers (9)
+	var container_specs: Array[Dictionary] = [
+		{"path": "Room1_MasterBedroom/Nightstand_Left", "id": "rm1_nightstand_l", "label": "Nightstand Drawer", "size": Vector3(0.75, 0.75, 0.72), "zoff": Vector3(0.0, 0.42, 0.0), "soff": Vector3(0.0, 0.60, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
+		{"path": "Room1_MasterBedroom/Nightstand_Right", "id": "rm1_nightstand_r", "label": "Nightstand Drawer", "size": Vector3(0.75, 0.75, 0.72), "zoff": Vector3(0.0, 0.42, 0.0), "soff": Vector3(0.0, 0.60, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
+		{"path": "Room1_MasterBedroom/VanityTable", "id": "rm1_vanity", "label": "Vanity Drawer", "size": Vector3(1.25, 0.88, 0.72), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.80, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
+		{"path": "Room5_11_BedroomSuite/StudyDesk", "id": "rm5_desk", "label": "Study Desk Drawer", "size": Vector3(1.35, 0.88, 0.80), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.80, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
+		{"path": "Room10_DiningRoom/CenterWallTabletop", "id": "rm10_sideboard", "label": "Sideboard Cabinet", "size": Vector3(0.95, 1.0, 2.2), "zoff": Vector3(0.0, 0.58, 0.0), "soff": Vector3(0.0, 0.94, 0.0), "dir": Vector3(1.0, 0.0, 0.0)},
+		{"path": "Room12_Bedroom/StudyDesk", "id": "rm12_desk", "label": "Study Desk Drawer", "size": Vector3(1.35, 0.88, 0.80), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.80, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
+		{"path": "Room15_Bedroom/Nightstand_15_Left", "id": "rm15_nightstand_l", "label": "Nightstand Drawer", "size": Vector3(0.75, 0.75, 0.72), "zoff": Vector3(0.0, 0.42, 0.0), "soff": Vector3(0.0, 0.60, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
+		{"path": "Room16_Kitchen/KitchenCounter_Main", "id": "rm16_kitchen", "label": "Kitchen Cabinet", "size": Vector3(1.10, 1.0, 1.8), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.94, 0.0), "dir": Vector3(-1.0, 0.0, 0.0)},
+		{"path": "Exterior_RoofedGarage/GarageWorkbench", "id": "garage_workbench", "label": "Garage Workbench Drawer", "size": Vector3(1.0, 1.0, 2.2), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.94, 0.0), "dir": Vector3(-1.0, 0.0, 0.0)},
+	]
+	for c_spec: Dictionary in container_specs:
+		var prop := furn_root.get_node_or_null(str(c_spec["path"])) as Node3D
+		if prop and prop.get_node_or_null("SearchableContainer") == null:
+			var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
+			sc.name = "SearchableContainer"
+			prop.add_child(sc)
+			sc.setup(
+				str(c_spec["id"]),
+				str(c_spec["label"]),
+				c_spec["size"] as Vector3,
+				c_spec["zoff"] as Vector3,
+				c_spec["soff"] as Vector3,
+				c_spec["dir"] as Vector3
+			)
+
+	# 4. Traditional Stone Well Bucket Crank (1)
+	if main_node.get_node_or_null("StoneWellCrank") == null:
+		var well_prop := furn_root.get_node_or_null("Exterior_TraditionalStoneWell")
+		var well_crank := STONE_WELL_SCRIPT.new()
+		well_crank.name = "StoneWellCrank"
+		well_crank.position = Vector3(-8.0, 0.0, 28.5)
+		main_node.add_child(well_crank)
+		well_crank.setup(well_prop)
 
 
 func _load_textures_and_materials() -> void:
@@ -138,7 +251,9 @@ func _load_textures_and_materials() -> void:
 
 	mat_wall = StandardMaterial3D.new()
 	mat_wall.albedo_texture = tex_wall
-	mat_wall.uv1_scale = Vector3(3.0, 3.0, 3.0)
+	mat_wall.uv1_triplanar = true
+	mat_wall.uv1_world_triplanar = true
+	mat_wall.uv1_scale = Vector3(0.42, 0.42, 0.42)
 	mat_wall.roughness = 0.88
 
 	mat_roof = StandardMaterial3D.new()
@@ -208,10 +323,15 @@ func _load_textures_and_materials() -> void:
 	mat_door_grille.metallic = 0.72
 	mat_door_grille.roughness = 0.42
 
+	mat_door_grille_white = StandardMaterial3D.new()
+	mat_door_grille_white.albedo_color = Color(0.90, 0.91, 0.89)
+	mat_door_grille_white.metallic = 0.18
+	mat_door_grille_white.roughness = 0.48
+
 	mat_door_alu = StandardMaterial3D.new()
-	mat_door_alu.albedo_color = Color(0.14, 0.14, 0.15)
-	mat_door_alu.metallic = 0.65
-	mat_door_alu.roughness = 0.38
+	mat_door_alu.albedo_color = Color(0.76, 0.78, 0.81)
+	mat_door_alu.metallic = 0.78
+	mat_door_alu.roughness = 0.28
 
 	mat_door_glass = StandardMaterial3D.new()
 	mat_door_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -219,6 +339,98 @@ func _load_textures_and_materials() -> void:
 	mat_door_glass.roughness = 0.24
 	mat_door_glass.metallic = 0.15
 	mat_door_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	mat_door_glass_tinted = StandardMaterial3D.new()
+	mat_door_glass_tinted.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_door_glass_tinted.albedo_color = Color(0.05, 0.06, 0.07, 0.74)
+	mat_door_glass_tinted.roughness = 0.16
+	mat_door_glass_tinted.metallic = 0.22
+	mat_door_glass_tinted.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	mat_door_flower_glass = StandardMaterial3D.new()
+	mat_door_flower_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_door_flower_glass.albedo_texture = _get_flower_glass_texture()
+	mat_door_flower_glass.albedo_color = Color(0.96, 0.99, 1.0, 1.0)
+	mat_door_flower_glass.uv1_scale = Vector3(2.0, 2.0, 1.0)
+	mat_door_flower_glass.roughness = 0.30
+	mat_door_flower_glass.metallic = 0.08
+	mat_door_flower_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	mat_door_green_int = StandardMaterial3D.new()
+	mat_door_green_int.albedo_color = Color(0.28, 0.45, 0.31)
+	mat_door_green_int.roughness = 0.60
+
+	mat_door_green_int_trim = StandardMaterial3D.new()
+	mat_door_green_int_trim.albedo_color = Color(0.20, 0.34, 0.23)
+	mat_door_green_int_trim.roughness = 0.64
+
+	mat_door_green_ext = StandardMaterial3D.new()
+	mat_door_green_ext.albedo_color = Color(0.20, 0.39, 0.25)
+	mat_door_green_ext.roughness = 0.58
+
+	mat_door_green_ext_trim = StandardMaterial3D.new()
+	mat_door_green_ext_trim.albedo_color = Color(0.14, 0.29, 0.18)
+	mat_door_green_ext_trim.roughness = 0.62
+
+	mat_door_cream = StandardMaterial3D.new()
+	mat_door_cream.albedo_color = Color(0.91, 0.87, 0.76)
+	mat_door_cream.roughness = 0.54
+
+	mat_door_cream_trim = StandardMaterial3D.new()
+	mat_door_cream_trim.albedo_color = Color(0.80, 0.75, 0.64)
+	mat_door_cream_trim.roughness = 0.58
+
+	mat_door_white = StandardMaterial3D.new()
+	mat_door_white.albedo_color = Color(0.91, 0.92, 0.90)
+	mat_door_white.roughness = 0.54
+
+	mat_door_white_trim = StandardMaterial3D.new()
+	mat_door_white_trim.albedo_color = Color(0.82, 0.84, 0.82)
+	mat_door_white_trim.roughness = 0.58
+
+	mat_door_pvc_blue = StandardMaterial3D.new()
+	mat_door_pvc_blue.albedo_color = Color(0.24, 0.49, 0.74)
+	mat_door_pvc_blue.roughness = 0.34
+
+	mat_door_pvc_blue_trim = StandardMaterial3D.new()
+	mat_door_pvc_blue_trim.albedo_color = Color(0.18, 0.38, 0.60)
+	mat_door_pvc_blue_trim.roughness = 0.38
+
+	mat_door_chrome = StandardMaterial3D.new()
+	mat_door_chrome.albedo_color = Color(0.84, 0.87, 0.90)
+	mat_door_chrome.metallic = 0.85
+	mat_door_chrome.roughness = 0.25
+
+	mat_door_fold_brown = StandardMaterial3D.new()
+	mat_door_fold_brown.albedo_color = Color(0.24, 0.14, 0.09)
+	mat_door_fold_brown.roughness = 0.42
+
+	mat_door_fold_brown_seam = StandardMaterial3D.new()
+	mat_door_fold_brown_seam.albedo_color = Color(0.14, 0.08, 0.05)
+	mat_door_fold_brown_seam.roughness = 0.50
+
+	mat_door_fold_cream = StandardMaterial3D.new()
+	mat_door_fold_cream.albedo_color = Color(0.86, 0.82, 0.73)
+	mat_door_fold_cream.roughness = 0.44
+
+	mat_door_fold_cream_seam = StandardMaterial3D.new()
+	mat_door_fold_cream_seam.albedo_color = Color(0.68, 0.63, 0.54)
+	mat_door_fold_cream_seam.roughness = 0.50
+
+	mat_door_bifold_white_frame = StandardMaterial3D.new()
+	mat_door_bifold_white_frame.albedo_color = Color(0.93, 0.94, 0.94)
+	mat_door_bifold_white_frame.metallic = 0.16
+	mat_door_bifold_white_frame.roughness = 0.36
+
+	mat_door_bifold_white_panel = StandardMaterial3D.new()
+	mat_door_bifold_white_panel.albedo_color = Color(0.89, 0.91, 0.92)
+	mat_door_bifold_white_panel.roughness = 0.44
+
+	mat_door_curtain_blue = StandardMaterial3D.new()
+	mat_door_curtain_blue.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_door_curtain_blue.albedo_color = Color(0.18, 0.52, 0.86, 0.82)
+	mat_door_curtain_blue.roughness = 0.24
+	mat_door_curtain_blue.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 
 func _get_texture(filename: String) -> Texture2D:
@@ -235,6 +447,56 @@ func _get_texture(filename: String) -> Texture2D:
 		tex = load(path)
 	if tex:
 		_texture_cache[filename] = tex
+	return tex
+
+
+func _get_flower_glass_texture() -> Texture2D:
+	if _texture_cache.has("flower_glass"):
+		return _texture_cache["flower_glass"]
+	var sz := 128
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var centers: Array[Vector2] = [
+		Vector2(0.5, 0.5),
+		Vector2(0.0, 0.0),
+		Vector2(1.0, 0.0),
+		Vector2(0.0, 1.0),
+		Vector2(1.0, 1.0),
+	]
+	for y in range(sz):
+		var v := (float(y) + 0.5) / float(sz)
+		for x in range(sz):
+			var u := (float(x) + 0.5) / float(sz)
+			var uv := Vector2(u, v)
+			# Subtle pebbled/hammered frosted glass grain
+			var pebble := 0.5 + 0.5 * sin(u * TAU * 12.0) * cos(v * TAU * 12.0)
+			var alpha := 0.40 + 0.08 * pebble
+			var shade := 0.80 + 0.06 * pebble
+
+			# Delicate diagonal frosted diamond lattice lines
+			var d1 := absf(fposmod(u + v, 0.5) - 0.25)
+			var d2 := absf(fposmod(u - v + 2.0, 0.5) - 0.25)
+			if minf(d1, d2) < 0.014:
+				alpha = maxf(alpha, 0.62)
+				shade = maxf(shade, 0.88)
+
+			# Embossed 5-petal Malaysian kaca bunga motif at center & tile corners
+			for c: Vector2 in centers:
+				var d: Vector2 = uv - c
+				var r: float = d.length()
+				if r < 0.27:
+					var ang := atan2(d.y, d.x)
+					var petal_r := 0.15 + 0.085 * cos(5.0 * ang)
+					if r <= petal_r:
+						var edge := clampf((petal_r - r) / 0.03, 0.0, 1.0)
+						alpha = lerpf(alpha, 0.78, edge)
+						shade = lerpf(shade, 0.95, edge)
+					if r < 0.045:
+						alpha = 0.88
+						shade = 0.99
+
+			img.set_pixel(x, y, Color(shade * 0.94, shade * 0.98, shade, alpha))
+	var tex := ImageTexture.create_from_image(img)
+	_texture_cache["flower_glass"] = tex
 	return tex
 
 
@@ -261,8 +523,14 @@ func _fix_house_structure(home_node: Node3D) -> void:
 				else:
 					mi.material_override = mat_wood
 			elif "Cube" in mi.name:
-				# Apply plastered wall material
-				mi.material_override = mat_wall
+				if mi.name == "Cube_001":
+					# Split giant perimeter shell mesh into 12 local chunks so Mobile renderer's
+					# 8-lights-per-mesh limit never drops room lights or flashlights.
+					if mi.mesh != null and wf.get_node_or_null("Cube_001_LitChunks") == null:
+						_build_cube_lit_chunks(wf, mi)
+					mi.material_override = mat_wall
+				else:
+					mi.material_override = mat_wall
 
 	# Clean up any stale tool-generated nodes on home_node before rebuilding
 	for old_h_name in ["back_door", "RoofStructure", "HouseLights"]:
@@ -484,7 +752,12 @@ func _add_wall_segment(body: StaticBody3D, center: Vector3, size: Vector3) -> vo
 
 
 func _build_main_gate(parent: Node3D, z_pos: float, left_x: float, right_x: float, gate_name: String, has_lights: bool) -> void:
-	var gate_root := Node3D.new()
+	var old_gate := parent.get_node_or_null(gate_name)
+	if old_gate:
+		parent.remove_child(old_gate)
+		old_gate.queue_free()
+
+	var gate_root := COMPOUND_GATE_SCRIPT.new()
 	gate_root.name = gate_name
 	parent.add_child(gate_root)
 
@@ -508,6 +781,7 @@ func _build_main_gate(parent: Node3D, z_pos: float, left_x: float, right_x: floa
 	gate_l.position = Vector3(left_x + 0.25, 0.05, z_pos)
 	gate_l.rotation_degrees.y = 0.0
 	gate_root.add_child(gate_l)
+	var col_l := _add_gate_leaf_collider(gate_l, leaf_w, leaf_h)
 
 	# Right Gate leaf hinged at right pillar, rotated 180 deg so it extends -X toward center
 	var gate_r := _create_iron_gate_leaf(leaf_w, leaf_h, leaf_thick)
@@ -515,6 +789,24 @@ func _build_main_gate(parent: Node3D, z_pos: float, left_x: float, right_x: floa
 	gate_r.position = Vector3(right_x - 0.25, 0.05, z_pos)
 	gate_r.rotation_degrees.y = 180.0
 	gate_root.add_child(gate_r)
+	var col_r := _add_gate_leaf_collider(gate_r, leaf_w, leaf_h)
+
+	gate_root.setup(has_lights, z_pos, left_x, right_x, gate_l, gate_r, col_l, col_r)
+
+
+func _add_gate_leaf_collider(leaf: Node3D, leaf_w: float, leaf_h: float) -> CollisionShape3D:
+	var body := StaticBody3D.new()
+	body.name = "LeafColliderBody"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	leaf.add_child(body)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(leaf_w, leaf_h, 0.12)
+	cs.shape = bs
+	cs.position = Vector3(leaf_w * 0.5, leaf_h * 0.5, 0.0)
+	body.add_child(cs)
+	return cs
 
 
 func _create_gate_pillar(parent: Node3D, pos: Vector3, size: Vector3, with_light: bool) -> void:
@@ -699,11 +991,17 @@ func _create_roadside_streetlight(parent: Node3D, pos: Vector3, cast_light: bool
 	var lamp := _create_box(Vector3(0.55, 0.18, 0.30), mat_metal_dark, Vector3(1.7, pole_h - 0.3, 0.0))
 	pole_root.add_child(lamp)
 
-	var bulb := _create_box(Vector3(0.38, 0.06, 0.20), mat_lamp_glow, Vector3(1.7, pole_h - 0.40, 0.0))
+	var bulb_mat := StandardMaterial3D.new()
+	bulb_mat.albedo_color = Color(0.18, 0.19, 0.21)
+	bulb_mat.emission_enabled = false
+	var bulb := _create_box(Vector3(0.38, 0.06, 0.20), bulb_mat, Vector3(1.7, pole_h - 0.40, 0.0))
+	bulb.name = "StreetBulb"
 	pole_root.add_child(bulb)
 
 	if cast_light:
 		var spot := SpotLight3D.new()
+		spot.name = "StreetSpot"
+		spot.visible = false
 		spot.position = Vector3(1.7, pole_h - 0.45, 0.0)
 		spot.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 		spot.light_color = Color(1.0, 0.88, 0.65)
@@ -716,6 +1014,8 @@ func _create_roadside_streetlight(parent: Node3D, pos: Vector3, cast_light: bool
 		spot.distance_fade_shadow = 24.0
 		spot.distance_fade_length = 10.0
 		pole_root.add_child(spot)
+
+	roadside_streetlights.append(pole_root)
 
 
 func _build_road_guardrails(body: StaticBody3D, road_len: float, road_x: float, road_z: float) -> void:
@@ -1250,31 +1550,63 @@ func _build_house_doors(parent: Node3D) -> void:
 		parent.remove_child(old)
 		old.queue_free()
 
+	# Hide obsolete static Room 2 & Room 8 props and trim garage roof flush with East wall (X = 40.05)
+	for furn_root_name in ["HouseFurniture", "DecorationsRoot"]:
+		var furn_root := parent.get_node_or_null(furn_root_name)
+		if furn_root:
+			var rm2 := furn_root.get_node_or_null("Room2_Bathroom")
+			if rm2:
+				for prop_name in ["ClothCurtainDoorway", "AccordionBiFoldDoor"]:
+					var static_prop := rm2.get_node_or_null(prop_name)
+					if static_prop:
+						if static_prop is Node3D:
+							static_prop.visible = false
+						_disable_all_colliders_recursive(static_prop)
+			var rm8 := furn_root.get_node_or_null("Room8_GuestLivingRoom")
+			if rm8:
+				var df := rm8.get_node_or_null("DoorFrame")
+				if df:
+					if df is Node3D:
+						df.visible = false
+					_disable_all_colliders_recursive(df)
+			var gar := furn_root.get_node_or_null("Exterior_RoofedGarage") as Node3D
+			if gar:
+				for ch in gar.get_children():
+					if ch is MeshInstance3D:
+						var r_mi := ch as MeshInstance3D
+						if r_mi.mesh is BoxMesh and r_mi.position.y > 2.5:
+							var bm := (r_mi.mesh as BoxMesh).duplicate() as BoxMesh
+							bm.size.x = 8.60
+							r_mi.mesh = bm
+							r_mi.position.x = 44.38 - gar.position.x
+
 	var doors_root := Node3D.new()
 	doors_root.name = "HouseDoors"
 	parent.add_child(doors_root)
 
 	var y_floor := 0.01
 
-	# --- 1. Two Wide Front Openings: Inner Sliding Glass + Outer Locked Sliding Iron Grille ---
-	_build_wide_sliding_exit(doors_root, "Ext_FrontLiving", 7.700, 12.967, -10.52, -11.12, y_floor, 3.102, 3, 1, 1.0)
-	_build_wide_sliding_exit(doors_root, "Ext_FrontGuest", 18.357, 25.039, -10.52, -11.12, y_floor, 3.256, 4, 1, -1.0)
+	# --- 1. Two Wide Front Openings: Inner Sliding Glass + Outer Locked White Sliding Grille ---
+	_build_wide_sliding_exit(doors_root, "Ext_FrontLiving", 7.700, 12.967, -10.52, -11.12, y_floor, 3.102, ["F", "<S", "S>", "F"], mat_door_grille_white, "key_grille_living", "Living Grille Key")
+	_build_wide_sliding_exit(doors_root, "Ext_FrontGuest", 18.357, 25.039, -10.52, -11.12, y_floor, 3.256, ["F", "<S", "S>", "F"], mat_door_grille_white, "key_grille_guest", "Guest Grille Key")
 
-	# --- 2. Three Standard Exterior Openings: Inner Unlocked Wood Door + Outer Locked Security Grille ---
-	_build_standard_double_exit(doors_root, "Ext_PorchSide", false, -13.533, -11.920, 27.42, 27.07, y_floor, 2.603, 1.0, -1.0, "Front Side Door")
-	_build_standard_double_exit(doors_root, "Ext_EastSide", false, -6.864, -5.252, 39.66, 40.05, y_floor, 2.603, -1.0, 1.0, "Garage Side Door")
-	_build_standard_double_exit(doors_root, "Ext_BackKitchen", true, 34.850, 36.463, 22.80, 23.42, y_floor, 2.603, 1.0, -1.0, "Back Door")
+	# --- 2. Three Standard Exterior Openings: Inner Door + Outer Locked Security Grille ---
+	_build_standard_double_exit(doors_root, "Ext_PorchSide", false, -13.533, -11.920, 27.42, 27.07, y_floor, 2.603, 1.0, -1.0, "Front Side Door", null, null, null, null, 0, false, "key_grille_porch", "Porch Side Key")
+	_build_standard_double_exit(doors_root, "Ext_EastSide", false, -6.864, -5.252, 39.66, 40.05, y_floor, 2.603, 1.0, -1.0, "Garage Side Door", mat_door_cream, mat_door_cream_trim, mat_door_grille_white, mat_door_flower_glass, 4, true, "key_grille_garage", "Garage Grille Key")
+	_build_standard_double_exit(doors_root, "Ext_BackKitchen", true, 34.850, 36.463, 22.80, 23.42, y_floor, 2.603, 1.0, -1.0, "Back Door", mat_door_green_ext, mat_door_green_ext_trim, mat_door_grille_white, mat_door_flower_glass, 4, false, "key_grille_kitchen", "Back Door Key")
 
-	# --- 3. Nine Standard Interior Room Wooden Swinging Doors (All Unlocked) ---
-	_build_interior_wood_door(doors_root, "Int_Room1_Master", false, -3.830, -2.217, 4.018, 0.28, y_floor, 2.603, -1.0)
+	# --- 3. Interior Ground-Floor Doors & Room 2 Doorways (All Unlocked) ---
+	_build_interior_wood_door(doors_root, "Int_Room1_Master", false, -3.830, -2.217, 4.018, 0.28, y_floor, 2.603, 1.0, mat_door_green_int, mat_door_green_int_trim, true)
 	_build_interior_wood_door(doors_root, "Int_Room3_Bedroom", false, 5.493, 7.106, 3.933, 0.43, y_floor, 2.603, -1.0)
 	_build_interior_wood_door(doors_root, "Int_Room5_Suite", false, 15.942, 17.554, 3.976, 0.31, y_floor, 2.603, -1.0)
-	_build_interior_wood_door(doors_root, "Int_Room4_Bath", false, 12.434, 14.047, -2.391, 0.38, y_floor, 2.603, -1.0)
-	_build_interior_wood_door(doors_root, "Int_BackLeft_Room", false, 16.377, 17.990, -2.391, 0.38, y_floor, 2.603, 1.0)
+	_build_interior_pvc_door(doors_root, "Int_Room4_Bath", false, 12.434, 14.047, -2.391, 0.38, y_floor, 2.603, -1.0, mat_door_pvc_blue, mat_door_pvc_blue_trim, mat_door_chrome, "Toilet Door")
+	_build_interior_pvc_door(doors_root, "Int_BackLeft_Room", false, 16.377, 17.990, -2.391, 0.38, y_floor, 2.603, 1.0, mat_door_pvc_blue, mat_door_pvc_blue_trim, mat_door_chrome, "Toilet Door", true)
 	_build_interior_wood_door(doors_root, "Int_Room12_West", false, 15.942, 17.554, 9.459, 0.33, y_floor, 2.603, 1.0)
-	_build_interior_wood_door(doors_root, "Int_Room12_East", false, 19.579, 21.191, 17.688, 0.56, y_floor, 2.603, -1.0)
-	_build_interior_wood_door(doors_root, "Int_Room14_Toilet", true, 18.456, 20.069, 18.366, 0.28, y_floor, 2.603, 1.0)
+	_build_interior_accordion_door(doors_root, "Int_Room12_East", false, 19.579, 21.191, 17.688, 0.56, y_floor, 2.603, mat_door_fold_brown, mat_door_fold_brown_seam, mat_door_fold_brown_seam, mat_door_fold_brown_seam, mat_door_brass, "Folding Door")
+	_build_interior_bifold_door(doors_root, "Int_Room14_Toilet", true, 18.456, 20.069, 18.366, 0.28, y_floor, 2.603, -1.0, mat_door_bifold_white_frame, mat_door_bifold_white_panel, mat_door_chrome, mat_door_chrome, "Toilet Door")
 	_build_interior_wood_door(doors_root, "Int_Room15_Bedroom", true, 22.949, 24.562, 15.408, 0.32, y_floor, 2.603, -1.0)
+	_build_interior_curtain_door(doors_root, "Int_Room2_Curtain", true, -2.190, -0.577, -0.919, 0.58, y_floor, 2.603, mat_door_curtain_blue, mat_door_chrome, mat_door_white, "Blue Curtain")
+	_build_interior_accordion_door(doors_root, "Int_Room2_BathDoor", false, 1.089, 2.702, 4.033, 0.26, y_floor, 2.603, mat_door_fold_cream, mat_door_fold_cream_seam, mat_door_fold_cream, mat_door_chrome, mat_door_chrome, "Toilet Folding Door")
 
 
 func _add_door_casing(container: Node3D, origin: Vector3, rot_y: float, total_w: float, total_h: float, wall_depth: float, jamb_w: float, header_h: float, mat: Material, with_sill: bool = false) -> Node3D:
@@ -1329,10 +1661,11 @@ func _build_fixed_glass_panel(parent: Node3D, panel_name: String, origin: Vector
 	body.add_child(_create_box(Vector3(rail, st_h, fd), mat_door_alu, Vector3(rail * 0.5, st_y, 0.0)))
 	body.add_child(_create_box(Vector3(rail, st_h, fd), mat_door_alu, Vector3(width - rail * 0.5, st_y, 0.0)))
 	body.add_child(_create_box(Vector3(width - rail * 2.0, 0.036, fd * 0.85), mat_door_alu, Vector3(width * 0.5, 1.02, 0.0)))
-	body.add_child(_create_box(Vector3(maxf(0.1, width - rail * 2.0), st_h, 0.014), mat_door_glass, Vector3(width * 0.5, st_y, 0.0)))
+	body.add_child(_create_box(Vector3(maxf(0.1, width - rail * 2.0), st_h, 0.014), mat_door_glass_tinted, Vector3(width * 0.5, st_y, 0.0)))
 
 
-func _build_fixed_grille_panel(parent: Node3D, panel_name: String, origin: Vector3, width: float, height: float) -> void:
+func _build_fixed_grille_panel(parent: Node3D, panel_name: String, origin: Vector3, width: float, height: float, grille_mat: Material = null) -> void:
+	var g_mat: Material = grille_mat if grille_mat != null else mat_door_grille
 	var body := StaticBody3D.new()
 	body.name = panel_name
 	body.position = origin
@@ -1350,21 +1683,22 @@ func _build_fixed_grille_panel(parent: Node3D, panel_name: String, origin: Vecto
 	var bar := 0.042
 	var bd := 0.040
 	var inner_h := maxf(0.2, height - bar * 2.0)
-	body.add_child(_create_box(Vector3(width, bar, bd), mat_door_grille, Vector3(width * 0.5, height - bar * 0.5, 0.0)))
-	body.add_child(_create_box(Vector3(width, bar, bd), mat_door_grille, Vector3(width * 0.5, bar * 0.5, 0.0)))
-	body.add_child(_create_box(Vector3(bar, inner_h, bd), mat_door_grille, Vector3(bar * 0.5, height * 0.5, 0.0)))
-	body.add_child(_create_box(Vector3(bar, inner_h, bd), mat_door_grille, Vector3(width - bar * 0.5, height * 0.5, 0.0)))
-	body.add_child(_create_box(Vector3(maxf(0.1, width - bar * 2.0), 0.035, bd * 0.85), mat_door_grille, Vector3(width * 0.5, 0.55, 0.0)))
-	body.add_child(_create_box(Vector3(maxf(0.1, width - bar * 2.0), 0.045, bd * 0.85), mat_door_grille, Vector3(width * 0.5, 1.05, 0.0)))
+	body.add_child(_create_box(Vector3(width, bar, bd), g_mat, Vector3(width * 0.5, height - bar * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(width, bar, bd), g_mat, Vector3(width * 0.5, bar * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(bar, inner_h, bd), g_mat, Vector3(bar * 0.5, height * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(bar, inner_h, bd), g_mat, Vector3(width - bar * 0.5, height * 0.5, 0.0)))
+	body.add_child(_create_box(Vector3(maxf(0.1, width - bar * 2.0), 0.035, bd * 0.85), g_mat, Vector3(width * 0.5, 0.55, 0.0)))
+	body.add_child(_create_box(Vector3(maxf(0.1, width - bar * 2.0), 0.045, bd * 0.85), g_mat, Vector3(width * 0.5, 1.05, 0.0)))
 
 	var span := maxf(0.2, width - bar * 2.0)
 	var n_bars := maxi(3, int(round(span / 0.14)) - 1)
 	var step := span / float(n_bars + 1)
 	for i in range(1, n_bars + 1):
-		body.add_child(_create_box(Vector3(0.022, inner_h, 0.022), mat_door_grille, Vector3(bar + float(i) * step, height * 0.5, 0.0)))
+		body.add_child(_create_box(Vector3(0.022, inner_h, 0.022), g_mat, Vector3(bar + float(i) * step, height * 0.5, 0.0)))
 
 
-func _build_wide_sliding_exit(parent: Node3D, exit_name: String, x_min: float, x_max: float, z_inner: float, z_outer: float, y_floor: float, y_top: float, num_panels: int, slide_panel_idx: int, slide_dir_x: float) -> void:
+func _build_wide_sliding_exit(parent: Node3D, exit_name: String, x_min: float, x_max: float, z_inner: float, z_outer: float, y_floor: float, y_top: float, panel_layout: Array, grille_mat: Material = null, grille_key_id: String = "", grille_key_label: String = "") -> void:
+	var g_mat: Material = grille_mat if grille_mat != null else mat_door_grille
 	var grp := Node3D.new()
 	grp.name = exit_name
 	parent.add_child(grp)
@@ -1377,32 +1711,52 @@ func _build_wide_sliding_exit(parent: Node3D, exit_name: String, x_min: float, x
 	var z_depth := absf(z_inner - z_outer) + 0.24
 	_add_door_casing(grp, Vector3(x_min, y_floor, z_center), 0.0, total_w, total_h, z_depth, jamb_w, header_h, mat_door_alu, true)
 
+	var num_panels := panel_layout.size()
 	var clear_w := total_w - jamb_w * 2.0
 	var panel_h := total_h - header_h - 0.025
 	var panel_y := y_floor + 0.025
 	var panel_w := clear_w / float(num_panels)
-	var slide_vec := Vector3(slide_dir_x * maxf(0.5, panel_w - 0.10), 0.0, 0.0)
+	var sliding_glasses: Array = []
+	var sliding_grilles: Array = []
 
 	for i in range(num_panels):
 		var px := x_min + jamb_w + float(i) * panel_w
-		if i == slide_panel_idx:
+		var code := str(panel_layout[i])
+		if code == "<S" or code == "S>":
+			var slide_dir_x := -1.0 if code == "<S" else 1.0
+			var slide_vec := Vector3(slide_dir_x * maxf(0.5, panel_w - 0.10), 0.0, 0.0)
 			var glass_door = HOUSE_DOOR_SCRIPT.new()
-			glass_door.name = exit_name + "_Glass"
+			glass_door.name = "%s_Glass_%d" % [exit_name, i]
 			glass_door.position = Vector3(px, panel_y, z_inner + 0.065)
 			grp.add_child(glass_door)
-			glass_door.setup_glass_slide(panel_w, panel_h, slide_vec, "Sliding Glass Door", mat_door_alu, mat_door_glass, mat_door_brass, false)
+			glass_door.setup_glass_slide(panel_w, panel_h, slide_vec, "Sliding Glass Door", mat_door_alu, mat_door_glass, mat_door_chrome, false)
+			sliding_glasses.append(glass_door)
 
 			var grille_door = HOUSE_DOOR_SCRIPT.new()
-			grille_door.name = exit_name + "_Grille"
+			grille_door.name = "%s_Grille_%d" % [exit_name, i]
 			grille_door.position = Vector3(px, panel_y, z_outer - 0.065)
 			grp.add_child(grille_door)
-			grille_door.setup_grille_slide(panel_w, panel_h, slide_vec, "Sliding Grille", mat_door_grille, mat_door_brass, true)
+			grille_door.setup_grille_slide(panel_w, panel_h, slide_vec, "Sliding Grille", g_mat, mat_door_brass, true)
+			if not grille_key_id.is_empty():
+				grille_door.configure_lock(grille_key_id, grille_key_label, false)
+			sliding_grilles.append(grille_door)
 		else:
 			_build_fixed_glass_panel(grp, "%s_FixedGlass_%d" % [exit_name, i], Vector3(px, panel_y, z_inner), panel_w, panel_h)
-			_build_fixed_grille_panel(grp, "%s_FixedGrille_%d" % [exit_name, i], Vector3(px, panel_y, z_outer), panel_w, panel_h)
+			_build_fixed_grille_panel(grp, "%s_FixedGrille_%d" % [exit_name, i], Vector3(px, panel_y, z_outer), panel_w, panel_h, g_mat)
+
+	if sliding_glasses.size() == 2:
+		sliding_glasses[0].paired_door = sliding_glasses[1]
+		sliding_glasses[1].paired_door = sliding_glasses[0]
+	if sliding_grilles.size() == 2:
+		sliding_grilles[0].paired_door = sliding_grilles[1]
+		sliding_grilles[1].paired_door = sliding_grilles[0]
 
 
-func _build_standard_double_exit(parent: Node3D, exit_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_inner: float, wall_outer: float, y_floor: float, y_top: float, inner_swing_dir: float, outer_swing_dir: float, door_label: String) -> void:
+func _build_standard_double_exit(parent: Node3D, exit_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_inner: float, wall_outer: float, y_floor: float, y_top: float, inner_swing_dir: float, outer_swing_dir: float, door_label: String, wood_mat: Material = null, trim_mat: Material = null, grille_mat: Material = null, glass_mat: Material = null, glass_lites: int = 0, hinge_at_max: bool = false, grille_key_id: String = "", grille_key_label: String = "") -> void:
+	var w_mat: Material = wood_mat if wood_mat != null else mat_door_wood_ext
+	var t_mat: Material = trim_mat if trim_mat != null else mat_door_trim
+	var g_mat: Material = grille_mat if grille_mat != null else mat_door_grille
+
 	var grp := Node3D.new()
 	grp.name = exit_name
 	parent.add_child(grp)
@@ -1416,28 +1770,34 @@ func _build_standard_double_exit(parent: Node3D, exit_name: String, is_z_wall: b
 	var wall_depth := absf(wall_outer - wall_inner) + 0.12
 
 	var casing_pos := Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
-	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth, jamb_w, header_h, mat_door_trim, false)
+	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth, jamb_w, header_h, t_mat, false)
 
 	var leaf_w := total_w - jamb_w * 2.0
 	var leaf_h := total_h - header_h
-	var hinge_span := span_min + jamb_w
+	var leaf_rot_y: float = (PI if hinge_at_max else 0.0) if is_z_wall else ((PI * 0.5) if hinge_at_max else (-PI * 0.5))
+	var hinge_span: float = (span_max - jamb_w) if hinge_at_max else (span_min + jamb_w)
 
 	var wood_door = HOUSE_DOOR_SCRIPT.new()
 	wood_door.name = exit_name + "_Wood"
 	wood_door.position = Vector3(hinge_span, y_floor, wall_inner) if is_z_wall else Vector3(wall_inner, y_floor, hinge_span)
-	wood_door.rotation.y = rot_y
+	wood_door.rotation.y = leaf_rot_y
 	grp.add_child(wood_door)
-	wood_door.setup_wood_swing(leaf_w, leaf_h, inner_swing_dir, door_label, mat_door_wood_ext, mat_door_trim, mat_door_brass, false)
+	wood_door.setup_wood_swing(leaf_w, leaf_h, inner_swing_dir, door_label, w_mat, t_mat, mat_door_brass, false, glass_mat, glass_lites)
 
 	var grille_door = HOUSE_DOOR_SCRIPT.new()
 	grille_door.name = exit_name + "_Grille"
 	grille_door.position = Vector3(hinge_span, y_floor, wall_outer) if is_z_wall else Vector3(wall_outer, y_floor, hinge_span)
-	grille_door.rotation.y = rot_y
+	grille_door.rotation.y = leaf_rot_y
 	grp.add_child(grille_door)
-	grille_door.setup_grille_swing(leaf_w, leaf_h, outer_swing_dir, "Security Grille", mat_door_grille, mat_door_brass, true)
+	grille_door.setup_grille_swing(leaf_w, leaf_h, outer_swing_dir, "Security Grille", g_mat, mat_door_brass, true)
+	if not grille_key_id.is_empty():
+		grille_door.configure_lock(grille_key_id, grille_key_label, false)
 
 
-func _build_interior_wood_door(parent: Node3D, door_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_center: float, wall_depth: float, y_floor: float, y_top: float, swing_dir: float) -> void:
+func _build_interior_wood_door(parent: Node3D, door_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_center: float, wall_depth: float, y_floor: float, y_top: float, swing_dir: float, wood_mat: Material = null, trim_mat: Material = null, hinge_at_max: bool = false) -> void:
+	var w_mat: Material = wood_mat if wood_mat != null else mat_door_wood_int
+	var t_mat: Material = trim_mat if trim_mat != null else mat_door_trim
+
 	var grp := Node3D.new()
 	grp.name = door_name
 	parent.add_child(grp)
@@ -1449,7 +1809,61 @@ func _build_interior_wood_door(parent: Node3D, door_name: String, is_z_wall: boo
 	var rot_y := 0.0 if is_z_wall else -PI * 0.5
 
 	var casing_pos := Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
-	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth + 0.04, jamb_w, header_h, mat_door_trim, false)
+	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth + 0.04, jamb_w, header_h, t_mat, false)
+
+	var leaf_w := total_w - jamb_w * 2.0
+	var leaf_h := total_h - header_h
+	var leaf_rot_y: float = (PI if hinge_at_max else 0.0) if is_z_wall else ((PI * 0.5) if hinge_at_max else (-PI * 0.5))
+	var hinge_span: float = (span_max - jamb_w) if hinge_at_max else (span_min + jamb_w)
+
+	var door = HOUSE_DOOR_SCRIPT.new()
+	door.name = door_name + "_Leaf"
+	door.position = Vector3(hinge_span, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, hinge_span)
+	door.rotation.y = leaf_rot_y
+	grp.add_child(door)
+	door.setup_wood_swing(leaf_w, leaf_h, swing_dir, "Door", w_mat, t_mat, mat_door_brass, false)
+
+
+func _build_interior_pvc_door(parent: Node3D, door_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_center: float, wall_depth: float, y_floor: float, y_top: float, swing_dir: float, pvc_mat: Material, frame_mat: Material, handle_mat: Material, label_txt: String = "Toilet Door", hinge_at_max: bool = false) -> void:
+	var grp := Node3D.new()
+	grp.name = door_name
+	parent.add_child(grp)
+
+	var total_w := span_max - span_min
+	var total_h := y_top - y_floor
+	var jamb_w := 0.075
+	var header_h := 0.085
+	var rot_y := 0.0 if is_z_wall else -PI * 0.5
+
+	var casing_pos := Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
+	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth + 0.04, jamb_w, header_h, frame_mat, false)
+
+	var leaf_w := total_w - jamb_w * 2.0
+	var leaf_h := total_h - header_h
+	var leaf_rot_y: float = (PI if hinge_at_max else 0.0) if is_z_wall else ((PI * 0.5) if hinge_at_max else (-PI * 0.5))
+	var hinge_span: float = (span_max - jamb_w) if hinge_at_max else (span_min + jamb_w)
+
+	var door = HOUSE_DOOR_SCRIPT.new()
+	door.name = door_name + "_Leaf"
+	door.position = Vector3(hinge_span, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, hinge_span)
+	door.rotation.y = leaf_rot_y
+	grp.add_child(door)
+	door.setup_pvc_swing(leaf_w, leaf_h, swing_dir, label_txt, pvc_mat, frame_mat, handle_mat, false)
+
+
+func _build_interior_accordion_door(parent: Node3D, door_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_center: float, wall_depth: float, y_floor: float, y_top: float, slat_mat: Material, seam_mat: Material, casing_mat: Material, track_mat: Material, handle_mat: Material, label_txt: String = "Folding Door") -> void:
+	var grp := Node3D.new()
+	grp.name = door_name
+	parent.add_child(grp)
+
+	var total_w := span_max - span_min
+	var total_h := y_top - y_floor
+	var jamb_w := 0.07
+	var header_h := 0.085
+	var rot_y := 0.0 if is_z_wall else -PI * 0.5
+
+	var casing_pos := Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
+	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth + 0.04, jamb_w, header_h, casing_mat, false)
 
 	var leaf_w := total_w - jamb_w * 2.0
 	var leaf_h := total_h - header_h
@@ -1460,7 +1874,106 @@ func _build_interior_wood_door(parent: Node3D, door_name: String, is_z_wall: boo
 	door.position = Vector3(hinge_span, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, hinge_span)
 	door.rotation.y = rot_y
 	grp.add_child(door)
-	door.setup_wood_swing(leaf_w, leaf_h, swing_dir, "Door", mat_door_wood_int, mat_door_trim, mat_door_brass, false)
+	door.setup_accordion_fold(leaf_w, leaf_h, label_txt, slat_mat, seam_mat, track_mat, handle_mat, false)
+
+
+func _build_interior_bifold_door(parent: Node3D, door_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_center: float, wall_depth: float, y_floor: float, y_top: float, swing_dir: float, frame_mat: Material, panel_mat: Material, track_mat: Material, handle_mat: Material, label_txt: String = "Toilet Door") -> void:
+	var grp := Node3D.new()
+	grp.name = door_name
+	parent.add_child(grp)
+
+	var total_w := span_max - span_min
+	var total_h := y_top - y_floor
+	var jamb_w := 0.07
+	var header_h := 0.085
+	var rot_y := 0.0 if is_z_wall else -PI * 0.5
+
+	var casing_pos := Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
+	_add_door_casing(grp, casing_pos, rot_y, total_w, total_h, wall_depth + 0.04, jamb_w, header_h, frame_mat, false)
+
+	var leaf_w := total_w - jamb_w * 2.0
+	var leaf_h := total_h - header_h
+	var hinge_span := span_min + jamb_w
+
+	var door = HOUSE_DOOR_SCRIPT.new()
+	door.name = door_name + "_Leaf"
+	door.position = Vector3(hinge_span, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, hinge_span)
+	door.rotation.y = rot_y
+	grp.add_child(door)
+	door.setup_bifold_door(leaf_w, leaf_h, swing_dir, label_txt, frame_mat, panel_mat, track_mat, handle_mat, false)
+
+
+func _build_interior_curtain_door(parent: Node3D, door_name: String, is_z_wall: bool, span_min: float, span_max: float, wall_center: float, _wall_depth: float, y_floor: float, y_top: float, curtain_mat: Material, rod_mat: Material, ring_mat: Material, label_txt: String = "Blue Curtain") -> void:
+	var grp := Node3D.new()
+	grp.name = door_name
+	parent.add_child(grp)
+
+	var total_w := span_max - span_min
+	var total_h := y_top - y_floor
+	var rot_y := 0.0 if is_z_wall else -PI * 0.5
+
+	var door = HOUSE_DOOR_SCRIPT.new()
+	door.name = door_name + "_Leaf"
+	door.position = Vector3(span_min, y_floor, wall_center) if is_z_wall else Vector3(wall_center, y_floor, span_min)
+	door.rotation.y = rot_y
+	grp.add_child(door)
+	door.setup_plastic_curtain(total_w, total_h, label_txt, curtain_mat, rod_mat, ring_mat)
+
+
+func _build_cube_lit_chunks(wf: Node, cube_mi: MeshInstance3D) -> void:
+	if cube_mi.mesh == null or cube_mi.mesh.get_surface_count() == 0:
+		return
+	var mdt := MeshDataTool.new()
+	if mdt.create_from_surface(cube_mi.mesh, 0) != OK:
+		return
+
+	var cols := 4
+	var rows := 3
+	var builders: Array[SurfaceTool] = []
+	var has_tris: Array[bool] = []
+	for idx: int in range(cols * rows):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		builders.append(st)
+		has_tris.append(false)
+
+	for f: int in range(mdt.get_face_count()):
+		var i0 := mdt.get_face_vertex(f, 0)
+		var i1 := mdt.get_face_vertex(f, 1)
+		var i2 := mdt.get_face_vertex(f, 2)
+		var v0 := mdt.get_vertex(i0)
+		var v1 := mdt.get_vertex(i1)
+		var v2 := mdt.get_vertex(i2)
+		var cx := (v0.x + v1.x + v2.x) / 3.0
+		var cz := (v0.z + v1.z + v2.z) / 3.0
+		var gx := clampi(int(((cx + 1.0) * 0.5) * float(cols)), 0, cols - 1)
+		var gz := clampi(int(((cz + 1.0) * 0.5) * float(rows)), 0, rows - 1)
+		var cell := gz * cols + gx
+		has_tris[cell] = true
+		var st := builders[cell]
+		for vi: int in [i0, i1, i2]:
+			st.set_normal(mdt.get_vertex_normal(vi))
+			st.set_uv(mdt.get_vertex_uv(vi))
+			st.add_vertex(mdt.get_vertex(vi))
+
+	var chunks_root := Node3D.new()
+	chunks_root.name = "Cube_001_LitChunks"
+	chunks_root.transform = cube_mi.transform
+	wf.add_child(chunks_root)
+
+	for cell: int in range(cols * rows):
+		if not has_tris[cell]:
+			continue
+		var chunk_mesh := builders[cell].commit()
+		if chunk_mesh:
+			var chunk_mi := MeshInstance3D.new()
+			chunk_mi.name = "Chunk_%d_%d" % [cell % cols, cell / cols]
+			chunk_mi.mesh = chunk_mesh
+			chunk_mi.material_override = mat_wall
+			chunks_root.add_child(chunk_mi)
+
+	# Keep cube_mi node and its child StaticBody3D collision intact while rendering the chunked meshes.
+	cube_mi.mesh = null
 
 
 func _create_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:

@@ -223,11 +223,7 @@ func _build_room_2_bathroom(parent: Node3D) -> void:
 	r.name = "Room2_Bathroom"
 	parent.add_child(r)
 
-	# 1. Foldable / Bi-Fold Accordion Door to Living Room 6 (at X ≈ 1.2m, Z ≈ 1.7m)
-	_create_accordion_bifold_door(r, Vector3(1.18, FLOOR_Y, 1.7), 0.95, 2.05, 90.0)
-
-	# 2. Doorway from Master Bedroom 1 with Hanging Cloth Curtain (at X ≈ -1.5m, Z ≈ -0.5m)
-	_create_curtain_doorway(r, Vector3(-1.5, FLOOR_Y, -0.6), 1.0, 2.1, 0.0)
+	# Interactive D1 (blue swipe curtain) & D2 (cream folding toilet door) are built by HouseEnvironment._build_house_doors()
 
 	# Toilet Bowl with water tank
 	_create_toilet(r, Vector3(-3.8, FLOOR_Y, 2.5), 90.0)
@@ -337,9 +333,6 @@ func _build_room_8_guest_living_room(parent: Node3D) -> void:
 
 	# Coffee table between sofas
 	_create_furniture_prop(r, "GuestCoffeeTable_8", Vector3(33.8, FLOOR_Y, -7.5), Vector3(0.65, 0.45, 1.0), mat_wood_dark)
-
-	# Exterior door leading into the roofed garage on east wall (X ≈ 36.5m, Z ≈ -7.0m)
-	_create_interior_door_frame(r, Vector3(36.5, FLOOR_Y, -7.1), 1.0, 2.1, 90.0)
 
 
 # ==============================================================================
@@ -490,7 +483,7 @@ func _build_roofed_garage(parent: Node3D) -> void:
 
 	# 3. Slanted Garage Awning Roof Structure
 	# Slopes from house connection (Y ≈ 3.4m) down to outer pillars (Y ≈ 2.8m)
-	var roof_mesh := _create_box(g, Vector3(w + 0.6, 0.14, d + 0.6), mat_corrugated_roof, Vector3(mid_x, 3.15, mid_z), false)
+	var roof_mesh := _create_box(g, Vector3(8.60, 0.14, d + 0.6), mat_corrugated_roof, Vector3(44.38, 3.15, mid_z), false)
 	roof_mesh.rotation_degrees.z = 3.6  # Slanted slope toward east
 
 	# 4. Garage accessories (workbench, tyre stacks, shelving)

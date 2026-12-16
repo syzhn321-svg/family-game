@@ -15,25 +15,47 @@ const CHASE_RAMP_SPEED: float = 2.55   # Punishes open-hallway kiting on uninter
 const CHASE_BURST_DURATION: float = 3.0
 const CHASE_LOS_RAMP_DELAY: float = 3.5
 const CHASE_LOS_RAMP_DURATION: float = 2.5
-const SIGHT_RANGE: float = 15.0
-const DARK_CROUCH_SIGHT_RANGE: float = 4.5
-const CLOSE_SENSE_RANGE: float = 1.5
-const FOV_COS_HALF_ANGLE: float = 0.25  # ~151 deg total forward vision cone
+const SIGHT_RANGE: float = 18.0
+const DARK_CROUCH_SIGHT_RANGE: float = 5.5
+const CLOSE_SENSE_RANGE: float = 2.6
+const DARK_CROUCH_CLOSE_RANGE: float = 1.5
+const FOV_COS_HALF_ANGLE: float = 0.15  # ~163 deg total forward vision cone (180 deg when flashlight is on)
 const NOISE_HEAR_RANGE: float = 16.0
 const LOSE_TARGET_TIME: float = 4.0
-const SPOT_TELEGRAPH_TIME: float = 0.65
+const SPOT_TELEGRAPH_TIME: float = 0.45
 const CATCH_DISTANCE: float = 1.35
 
-const WAYPOINTS: Array[Vector3] = [
-	Vector3(37.5, 0.2, 27.0),   # Backyard near barn
-	Vector3(24.0, 0.2, 24.0),   # Backyard center
+const OUTSIDE_WAYPOINTS: Array[Vector3] = [
+	Vector3(24.0, 0.2, 26.5),   # Backyard center (clear west of barn)
 	Vector3(16.0, 0.2, 29.0),   # Back gate path
-	Vector3(6.0, 0.2, 18.0),    # Left yard / well side
-	Vector3(12.0, 0.2, 3.5),    # Living area inside house
-	Vector3(22.0, 0.2, -4.0),   # Dining / front hall
-	Vector3(16.0, 0.2, -16.0),  # Front yard inside gate
-	Vector3(38.0, 0.2, -10.0),  # Garage side
+	Vector3(-3.0, 0.2, 26.5),   # Back-left yard / stone well side
+	Vector3(-12.5, 0.2, 5.0),   # West side yard corridor
+	Vector3(10.33, 0.2, -13.0), # Outside front living sliding door
+	Vector3(16.0, 0.2, -21.0),  # Front yard inside gate
+	Vector3(21.70, 0.2, -13.0), # Outside front guest sliding door
+	Vector3(42.0, 0.2, -18.0),  # Garage driveway apron (north of Evo X)
+	Vector3(46.5, 0.2, 8.0),    # East side yard corridor
+	Vector3(35.66, 0.2, 24.7),  # Outside back kitchen door (clear north of barn)
 ]
+
+const INDOOR_WAYPOINTS: Array[Vector3] = [
+	Vector3(12.0, 0.2, 3.5),    # Living Room 6 center
+	Vector3(6.5, 0.2, 11.2),    # Central hallway
+	Vector3(22.0, 0.2, -4.0),   # Dining / front hall
+	Vector3(24.5, 0.2, 12.0),   # South-east hallway
+	Vector3(34.5, 0.2, 18.0),   # Kitchen
+	Vector3(16.5, 0.2, 6.0),    # Living / Dining divider
+]
+
+const EXTERIOR_PORTALS: Array[Dictionary] = [
+	{"name": "Ext_FrontLiving", "outside": Vector3(10.33, 0.2, -12.6), "inside": Vector3(10.33, 0.2, -9.0)},
+	{"name": "Ext_FrontGuest", "outside": Vector3(21.70, 0.2, -12.6), "inside": Vector3(21.70, 0.2, -9.0)},
+	{"name": "Ext_PorchSide", "outside": Vector3(25.5, 0.2, -12.73), "inside": Vector3(29.0, 0.2, -12.73)},
+	{"name": "Ext_EastSide", "outside": Vector3(41.6, 0.2, -6.06), "inside": Vector3(38.1, 0.2, -6.06)},
+	{"name": "Ext_BackKitchen", "outside": Vector3(35.66, 0.2, 24.9), "inside": Vector3(35.66, 0.2, 21.3)},
+]
+
+const WAYPOINTS: Array[Vector3] = OUTSIDE_WAYPOINTS
 
 @export var is_active: bool = false
 @export var is_chasing: bool = false
@@ -71,12 +93,28 @@ var _investigate_pos: Vector3 = Vector3.ZERO
 var _has_investigate_pos: bool = false
 var _catch_cooldown: float = 0.0
 var _net_sync_accum: float = 0.0
+var _compromised_hiders: Dictionary = {}
+var _last_chase_los_time: float = -99.0
+var _last_seen_player_time: Dictionary = {}
+var _was_hiding_prev: Dictionary = {}
+
+var _astar: AStar3D = null
+var _nav_path: PackedVector3Array = PackedVector3Array()
+var _nav_path_idx: int = 0
+var _nav_repath_timer: float = 0.0
+var _nav_last_goal: Vector3 = Vector3.INF
+var _portal_edge_ids: Dictionary = {}
+var _stuck_timer: float = 0.0
+var _stuck_anchor: Vector3 = Vector3.ZERO
+var _stuck_sidestep_dir: float = 1.0
 
 
 func _ready() -> void:
 	add_to_group("pontianak")
 	collision_layer = 0
 	collision_mask = 1  # Collide with walls/ground only, not players
+	_init_nav_graph()
+	_stuck_anchor = global_position
 	_build_visual_model()
 	_setup_audio()
 	set_active(is_active)
@@ -98,10 +136,19 @@ func reset_to_roam() -> void:
 	chase_target_peer_id = 0
 	_has_investigate_pos = false
 	_catch_cooldown = 2.0
+	_compromised_hiders.clear()
+	_last_chase_los_time = -99.0
+	_last_seen_player_time.clear()
+	_was_hiding_prev.clear()
+	_nav_path.clear()
+	_nav_path_idx = 0
+	_nav_repath_timer = 0.0
+	_stuck_timer = 0.0
 	_set_chasing(false)
 	if not WAYPOINTS.is_empty():
 		_waypoint_idx = 0
 		global_position = WAYPOINTS[0]
+		_stuck_anchor = global_position
 
 
 func alert_to_noise(world_pos: Vector3, strength: float = 1.0) -> void:
@@ -135,7 +182,24 @@ func _physics_process(delta: float) -> void:
 			_sync_state.rpc(global_position, rotation.y, is_chasing, is_active, chase_target_peer_id)
 
 
+func _is_player_fully_hiding(p: Node) -> bool:
+	if p == null or not is_instance_valid(p):
+		return false
+	var hm := int(p.get("hide_mode")) if p.get("hide_mode") != null else 0
+	if hm == 3:
+		return false
+	if hm == 2:
+		return bool(p.get("is_hiding"))
+	var spot := p.get("hiding_spot") as Node
+	if spot != null and is_instance_valid(spot) and spot.has_method("is_wardrobe_closed"):
+		return bool(spot.is_wardrobe_closed()) and bool(p.get("is_hiding"))
+	if hm == 1:
+		return false
+	return bool(p.get("is_hiding"))
+
+
 func _run_ai(delta: float) -> void:
+	_nav_repath_timer = maxf(0.0, _nav_repath_timer - delta)
 	var players := get_tree().get_nodes_in_group("players")
 	if players.is_empty():
 		var p_root := get_tree().current_scene.get_node_or_null("Players")
@@ -146,6 +210,16 @@ func _run_ai(delta: float) -> void:
 
 	var seen_player: Node3D = null
 	var best_dist := INF
+	var self_inside := is_point_inside_house(global_position)
+	var open_portals := get_open_exterior_portals()
+	_sync_portal_edges(open_portals)
+	if self_inside:
+		_push_open_nearby_interior_doors()
+
+	if is_chasing and is_instance_valid(_target_player):
+		var t_hiding := _is_player_fully_hiding(_target_player)
+		if not t_hiding and _has_line_of_sight(_target_player):
+			_last_chase_los_time = _hover_time
 
 	for p in players:
 		if not (p is Node3D) or not is_instance_valid(p):
@@ -156,20 +230,53 @@ func _run_ai(delta: float) -> void:
 			continue
 		var d := global_position.distance_to(p.global_position)
 		var p_noise: float = float(p.get("noise_level")) if p.get("noise_level") != null else 0.0
+		var pid := _resolve_player_peer_id(p)
+		var p_hiding := _is_player_fully_hiding(p)
+		var prev_hiding := bool(_was_hiding_prev.get(pid, false))
+		_was_hiding_prev[pid] = p_hiding
+		var spot := p.get("hiding_spot") as Node
+		var spot_front: Vector3 = (p as Node3D).global_position
+		if spot and is_instance_valid(spot) and spot.has_method("get_front_stand_world_pos"):
+			spot_front = spot.get_front_stand_world_pos()
 
-		# Hearing loud players (running, hand-cranking, loud VoIP)
-		if p_noise >= 0.65 and d <= NOISE_HEAR_RANGE * p_noise:
-			_investigate_pos = p.global_position
-			_has_investigate_pos = true
+		if not p_hiding:
+			_compromised_hiders.erase(pid)
+			# Hearing loud players (running, hand-cranking, loud VoIP)
+			if p_noise >= 0.65 and d <= NOISE_HEAR_RANGE * p_noise:
+				_set_investigate_target(p.global_position, self_inside, open_portals)
+		else:
+			if not prev_hiding:
+				var last_seen_t: float = float(_last_seen_player_time.get(pid, -99.0))
+				var recently_seen := (_hover_time - last_seen_t) <= 1.25
+				var saw_entering := d <= SIGHT_RANGE and _has_line_of_sight_to_point(spot_front) and (d <= CLOSE_SENSE_RANGE or _is_in_fov_point(spot_front, FOV_COS_HALF_ANGLE))
+				if recently_seen or saw_entering:
+					_compromised_hiders[pid] = true
+			var p_light_on: bool = bool(p.get("flashlight_is_on")) and bool(p.get("has_flashlight")) and int(p.get("active_slot")) == 0
+			if p_light_on and d <= SIGHT_RANGE and _has_line_of_sight_to_point(spot_front) and (d <= 6.5 or _is_in_fov_point(spot_front, 0.0)):
+				_compromised_hiders[pid] = true
+			if is_chasing and _target_player == p and (_hover_time - _last_chase_los_time) <= 1.25 and d <= 12.0:
+				_compromised_hiders[pid] = true
+			if p_noise >= 0.72 and d <= NOISE_HEAR_RANGE * p_noise:
+				_set_investigate_target(spot_front, self_inside, open_portals)
+				if p_noise >= 0.78 and d <= 4.2:
+					_compromised_hiders[pid] = true
+			if _compromised_hiders.has(pid) and d < best_dist:
+				best_dist = d
+				seen_player = p
+			continue
 
 		# Sight / close proximity detection (crouching in the dark shrinks sight range)
 		var is_crouch := bool(p.get("crouching")) if p.get("crouching") != null else false
 		var light_on := bool(p.get("flashlight_is_on")) if p.get("flashlight_is_on") != null else true
 		var eff_sight := DARK_CROUCH_SIGHT_RANGE if (is_crouch and not light_on) else SIGHT_RANGE
-		if d <= eff_sight and d < best_dist:
-			if d <= CLOSE_SENSE_RANGE or (_is_in_fov(p) and _has_line_of_sight(p)):
-				best_dist = d
-				seen_player = p
+		var close_sense := DARK_CROUCH_CLOSE_RANGE if (is_crouch and not light_on) else CLOSE_SENSE_RANGE
+		var fov_dot := 0.0 if light_on else FOV_COS_HALF_ANGLE
+		if d <= eff_sight:
+			if (d <= close_sense and _has_line_of_sight(p)) or (_is_in_fov(p, fov_dot) and _has_line_of_sight(p)):
+				_last_seen_player_time[pid] = _hover_time
+				if d < best_dist:
+					best_dist = d
+					seen_player = p
 
 	if seen_player:
 		if seen_player != _target_player:
@@ -190,23 +297,45 @@ func _run_ai(delta: float) -> void:
 	var speed := ROAM_SPEED
 
 	if is_chasing and is_instance_valid(_target_player):
-		move_target = _target_player.global_position
-		if _telegraph_timer > 0.0:
-			_telegraph_timer -= delta
+		var target_hiding := _is_player_fully_hiding(_target_player)
+		var t_pid := _resolve_player_peer_id(_target_player)
+		var target_compromised := _compromised_hiders.has(t_pid)
+		var nav_goal := _target_player.global_position
+		var target_spot := _target_player.get("hiding_spot") as Node
+		if target_hiding and target_spot and is_instance_valid(target_spot) and target_spot.has_method("get_front_stand_world_pos"):
+			nav_goal = target_spot.get_front_stand_world_pos()
+
+		if target_hiding and not target_compromised:
 			speed = 0.0
 		else:
-			_chase_elapsed += delta
-			var burst_t := clampf(_chase_elapsed / CHASE_BURST_DURATION, 0.0, 1.0)
-			speed = lerpf(CHASE_BURST_SPEED, CHASE_SPEED, burst_t)
-			if _has_line_of_sight(_target_player):
-				_los_ramp_timer += delta
-				if _los_ramp_timer > CHASE_LOS_RAMP_DELAY:
-					var ramp_t := clampf((_los_ramp_timer - CHASE_LOS_RAMP_DELAY) / CHASE_LOS_RAMP_DURATION, 0.0, 1.0)
-					speed = maxf(speed, lerpf(CHASE_SPEED, CHASE_RAMP_SPEED, ramp_t))
+			move_target = _compute_nav_target(nav_goal, self_inside, open_portals, delta)
+			if _telegraph_timer > 0.0:
+				_telegraph_timer -= delta
+				speed = 0.0
 			else:
-				_los_ramp_timer = 0.0
-		if global_position.distance_to(move_target) <= CATCH_DISTANCE and _catch_cooldown <= 0.0:
+				_chase_elapsed += delta
+				var burst_t := clampf(_chase_elapsed / CHASE_BURST_DURATION, 0.0, 1.0)
+				speed = lerpf(CHASE_BURST_SPEED, CHASE_SPEED, burst_t)
+				if _has_line_of_sight(_target_player):
+					_los_ramp_timer += delta
+					if _los_ramp_timer > CHASE_LOS_RAMP_DELAY:
+						var ramp_t := clampf((_los_ramp_timer - CHASE_LOS_RAMP_DELAY) / CHASE_LOS_RAMP_DURATION, 0.0, 1.0)
+						speed = maxf(speed, lerpf(CHASE_SPEED, CHASE_RAMP_SPEED, ramp_t))
+				else:
+					_los_ramp_timer = 0.0
+
+		var can_catch := false
+		if target_hiding:
+			var flat_front_d := Vector2(global_position.x - nav_goal.x, global_position.z - nav_goal.z).length()
+			can_catch = target_compromised and flat_front_d <= 1.45
+		else:
+			can_catch = global_position.distance_to(_target_player.global_position) <= CATCH_DISTANCE
+
+		if can_catch and _catch_cooldown <= 0.0:
 			_catch_cooldown = 2.5
+			if target_hiding and target_spot and is_instance_valid(target_spot) and target_spot.has_method("force_open_by_enemy"):
+				target_spot.force_open_by_enemy()
+			_compromised_hiders.erase(t_pid)
 			var caught := _target_player
 			var target_pid := chase_target_peer_id
 			_target_player = null
@@ -220,10 +349,11 @@ func _run_ai(delta: float) -> void:
 			elif caught.has_method("apply_jumpscare_shake"):
 				caught.apply_jumpscare_shake(0.65)
 	elif _has_investigate_pos:
-		move_target = _investigate_pos
+		move_target = _compute_nav_target(_investigate_pos, self_inside, open_portals, delta)
 		speed = ROAM_SPEED * 1.25
-		if Vector2(global_position.x - move_target.x, global_position.z - move_target.z).length() < 1.2:
+		if Vector2(global_position.x - _investigate_pos.x, global_position.z - _investigate_pos.z).length() < 1.3:
 			_has_investigate_pos = false
+			_nav_path.clear()
 			_wait_timer = 1.5
 	else:
 		if _wait_timer > 0.0:
@@ -231,18 +361,21 @@ func _run_ai(delta: float) -> void:
 			velocity = Vector3.ZERO
 			move_and_slide()
 			return
-		move_target = WAYPOINTS[_waypoint_idx]
-		if Vector2(global_position.x - move_target.x, global_position.z - move_target.z).length() < 1.3:
-			_waypoint_idx = (_waypoint_idx + 1) % WAYPOINTS.size()
+		var patrol_pool := _get_active_patrol_pool(self_inside, open_portals)
+		var wp := patrol_pool[_waypoint_idx % patrol_pool.size()]
+		move_target = _compute_nav_target(wp, self_inside, open_portals, delta)
+		if Vector2(global_position.x - wp.x, global_position.z - wp.z).length() < 1.4:
+			_waypoint_idx = (_waypoint_idx + 1) % patrol_pool.size()
+			_nav_path.clear()
 			_wait_timer = randf_range(1.2, 2.8)
 			return
 
 	var to_target := move_target - global_position
 	to_target.y = 0.0
-	if to_target.length_squared() > 0.001:
-		var dir := to_target.normalized()
+	if speed > 0.05 and to_target.length_squared() > 0.001:
+		var dir := _steer_around_obstacles(to_target.normalized())
 		var target_yaw := atan2(-dir.x, -dir.z)
-		rotation.y = lerp_angle(rotation.y, target_yaw, delta * (9.0 if is_chasing else 4.0))
+		rotation.y = lerp_angle(rotation.y, target_yaw, delta * (9.0 if is_chasing else 4.5))
 		velocity = dir * speed
 	else:
 		velocity = Vector3.ZERO
@@ -251,9 +384,382 @@ func _run_ai(delta: float) -> void:
 	velocity.y = 0.0
 	move_and_slide()
 
+	if speed > 0.2:
+		if Vector2(global_position.x - _stuck_anchor.x, global_position.z - _stuck_anchor.z).length() >= 0.35:
+			_stuck_anchor = global_position
+			_stuck_timer = 0.0
+		else:
+			_stuck_timer += delta
+			if _stuck_timer >= 1.2:
+				_nav_repath_timer = 0.0
+				_nav_path.clear()
+				_stuck_sidestep_dir = -_stuck_sidestep_dir
+				if self_inside:
+					_push_open_nearby_interior_doors()
+			if _stuck_timer >= 3.2:
+				_relocate_if_stuck(self_inside)
 
-func _is_in_fov(target: Node3D) -> bool:
-	var to_target := target.global_position - global_position
+
+func is_point_inside_house(pos: Vector3) -> bool:
+	if pos.y < -0.5:
+		return false
+	var in_main := pos.x >= -7.0 and pos.x <= 39.6 and pos.z >= -10.6 and pos.z <= 22.9
+	var in_bay := pos.x >= 27.3 and pos.x <= 39.6 and pos.z >= -14.8 and pos.z <= -10.6
+	return in_main or in_bay
+
+
+func get_open_exterior_portals() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene == null:
+		return result
+	var doors_root := scene.get_node_or_null("HouseDoors")
+	if doors_root == null:
+		return result
+	for p_info: Dictionary in EXTERIOR_PORTALS:
+		var grp := doors_root.get_node_or_null(str(p_info["name"]))
+		if grp == null:
+			continue
+		var grille_open := false
+		var inner_open := false
+		for ch in grp.get_children():
+			if ch.get("door_kind") == null:
+				continue
+			var dk := int(ch.get("door_kind"))
+			var opened := bool(ch.get("is_open"))
+			var locked := bool(ch.get("is_locked"))
+			if dk == 1 or dk == 3:
+				if opened and not locked:
+					grille_open = true
+			else:
+				if opened:
+					inner_open = true
+		if grille_open and inner_open:
+			result.append(p_info)
+	return result
+
+
+func _get_active_patrol_pool(self_inside: bool, open_portals: Array[Dictionary]) -> Array[Vector3]:
+	if not self_inside and open_portals.is_empty():
+		return OUTSIDE_WAYPOINTS
+	var pool: Array[Vector3] = []
+	for p: Vector3 in OUTSIDE_WAYPOINTS:
+		pool.append(p)
+	for p: Vector3 in INDOOR_WAYPOINTS:
+		pool.append(p)
+	return pool
+
+
+func _set_investigate_target(target_pos: Vector3, self_inside: bool, open_portals: Array[Dictionary]) -> void:
+	if not self_inside and is_point_inside_house(target_pos) and open_portals.is_empty():
+		var best_out := EXTERIOR_PORTALS[0]["outside"] as Vector3
+		var best_d := INF
+		for p_info: Dictionary in EXTERIOR_PORTALS:
+			var out_p := p_info["outside"] as Vector3
+			var d := out_p.distance_to(target_pos)
+			if d < best_d:
+				best_d = d
+				best_out = out_p
+		_investigate_pos = best_out
+	else:
+		_investigate_pos = target_pos
+	_has_investigate_pos = true
+
+
+func _route_across_portals(goal: Vector3, self_inside: bool, open_portals: Array[Dictionary]) -> Vector3:
+	var goal_inside := is_point_inside_house(goal)
+	if self_inside == goal_inside:
+		return goal
+	if open_portals.is_empty():
+		var nearest_out := EXTERIOR_PORTALS[0]["outside"] as Vector3
+		var best_d := INF
+		for p_info: Dictionary in EXTERIOR_PORTALS:
+			var out_p := p_info["outside"] as Vector3
+			var d := global_position.distance_to(out_p)
+			if d < best_d:
+				best_d = d
+				nearest_out = out_p
+		return nearest_out
+	var chosen := open_portals[0]
+	var min_cost := INF
+	for p_info: Dictionary in open_portals:
+		var entry_pt := (p_info["inside"] if self_inside else p_info["outside"]) as Vector3
+		var exit_pt := (p_info["outside"] if self_inside else p_info["inside"]) as Vector3
+		var cost := global_position.distance_to(entry_pt) + exit_pt.distance_to(goal)
+		if cost < min_cost:
+			min_cost = cost
+			chosen = p_info
+	var wp_entry := (chosen["inside"] if self_inside else chosen["outside"]) as Vector3
+	var wp_exit := (chosen["outside"] if self_inside else chosen["inside"]) as Vector3
+	if Vector2(global_position.x - wp_entry.x, global_position.z - wp_entry.z).length() > 1.25:
+		return wp_entry
+	return wp_exit
+
+
+func _push_open_nearby_interior_doors() -> void:
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene == null:
+		return
+	var doors_root := scene.get_node_or_null("HouseDoors")
+	if doors_root == null:
+		return
+	for grp in doors_root.get_children():
+		if not str(grp.name).begins_with("Int_"):
+			continue
+		for leaf in grp.get_children():
+			if leaf is Node3D and leaf.has_method("open_for_enemy"):
+				if not bool(leaf.get("is_locked")) and not bool(leaf.get("is_open")):
+					var leaf_pos := (leaf as Node3D).global_position
+					if Vector2(global_position.x - leaf_pos.x, global_position.z - leaf_pos.z).length() <= 2.15:
+						leaf.open_for_enemy()
+
+
+func _init_nav_graph() -> void:
+	_astar = AStar3D.new()
+	var ext_pts: Dictionary = {
+		0: Vector3(16.0, 0.2, -21.0),    # Front yard inside gate
+		1: Vector3(10.33, 0.2, -13.0),   # Ext_FrontLiving outside
+		2: Vector3(21.70, 0.2, -13.0),   # Ext_FrontGuest outside
+		3: Vector3(25.5, 0.2, -12.73),   # Ext_PorchSide outside
+		4: Vector3(-11.5, 0.2, -18.5),   # NW compound corner
+		5: Vector3(-12.5, 0.2, 5.0),     # West yard corridor
+		6: Vector3(-12.5, 0.2, 25.0),    # SW compound corner (north of well)
+		7: Vector3(-3.0, 0.2, 26.5),     # Back-left yard
+		8: Vector3(16.0, 0.2, 29.0),     # Back gate path
+		9: Vector3(24.0, 0.2, 26.5),     # Backyard center
+		10: Vector3(29.2, 0.2, 24.8),    # NW of barn corridor
+		11: Vector3(35.66, 0.2, 24.7),   # Ext_BackKitchen outside (north of barn)
+		12: Vector3(46.2, 0.2, 24.7),    # SE compound corner (east of barn)
+		13: Vector3(46.5, 0.2, 8.0),     # East yard corridor
+		14: Vector3(46.2, 0.2, -6.06),   # East garage corridor (east of Evo X)
+		15: Vector3(41.5, 0.2, -6.06),   # Ext_EastSide outside (SW of Evo X)
+		16: Vector3(42.0, 0.2, -18.0),   # NE garage apron (north of Evo X)
+		17: Vector3(25.0, 0.2, -19.5),   # Front-east lawn (clear west & north of Room 9)
+		18: Vector3(46.2, 0.2, -17.5),   # Outer NE garage corner (east & north of Evo X)
+	}
+	for pid: int in ext_pts.keys():
+		_astar.add_point(pid, ext_pts[pid])
+
+	var ext_edges: Array = [
+		[0, 1], [0, 2], [0, 4], [0, 17],
+		[1, 2], [1, 4], [2, 3], [2, 17], [3, 17],
+		[4, 5], [5, 6], [6, 7], [7, 8], [8, 9],
+		[9, 10], [10, 11], [11, 12], [12, 13], [13, 14],
+		[13, 15], [14, 15], [14, 18], [18, 16], [16, 17],
+	]
+	for edge: Variant in ext_edges:
+		var e_arr := edge as Array
+		_astar.connect_points(int(e_arr[0]), int(e_arr[1]), true)
+
+	var int_pts: Dictionary = {
+		20: Vector3(10.33, 0.2, -8.5),   # Ext_FrontLiving inside
+		21: Vector3(21.70, 0.2, -8.5),   # Ext_FrontGuest inside
+		22: Vector3(29.5, 0.2, -12.73),  # Ext_PorchSide inside (Room 9)
+		23: Vector3(37.8, 0.2, -6.06),   # Ext_EastSide inside (Room 8)
+		24: Vector3(35.66, 0.2, 20.8),   # Ext_BackKitchen inside (Room 16)
+		25: Vector3(11.5, 0.2, 2.5),     # Living Room 6 center
+		26: Vector3(6.5, 0.2, 11.2),     # Central Hallway west
+		27: Vector3(1.5, 0.2, -3.0),     # Room 1 Master doorway side
+		28: Vector3(1.5, 0.2, 6.3),      # Room 3 Bed doorway side
+		29: Vector3(1.5, 0.2, 16.8),     # Room 5/11 Suite doorway side
+		30: Vector3(23.5, 0.2, 2.5),     # Room 10 Dining Hall
+		31: Vector3(32.5, 0.2, -6.0),    # Room 8 Center
+		32: Vector3(16.5, 0.2, 12.5),    # South Hallway
+		33: Vector3(12.5, 0.2, 17.5),    # Room 12 Bed
+		34: Vector3(23.8, 0.2, 18.0),    # Room 15 Bed
+		35: Vector3(33.5, 0.2, 16.5),    # Room 16 Kitchen center
+	}
+	for pid: int in int_pts.keys():
+		_astar.add_point(pid, int_pts[pid])
+
+	var int_edges: Array = [
+		[20, 25], [20, 21], [21, 30], [21, 31],
+		[22, 31], [23, 31],
+		[25, 26], [25, 27], [25, 30], [25, 32],
+		[26, 28], [26, 29], [26, 32], [26, 33],
+		[30, 31], [30, 32], [30, 35],
+		[32, 33], [32, 34], [32, 35],
+		[35, 24],
+	]
+	for edge: Variant in int_edges:
+		var e_arr := edge as Array
+		_astar.connect_points(int(e_arr[0]), int(e_arr[1]), true)
+
+	_portal_edge_ids = {
+		"Ext_FrontLiving": Vector2i(1, 20),
+		"Ext_FrontGuest": Vector2i(2, 21),
+		"Ext_PorchSide": Vector2i(3, 22),
+		"Ext_EastSide": Vector2i(15, 23),
+		"Ext_BackKitchen": Vector2i(11, 24),
+	}
+
+
+func _sync_portal_edges(open_portals: Array[Dictionary]) -> void:
+	if _astar == null:
+		return
+	var open_names: Dictionary = {}
+	for p_info: Dictionary in open_portals:
+		open_names[str(p_info["name"])] = true
+	for p_name: Variant in _portal_edge_ids.keys():
+		var pair := _portal_edge_ids[p_name] as Vector2i
+		var should_connect := open_names.has(str(p_name))
+		var is_conn := _astar.are_points_connected(pair.x, pair.y)
+		if should_connect and not is_conn:
+			_astar.connect_points(pair.x, pair.y, true)
+		elif not should_connect and is_conn:
+			_astar.disconnect_points(pair.x, pair.y, true)
+
+
+func _compute_nav_target(goal: Vector3, self_inside: bool, open_portals: Array[Dictionary], _delta: float) -> Vector3:
+	if _astar == null:
+		return _route_across_portals(goal, self_inside, open_portals)
+
+	var goal_inside := is_point_inside_house(goal)
+	var effective_goal := goal
+	var effective_inside := goal_inside
+
+	if self_inside != goal_inside and open_portals.is_empty():
+		var best_edge_pt := (EXTERIOR_PORTALS[0]["inside"] if self_inside else EXTERIOR_PORTALS[0]["outside"]) as Vector3
+		var best_d := INF
+		for p_info: Dictionary in EXTERIOR_PORTALS:
+			var pt := (p_info["inside"] if self_inside else p_info["outside"]) as Vector3
+			var d := pt.distance_to(goal)
+			if d < best_d:
+				best_d = d
+				best_edge_pt = pt
+		effective_goal = best_edge_pt
+		effective_inside = self_inside
+
+	if self_inside == effective_inside and _has_clear_walk_segment(global_position, effective_goal):
+		_nav_path.clear()
+		return effective_goal
+
+	var need_repath := _nav_path.is_empty() or _nav_repath_timer <= 0.0 or _nav_last_goal.distance_to(effective_goal) > 1.5
+	if need_repath:
+		var start_id := _find_best_graph_node(global_position, self_inside)
+		var end_id := _find_best_graph_node(effective_goal, effective_inside)
+		if start_id >= 0 and end_id >= 0:
+			_nav_path = _astar.get_point_path(start_id, end_id)
+		else:
+			_nav_path = PackedVector3Array()
+		_nav_path_idx = 0
+		_nav_repath_timer = 0.35
+		_nav_last_goal = effective_goal
+		while _nav_path_idx < _nav_path.size():
+			var node_pt := _nav_path[_nav_path_idx]
+			if Vector2(global_position.x - node_pt.x, global_position.z - node_pt.z).length() < 1.2:
+				_nav_path_idx += 1
+			elif _nav_path_idx + 1 < _nav_path.size() and _has_clear_walk_segment(global_position, _nav_path[_nav_path_idx + 1]):
+				_nav_path_idx += 1
+			else:
+				break
+
+	while _nav_path_idx < _nav_path.size():
+		var pt := _nav_path[_nav_path_idx]
+		if Vector2(global_position.x - pt.x, global_position.z - pt.z).length() < 1.15:
+			_nav_path_idx += 1
+		else:
+			break
+
+	if _nav_path_idx < _nav_path.size():
+		return _nav_path[_nav_path_idx]
+	return effective_goal
+
+
+func _find_best_graph_node(pos: Vector3, inside_side: bool) -> int:
+	if _astar == null:
+		return -1
+	var min_id := 20 if inside_side else 0
+	var max_id := 35 if inside_side else 18
+	var best_clear_id := -1
+	var best_clear_d := INF
+	var best_any_id := -1
+	var best_any_d := INF
+	for pid: int in _astar.get_point_ids():
+		if pid < min_id or pid > max_id:
+			continue
+		var p_pos := _astar.get_point_position(pid)
+		var d := Vector2(pos.x - p_pos.x, pos.z - p_pos.z).length()
+		if d < best_any_d:
+			best_any_d = d
+			best_any_id = pid
+		if d < best_clear_d and _has_clear_walk_segment(pos, p_pos):
+			best_clear_d = d
+			best_clear_id = pid
+	return best_clear_id if best_clear_id >= 0 else best_any_id
+
+
+func _collect_player_rids() -> Array[RID]:
+	var ex: Array[RID] = [get_rid()]
+	if not is_inside_tree():
+		return ex
+	for p in get_tree().get_nodes_in_group("players"):
+		if is_instance_valid(p) and p is CollisionObject3D:
+			ex.append((p as CollisionObject3D).get_rid())
+	return ex
+
+
+func _has_clear_walk_segment(from_pos: Vector3, to_pos: Vector3) -> bool:
+	if not is_inside_tree():
+		return false
+	var flat_dist := Vector2(from_pos.x - to_pos.x, from_pos.z - to_pos.z).length()
+	if flat_dist < 0.2:
+		return true
+	var space := get_world_3d().direct_space_state
+	var ex := _collect_player_rids()
+	var dir_x := (to_pos.x - from_pos.x) / flat_dist
+	var dir_z := (to_pos.z - from_pos.z) / flat_dist
+	var side := Vector3(-dir_z, 0.0, dir_x) * 0.30
+	for off: Vector3 in [Vector3.ZERO, side, -side]:
+		var p_from := Vector3(from_pos.x + off.x, 0.85, from_pos.z + off.z)
+		var p_to := Vector3(to_pos.x + off.x, 0.85, to_pos.z + off.z)
+		var q := PhysicsRayQueryParameters3D.create(p_from, p_to, 1)
+		q.exclude = ex
+		if not space.intersect_ray(q).is_empty():
+			return false
+	return true
+
+
+func _steer_around_obstacles(desired_dir: Vector3) -> Vector3:
+	if not is_inside_tree():
+		return desired_dir
+	var space := get_world_3d().direct_space_state
+	var ex := _collect_player_rids()
+	var origin := Vector3(global_position.x, 0.85, global_position.z)
+	var probe_len := 1.25
+
+	var center_q := PhysicsRayQueryParameters3D.create(origin, origin + desired_dir * probe_len, 1)
+	center_q.exclude = ex
+	if space.intersect_ray(center_q).is_empty():
+		return desired_dir
+
+	var s := _stuck_sidestep_dir
+	var angles: Array[float] = [32.0 * s, -32.0 * s, 64.0 * s, -64.0 * s, 90.0 * s, -90.0 * s]
+	for deg: float in angles:
+		var cand := desired_dir.rotated(Vector3.UP, deg_to_rad(deg)).normalized()
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + cand * probe_len, 1)
+		q.exclude = ex
+		if space.intersect_ray(q).is_empty():
+			return cand
+	return desired_dir
+
+
+func _relocate_if_stuck(self_inside: bool) -> void:
+	_stuck_timer = 0.0
+	_nav_path.clear()
+	_nav_repath_timer = 0.0
+	if not is_chasing and not _has_investigate_pos:
+		var pool := _get_active_patrol_pool(self_inside, get_open_exterior_portals())
+		if not pool.is_empty():
+			_waypoint_idx = (_waypoint_idx + 1) % pool.size()
+	var safe_id := _find_best_graph_node(global_position, self_inside)
+	if safe_id >= 0 and _astar != null:
+		global_position = _astar.get_point_position(safe_id)
+	_stuck_anchor = global_position
+
+
+func _is_in_fov_point(world_pt: Vector3, min_dot: float = FOV_COS_HALF_ANGLE) -> bool:
+	var to_target := world_pt - global_position
 	to_target.y = 0.0
 	if to_target.length_squared() < 0.0001:
 		return true
@@ -261,17 +767,44 @@ func _is_in_fov(target: Node3D) -> bool:
 	forward.y = 0.0
 	if forward.length_squared() < 0.0001:
 		return true
-	return forward.normalized().dot(to_target.normalized()) >= FOV_COS_HALF_ANGLE
+	return forward.normalized().dot(to_target.normalized()) >= min_dot
+
+
+func _is_in_fov(target: Node3D, min_dot: float = FOV_COS_HALF_ANGLE) -> bool:
+	return _is_in_fov_point(target.global_position, min_dot)
+
+
+func _has_line_of_sight_to_point(world_pt: Vector3) -> bool:
+	if not is_inside_tree():
+		return false
+	var space := get_world_3d().direct_space_state
+	var ex := _collect_player_rids()
+	var from := global_position + Vector3(0.0, 1.50, 0.0)
+	var to := world_pt + Vector3(0.0, 1.15, 0.0)
+	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
+	query.exclude = ex
+	return space.intersect_ray(query).is_empty()
 
 
 func _has_line_of_sight(target: Node3D) -> bool:
+	if not is_inside_tree() or target == null or not is_instance_valid(target):
+		return false
 	var space := get_world_3d().direct_space_state
-	var from := global_position + Vector3(0.0, 1.45, 0.0)
-	var to := target.global_position + Vector3(0.0, 1.2, 0.0)
-	var query := PhysicsRayQueryParameters3D.create(from, to, 1)
-	query.exclude = [self]
-	var hit := space.intersect_ray(query)
-	return hit.is_empty()
+	var ex: Array[RID] = [get_rid()]
+	if target is CollisionObject3D:
+		ex.append((target as CollisionObject3D).get_rid())
+	var from := global_position + Vector3(0.0, 1.50, 0.0)
+	var tgt_heights: Array[float] = [1.52, 1.12]
+	if int(target.get("hide_mode")) == 3 or bool(target.get("crouching")):
+		tgt_heights.append(0.26)
+	for tgt_y: float in tgt_heights:
+		var to := target.global_position + Vector3(0.0, tgt_y, 0.0)
+		var query := PhysicsRayQueryParameters3D.create(from, to, 1)
+		query.exclude = ex
+		var hit := space.intersect_ray(query)
+		if hit.is_empty() or hit.get("collider") == target:
+			return true
+	return false
 
 
 func _set_chasing(chasing: bool) -> void:

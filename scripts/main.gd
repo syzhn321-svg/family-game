@@ -14,6 +14,7 @@ const POCONG_SCENE := preload("res://scenes/pocong.tscn")
 const INTRO_CUTSCENE_SCRIPT := preload("res://scripts/intro_cutscene.gd")
 const FLASHLIGHT_PICKUP_SCRIPT := preload("res://scripts/flashlight_pickup.gd")
 const SANITY_PILLS_PICKUP_SCRIPT := preload("res://scripts/sanity_pills_pickup.gd")
+const WORLD_ITEM_PICKUP_SCRIPT := preload("res://scripts/world_item_pickup.gd")
 const RETRO_VHS_SHADER := preload("res://shaders/retro_vhs.gdshader")
 
 signal enemy_revealed_changed(revealed: bool, reason: String)
@@ -41,6 +42,55 @@ const SANITY_PILLS_POINTS: Array[Vector3] = [
 	Vector3(38.10, 1.54, 17.50),  # Room 16 Kitchen Counter
 ]
 
+const HOUSE_ITEM_SPAWN_POINTS: Array[Vector3] = [
+	Vector3(-3.00, 0.02, -5.50),  # Room 1 Master Bedroom
+	Vector3(-4.50, 0.02, -8.80),  # Room 1 Master Bedroom NW
+	Vector3(-4.50, 0.02, 2.20),   # Room 2 Bathroom
+	Vector3(-5.20, 0.02, 8.20),   # Room 3 Bedroom
+	Vector3(-4.60, 0.02, 13.80),  # Room 4 Bathroom
+	Vector3(1.20, 0.02, 19.80),   # Room 5/11 Suite
+	Vector3(6.80, 0.02, -7.20),   # Room 6 Living Room NW
+	Vector3(10.50, 0.02, 2.50),   # Room 6 Living Room Center
+	Vector3(6.50, 0.02, 11.20),   # Central Hallway
+	Vector3(12.20, 0.02, 18.80),  # Room 12 Bedroom
+	Vector3(24.50, 0.02, 17.20),  # Room 15 Bedroom
+	Vector3(35.20, 0.02, 18.50),  # Room 16 Kitchen
+	Vector3(21.50, 0.02, -7.20),  # Room 7 Guest Living
+	Vector3(31.50, 0.02, -7.50),  # Room 8 Guest Living
+	Vector3(32.50, 0.02, -13.20), # Room 9 Guest Bay
+	Vector3(11.50, 5.02, 6.50),   # House Attic
+]
+
+const YARD_ITEM_SPAWN_POINTS: Array[Vector3] = [
+	Vector3(47.25, 0.92, -14.50), # Roofed Garage Workbench
+	Vector3(46.20, 0.02, -6.20),  # Roofed Garage South Walkway
+	Vector3(33.20, 0.08, 28.50),  # Tall Animal Barn Stall 1
+	Vector3(41.60, 0.08, 29.80),  # Tall Animal Barn Stall 3
+	Vector3(14.50, 0.02, -15.50), # Front Porch
+]
+
+const ESCAPE_ITEM_LABELS := {
+	"key_grille_living": "Living Grille Key",
+	"key_grille_guest": "Guest Grille Key",
+	"key_grille_porch": "Porch Side Key",
+	"key_grille_garage": "Garage Grille Key",
+	"key_grille_kitchen": "Back Door Key",
+	"key_front_gate": "Front Gate Key",
+	"key_back_gate": "Back Gate Key",
+	"bolt_cutter": "Bolt Cutter",
+	"crowbar": "Crowbar",
+	"gate_fuse": "Gate Fuse",
+	"car_battery": "Car Battery",
+	"spark_plug": "Spark Plug",
+	"petrol_can": "Petrol Can",
+	"air_gun": "Air Gun",
+	"car_key": "Car Key",
+}
+
+const FRONT_ESCAPE_Z: float = -121.0
+const BACK_ESCAPE_Z: float = 36.2
+const EXTRACTION_DURATION: float = 20.0
+
 var house_env: Node = null
 var pontianak_node: Node = null
 var pocong_node: Node = null
@@ -64,11 +114,24 @@ var _waiting_overlay: CanvasLayer = null  # cell_idx -> {"mode": String, "owner"
 var _retro_layer: CanvasLayer = null
 var _retro_rect: ColorRect = null
 var _is_exiting_scene: bool = false
+var _escape_item_entries: Array = []
+var _container_item_map: Dictionary = {}
+var _well_item_id: String = ""
+var _escaped_peers: Dictionary = {}
+var _extraction_active: bool = false
+var _extraction_remaining: float = 0.0
+var _last_extraction_sec: int = -1
+var _match_ended: bool = false
+var _match_elapsed_sec: float = 0.0
+var _first_escape_route: String = ""
+var _extraction_hud: CanvasLayer = null
+var _extraction_label: Label = null
+var _victory_layer: CanvasLayer = null
 
 
 func _ready() -> void:
 	# Clean up any previous editor preview children if reopening/reloading
-	for old_name in ["HouseEnvironment", "HouseDoors", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot"]:
+	for old_name in ["HouseEnvironment", "HouseDoors", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot", "GarageCar", "StoneWellCrank"]:
 		var old_node := get_node_or_null(old_name)
 		if old_node and is_instance_valid(old_node):
 			old_node.queue_free()
@@ -111,6 +174,7 @@ func _ready() -> void:
 
 	# If running in single-player / test mode without active multiplayer session
 	if is_offline:
+		_spawn_escape_items()
 		_spawn_player(1)
 		return
 
@@ -125,6 +189,7 @@ func _ready() -> void:
 
 	# Only the host/server spawns players once peers have entered main.tscn
 	if multiplayer.is_server():
+		_spawn_escape_items()
 		_clients_in_world = {1: true}
 		_world_players_spawned = false
 		if net:
@@ -464,7 +529,7 @@ func reveal_enemy(reason: String = "trigger") -> void:
 func _spawn_enemies() -> void:
 	pontianak_node = PONTIANAK_SCENE.instantiate()
 	pontianak_node.name = "Pontianak"
-	pontianak_node.position = Vector3(37.5, 0.2, 27.0)
+	pontianak_node.position = Vector3(24.0, 0.2, 26.5)
 	add_child(pontianak_node)
 
 	pocong_node = POCONG_SCENE.instantiate()
@@ -483,6 +548,22 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 		if cellar_node and cellar_node.has_node("CellFlashlight_%d" % int(c_idx)):
 			var info: Dictionary = _cell_pickups[c_idx]
 			_rpc_spawn_cell_flashlight.rpc_id(peer_id, int(c_idx), str(info["mode"]), int(info["owner"]))
+	var active_items: Array = []
+	for entry in _escape_item_entries:
+		var n_name := str(entry.get("name", ""))
+		if not n_name.is_empty() and get_node_or_null(n_name) != null:
+			active_items.append(entry)
+	if not active_items.is_empty() or not _container_item_map.is_empty() or not _well_item_id.is_empty():
+		_rpc_spawn_escape_items.rpc_id(peer_id, active_items, _container_item_map, _well_item_id)
+	var car_node := get_node_or_null("GarageCar")
+	if car_node and car_node.has_method("get_state_dict"):
+		_rpc_sync_garage_car.rpc_id(peer_id, car_node.get_state_dict())
+	var hs_states: Dictionary = {}
+	for hs in get_tree().get_nodes_in_group("hiding_spots"):
+		if is_instance_valid(hs) and hs.has_method("get_state_dict"):
+			hs_states[str(get_path_to(hs))] = hs.get_state_dict()
+	if not hs_states.is_empty():
+		_rpc_sync_hiding_spots.rpc_id(peer_id, hs_states)
 	_spawn_player(peer_id)
 
 
@@ -491,6 +572,12 @@ func _on_player_disconnected(peer_id: int) -> void:
 	for c_idx in _occupied_cells.keys():
 		if int(_occupied_cells[c_idx]) == peer_id:
 			_occupied_cells.erase(c_idx)
+	var car_node := get_node_or_null("GarageCar")
+	if car_node and car_node.has_method("remove_peer_from_seat"):
+		car_node.remove_peer_from_seat(peer_id)
+	for hs in get_tree().get_nodes_in_group("hiding_spots"):
+		if is_instance_valid(hs) and hs.has_method("clear_occupant"):
+			hs.clear_occupant(peer_id)
 	if is_instance_valid(players_container):
 		var player_node := players_container.get_node_or_null(str(peer_id))
 		if player_node and is_instance_valid(player_node):
@@ -696,7 +783,7 @@ func _remove_player_flashlights_local(peer_id: int) -> void:
 
 func _spawn_sanity_pills() -> void:
 	for child in get_children():
-		if str(child.name).begins_with("Dropped_") and is_instance_valid(child):
+		if str(child.name).begins_with("Dropped_sanity_pills_") and is_instance_valid(child):
 			child.queue_free()
 	for i in range(SANITY_PILLS_POINTS.size()):
 		var p_name := "SanityPills_%d" % i
@@ -708,6 +795,138 @@ func _spawn_sanity_pills() -> void:
 		pills.position = SANITY_PILLS_POINTS[i]
 		add_child(pills)
 		pills.setup()
+
+
+func _spawn_escape_items() -> void:
+	var house_spots := HOUSE_ITEM_SPAWN_POINTS.duplicate()
+	house_spots.shuffle()
+
+	var inside_keys: Array[String] = [
+		"key_grille_living",
+		"key_grille_guest",
+		"key_grille_porch",
+		"key_grille_garage",
+		"key_grille_kitchen",
+	]
+	inside_keys.shuffle()
+
+	var indoor_cids: Array[String] = []
+	var all_cids: Array[String] = []
+	for sc in get_tree().get_nodes_in_group("searchable_containers"):
+		if is_instance_valid(sc) and sc.get("container_id") != null:
+			var cid := str(sc.get("container_id"))
+			if not cid.is_empty():
+				all_cids.append(cid)
+				if cid != "garage_workbench":
+					indoor_cids.append(cid)
+	indoor_cids.shuffle()
+	all_cids.shuffle()
+
+	var container_map: Dictionary = {}
+	var entries: Array = []
+
+	var key_start_idx := 0
+	if not indoor_cids.is_empty():
+		container_map[indoor_cids[0]] = inside_keys[0]
+		key_start_idx = 1
+
+	var house_idx := 0
+	for i in range(key_start_idx, inside_keys.size()):
+		var id := inside_keys[i]
+		entries.append({
+			"id": id,
+			"name": "EscapeItem_%s" % id,
+			"pos": house_spots[house_idx],
+		})
+		house_idx += 1
+
+	var mixed_spots: Array[Vector3] = []
+	for j in range(house_idx, house_spots.size()):
+		mixed_spots.append(house_spots[j])
+	for yp in YARD_ITEM_SPAWN_POINTS:
+		mixed_spots.append(yp)
+	mixed_spots.shuffle()
+
+	var outer_items: Array[String] = [
+		"bolt_cutter",
+		"crowbar",
+		"gate_fuse",
+		"key_front_gate",
+		"key_back_gate",
+		"car_battery",
+		"spark_plug",
+		"petrol_can",
+		"air_gun",
+		"car_key",
+	]
+	outer_items.shuffle()
+
+	var well_id := ""
+	var outer_idx := 0
+	if get_node_or_null("StoneWellCrank") != null:
+		well_id = outer_items[0]
+		outer_idx = 1
+
+	var outer_c_count := 0
+	for cid in all_cids:
+		if container_map.has(cid):
+			continue
+		if outer_idx < outer_items.size() and outer_c_count < 2:
+			container_map[cid] = outer_items[outer_idx]
+			outer_idx += 1
+			outer_c_count += 1
+
+	var mix_k := 0
+	for k in range(outer_idx, outer_items.size()):
+		var id := outer_items[k]
+		entries.append({
+			"id": id,
+			"name": "EscapeItem_%s" % id,
+			"pos": mixed_spots[mix_k % mixed_spots.size()],
+		})
+		mix_k += 1
+
+	_escape_item_entries = entries
+	_container_item_map = container_map
+	_well_item_id = well_id
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and multiplayer.is_server():
+		_rpc_spawn_escape_items.rpc(entries, container_map, well_id)
+	else:
+		_rpc_spawn_escape_items(entries, container_map, well_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_spawn_escape_items(entries: Array, container_map: Dictionary = {}, well_id: String = "") -> void:
+	_container_item_map = container_map.duplicate()
+	_well_item_id = well_id
+	for sc in get_tree().get_nodes_in_group("searchable_containers"):
+		if is_instance_valid(sc) and sc.has_method("set_stored_item"):
+			var cid := str(sc.get("container_id"))
+			if container_map.has(cid):
+				var item_id := str(container_map[cid])
+				sc.set_stored_item(item_id, str(ESCAPE_ITEM_LABELS.get(item_id, item_id)))
+			else:
+				sc.set_stored_item("", "")
+	var well_node := get_node_or_null("StoneWellCrank")
+	if well_node and well_node.has_method("set_stored_item"):
+		if not well_id.is_empty():
+			well_node.set_stored_item(well_id, str(ESCAPE_ITEM_LABELS.get(well_id, well_id)))
+		else:
+			well_node.set_stored_item("", "")
+	for entry in entries:
+		var n_name := str(entry.get("name", ""))
+		var item_id := str(entry.get("id", ""))
+		var pos: Vector3 = entry.get("pos", Vector3.ZERO)
+		if n_name.is_empty() or item_id.is_empty():
+			continue
+		if get_node_or_null(n_name) != null:
+			continue
+		var pickup := WORLD_ITEM_PICKUP_SCRIPT.new()
+		pickup.name = n_name
+		pickup.position = pos
+		add_child(pickup)
+		pickup.setup(item_id, str(ESCAPE_ITEM_LABELS.get(item_id, item_id)))
 
 
 func _handle_drop_item(player: Node3D, item_id: String = "") -> void:
@@ -760,6 +979,12 @@ func _rpc_spawn_dropped_item(item_id: String, world_pos: Vector3, unique_name: S
 			pills.position = world_pos
 			add_child(pills)
 			pills.setup()
+		_:
+			var item_pickup := WORLD_ITEM_PICKUP_SCRIPT.new()
+			item_pickup.name = unique_name
+			item_pickup.position = world_pos
+			add_child(item_pickup)
+			item_pickup.setup(item_id, str(ESCAPE_ITEM_LABELS.get(item_id, item_id)))
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -782,12 +1007,19 @@ func on_player_life_changed() -> void:
 		if not is_instance_valid(p) or p.is_queued_for_deletion() or not p.is_inside_tree():
 			continue
 		valid_count += 1
+		var pid := p.get_multiplayer_authority()
+		if _escaped_peers.has(pid):
+			continue
 		var st := int(p.get("life_state"))
 		if st == 0:
 			alive_count += 1
 		elif st == 1:
 			downed_count += 1
 	if valid_count == 0 or alive_count > 0 or downed_count > 0:
+		return
+
+	if _escaped_peers.size() > 0:
+		_finish_match_with_victory()
 		return
 
 	_day_transition_active = true
@@ -942,3 +1174,326 @@ func _is_mobile_ui() -> bool:
 	if net and net.has_method("is_mobile_ui"):
 		return bool(net.is_mobile_ui())
 	return OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
+
+
+func _process(delta: float) -> void:
+	if Engine.is_editor_hint() or _is_exiting_scene or _match_ended or _day_transition_active or intro_active:
+		return
+	_match_elapsed_sec += delta
+
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and not multiplayer.is_server():
+		return
+
+	var players := get_tree().get_nodes_in_group("players")
+	var remaining_active := 0
+	var newly_escaped: Array = []
+	for p in players:
+		if not is_instance_valid(p) or p.is_queued_for_deletion() or not p.is_inside_tree():
+			continue
+		var pid := p.get_multiplayer_authority()
+		if _escaped_peers.has(pid):
+			continue
+		var st := int(p.get("life_state"))
+		if st != 0:
+			if st == 1:
+				remaining_active += 1
+			continue
+		var pos := (p as Node3D).global_position
+		var route_name := ""
+		if pos.z <= FRONT_ESCAPE_Z:
+			var in_car := p.has_method("is_seated_in_car") and bool(p.is_seated_in_car())
+			route_name = "Garage Car" if in_car else "Front Main Road"
+		elif pos.z >= BACK_ESCAPE_Z and pos.x >= 10.0 and pos.x <= 22.0:
+			route_name = "Back Main Gate"
+		if not route_name.is_empty():
+			var p_name := str(p.get("player_name")) if p.get("player_name") != null else ("Player %d" % pid)
+			newly_escaped.append({"id": pid, "name": p_name, "route": route_name})
+		else:
+			remaining_active += 1
+
+	for esc in newly_escaped:
+		var pid: int = int(esc["id"])
+		var p_name: String = str(esc["name"])
+		var r_name: String = str(esc["route"])
+		_escaped_peers[pid] = {"name": p_name, "route": r_name}
+		if _first_escape_route.is_empty():
+			_first_escape_route = r_name
+		if not is_offline and multiplayer.is_server():
+			_rpc_mark_player_escaped.rpc(pid, p_name, r_name)
+		else:
+			_rpc_mark_player_escaped(pid, p_name, r_name)
+
+	if _escaped_peers.size() > 0:
+		if remaining_active == 0:
+			_finish_match_with_victory()
+			return
+		if not _extraction_active:
+			_extraction_active = true
+			_extraction_remaining = EXTRACTION_DURATION
+			_last_extraction_sec = int(ceil(_extraction_remaining))
+			if not is_offline and multiplayer.is_server():
+				_rpc_update_extraction_hud.rpc(true, _last_extraction_sec, _first_escape_route)
+			else:
+				_rpc_update_extraction_hud(true, _last_extraction_sec, _first_escape_route)
+		else:
+			_extraction_remaining = maxf(0.0, _extraction_remaining - delta)
+			var sec_left := int(ceil(_extraction_remaining))
+			if sec_left != _last_extraction_sec:
+				_last_extraction_sec = sec_left
+				if not is_offline and multiplayer.is_server():
+					_rpc_update_extraction_hud.rpc(true, sec_left, _first_escape_route)
+				else:
+					_rpc_update_extraction_hud(true, sec_left, _first_escape_route)
+			if _extraction_remaining <= 0.0:
+				_finish_match_with_victory()
+
+
+func _finish_match_with_victory() -> void:
+	if _match_ended:
+		return
+	_match_ended = true
+	var escaped_names: Array = []
+	var lost_names: Array = []
+	for pid in _escaped_peers.keys():
+		escaped_names.append(str(_escaped_peers[pid].get("name", "Survivor")))
+	for p in get_tree().get_nodes_in_group("players"):
+		if not is_instance_valid(p) or p.is_queued_for_deletion():
+			continue
+		var pid := p.get_multiplayer_authority()
+		if not _escaped_peers.has(pid):
+			var p_name := str(p.get("player_name")) if p.get("player_name") != null else ("Player %d" % pid)
+			lost_names.append(p_name)
+
+	var route_txt := _first_escape_route if not _first_escape_route.is_empty() else "Compound Exit"
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and multiplayer.is_server():
+		_rpc_trigger_victory.rpc(escaped_names, lost_names, route_txt, current_day, _match_elapsed_sec)
+	else:
+		_rpc_trigger_victory(escaped_names, lost_names, route_txt, current_day, _match_elapsed_sec)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_mark_player_escaped(peer_id: int, player_name_txt: String, route_name: String) -> void:
+	_escaped_peers[peer_id] = {"name": player_name_txt, "route": route_name}
+	if _first_escape_route.is_empty():
+		_first_escape_route = route_name
+	_show_network_notice("%s escaped via %s." % [player_name_txt, route_name], Color(0.75, 0.95, 0.78))
+	var car_node := get_node_or_null("GarageCar")
+	if car_node and car_node.has_method("remove_peer_from_seat"):
+		car_node.remove_peer_from_seat(peer_id)
+	for hs in get_tree().get_nodes_in_group("hiding_spots"):
+		if is_instance_valid(hs) and hs.has_method("clear_occupant"):
+			hs.clear_occupant(peer_id)
+	if is_instance_valid(players_container):
+		var p_node := players_container.get_node_or_null(str(peer_id))
+		if p_node and is_instance_valid(p_node):
+			p_node.set("flashlight_is_on", false)
+			if p_node.is_multiplayer_authority() and p_node.has_method("set_cutscene_mode"):
+				p_node.set_cutscene_mode(true)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_sync_garage_car(state: Dictionary) -> void:
+	var car_node := get_node_or_null("GarageCar")
+	if car_node and car_node.has_method("apply_state_dict"):
+		car_node.apply_state_dict(state)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_sync_hiding_spots(states: Dictionary) -> void:
+	for rel_path in states.keys():
+		var hs := get_node_or_null(NodePath(str(rel_path)))
+		if hs and hs.has_method("apply_state_dict") and states[rel_path] is Dictionary:
+			hs.apply_state_dict(states[rel_path] as Dictionary)
+
+
+func on_car_smashed_front_gate(seated_peer_ids: Array[int]) -> void:
+	var local_id := multiplayer.get_unique_id() if (multiplayer and multiplayer.multiplayer_peer) else 1
+	if local_id in seated_peer_ids:
+		_show_network_notice("Smashed through the Front Main Gate.", Color(0.82, 0.94, 0.85))
+	else:
+		_show_network_notice("The car smashed the Front Main Gate, run for the driveway.", Color(0.95, 0.82, 0.45))
+	if is_instance_valid(pontianak_node) and pontianak_node.has_method("alert_to_noise"):
+		pontianak_node.alert_to_noise(Vector3(16.0, 0.2, -26.0), 2.0)
+
+
+func on_car_reached_main_road(seated_peer_ids: Array[int]) -> void:
+	if _match_ended or _is_exiting_scene:
+		return
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and not multiplayer.is_server():
+		return
+	var players := get_tree().get_nodes_in_group("players")
+	for p in players:
+		if not is_instance_valid(p) or p.is_queued_for_deletion() or not p.is_inside_tree():
+			continue
+		var pid := p.get_multiplayer_authority()
+		if pid in seated_peer_ids and not _escaped_peers.has(pid):
+			var p_name := str(p.get("player_name")) if p.get("player_name") != null else ("Player %d" % pid)
+			_escaped_peers[pid] = {"name": p_name, "route": "Garage Car"}
+			if _first_escape_route.is_empty():
+				_first_escape_route = "Garage Car"
+			if not is_offline and multiplayer.is_server():
+				_rpc_mark_player_escaped.rpc(pid, p_name, "Garage Car")
+			else:
+				_rpc_mark_player_escaped(pid, p_name, "Garage Car")
+
+	var remaining_active := 0
+	for p in players:
+		if not is_instance_valid(p) or p.is_queued_for_deletion() or not p.is_inside_tree():
+			continue
+		var pid := p.get_multiplayer_authority()
+		if _escaped_peers.has(pid):
+			continue
+		var st := int(p.get("life_state"))
+		if st == 0 or st == 1:
+			remaining_active += 1
+
+	if _escaped_peers.size() > 0:
+		if remaining_active == 0:
+			_finish_match_with_victory()
+		elif not _extraction_active:
+			_extraction_active = true
+			_extraction_remaining = EXTRACTION_DURATION
+			_last_extraction_sec = int(ceil(_extraction_remaining))
+			if not is_offline and multiplayer.is_server():
+				_rpc_update_extraction_hud.rpc(true, _last_extraction_sec, _first_escape_route)
+			else:
+				_rpc_update_extraction_hud(true, _last_extraction_sec, _first_escape_route)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_update_extraction_hud(active: bool, seconds_left: int, route_name: String) -> void:
+	if not active or _match_ended:
+		if _extraction_hud and is_instance_valid(_extraction_hud):
+			_extraction_hud.visible = false
+		return
+	if _extraction_hud == null or not is_instance_valid(_extraction_hud):
+		_extraction_hud = CanvasLayer.new()
+		_extraction_hud.name = "ExtractionHUD"
+		_extraction_hud.layer = 55
+		add_child(_extraction_hud)
+
+		var panel := PanelContainer.new()
+		panel.anchor_left = 0.5
+		panel.anchor_right = 0.5
+		panel.anchor_top = 0.0
+		panel.anchor_bottom = 0.0
+		panel.offset_left = -240.0
+		panel.offset_right = 240.0
+		panel.offset_top = 20.0
+		panel.offset_bottom = 68.0
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.04, 0.05, 0.88)
+		sb.border_color = Color(0.92, 0.94, 0.96, 0.90)
+		sb.set_border_width_all(1)
+		panel.add_theme_stylebox_override("panel", sb)
+		_extraction_hud.add_child(panel)
+
+		_extraction_label = Label.new()
+		_extraction_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_extraction_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_extraction_label.add_theme_font_size_override("font_size", 22 if _is_mobile_ui() else 15)
+		_extraction_label.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
+		panel.add_child(_extraction_label)
+
+	_extraction_hud.visible = true
+	if _extraction_label:
+		_extraction_label.text = "EXTRACTION CLOSING IN %ds (%s)" % [maxi(0, seconds_left), route_name]
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_trigger_victory(escaped_names: Array, lost_names: Array, route_name: String, day_num: int, elapsed_sec: float) -> void:
+	_match_ended = true
+	_extraction_active = false
+	if _extraction_hud and is_instance_valid(_extraction_hud):
+		_extraction_hud.visible = false
+	if is_instance_valid(players_container):
+		for p in players_container.get_children():
+			if is_instance_valid(p) and p.is_multiplayer_authority() and p.has_method("set_cutscene_mode"):
+				p.set_cutscene_mode(true)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	if _victory_layer and is_instance_valid(_victory_layer):
+		_victory_layer.queue_free()
+	_victory_layer = CanvasLayer.new()
+	_victory_layer.name = "VictoryOverlay"
+	_victory_layer.layer = 96
+	add_child(_victory_layer)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.02, 0.02, 0.03, 0.94)
+	_victory_layer.add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_victory_layer.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(560, 340) if not _is_mobile_ui() else Vector2(680, 420)
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = Color(0.04, 0.04, 0.05, 0.98)
+	card_sb.border_color = Color(0.92, 0.94, 0.96, 0.92)
+	card_sb.set_border_width_all(1)
+	card_sb.set_content_margin_all(28)
+	card.add_theme_stylebox_override("panel", card_sb)
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 14)
+	card.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "ESCAPED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 54 if _is_mobile_ui() else 44)
+	title.add_theme_color_override("font_color", Color(0.94, 0.95, 0.96))
+	vbox.add_child(title)
+
+	var total_s := int(roundf(elapsed_sec))
+	var mins := total_s / 60
+	var secs := total_s % 60
+	var meta := Label.new()
+	meta.text = "Route: %s, Day %d, Time %02d:%02d" % [route_name, day_num, mins, secs]
+	meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	meta.add_theme_font_size_override("font_size", 22 if _is_mobile_ui() else 16)
+	meta.add_theme_color_override("font_color", Color(0.76, 0.78, 0.80))
+	vbox.add_child(meta)
+
+	var esc_lbl := Label.new()
+	esc_lbl.text = "Survived: %s" % (", ".join(escaped_names) if not escaped_names.is_empty() else "None")
+	esc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	esc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	esc_lbl.add_theme_font_size_override("font_size", 22 if _is_mobile_ui() else 16)
+	esc_lbl.add_theme_color_override("font_color", Color(0.86, 0.92, 0.88))
+	vbox.add_child(esc_lbl)
+
+	if not lost_names.is_empty():
+		var lost_lbl := Label.new()
+		lost_lbl.text = "Left Behind: %s" % ", ".join(lost_names)
+		lost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lost_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lost_lbl.add_theme_font_size_override("font_size", 20 if _is_mobile_ui() else 14)
+		lost_lbl.add_theme_color_override("font_color", Color(0.74, 0.62, 0.62))
+		vbox.add_child(lost_lbl)
+
+	var btn := Button.new()
+	btn.text = "RETURN TO MAIN MENU"
+	btn.custom_minimum_size = Vector2(280, 56) if _is_mobile_ui() else Vector2(240, 42)
+	btn.add_theme_font_size_override("font_size", 22 if _is_mobile_ui() else 15)
+	var btn_sb := StyleBoxFlat.new()
+	btn_sb.bg_color = Color(0.92, 0.94, 0.96, 1.0)
+	btn_sb.border_color = Color(0.92, 0.94, 0.96, 1.0)
+	btn_sb.set_border_width_all(1)
+	btn.add_theme_stylebox_override("normal", btn_sb)
+	btn.add_theme_color_override("font_color", Color(0.05, 0.05, 0.06))
+	btn.pressed.connect(func() -> void:
+		var net := get_node_or_null("/root/NetworkManager")
+		if net and net.has_method("leave_game_gracefully"):
+			net.leave_game_gracefully()
+		get_tree().call_deferred("change_scene_to_file", "res://scenes/main_menu.tscn")
+	)
+	vbox.add_child(btn)

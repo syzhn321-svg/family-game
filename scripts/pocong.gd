@@ -19,29 +19,78 @@ var sfx_chase: AudioStream = null
 var sfx_jumpscare: AudioStream = null
 var sfx_hop_thud: AudioStream = null
 
-const APPEAR_COOLDOWN_MIN: float = 10.0
-const APPEAR_COOLDOWN_MAX: float = 20.0
-const INITIAL_APPEAR_MIN: float = 9.0
-const INITIAL_APPEAR_MAX: float = 14.0
-const UNSEEN_LIFETIME_MIN: float = 12.0
-const UNSEEN_LIFETIME_MAX: float = 18.0
-const MIN_SPAWN_PLAYER_DIST: float = 5.5
+const INITIAL_APPEAR_MIN: float = 20.0
+const INITIAL_APPEAR_MAX: float = 32.0
+const APPEAR_COOLDOWN_MIN: float = 22.0
+const APPEAR_COOLDOWN_MAX: float = 38.0
+const SPOTTED_COOLDOWN_MIN: float = 40.0
+const SPOTTED_COOLDOWN_MAX: float = 60.0
+const UNSEEN_LIFETIME_MIN: float = 16.0
+const UNSEEN_LIFETIME_MAX: float = 26.0
+const MIN_SPAWN_PLAYER_DIST: float = 7.5
 const MAX_SPAWN_PLAYER_DIST: float = 24.0
 const STARE_HEARTBEAT_TIMEOUT: float = 1.35
 
-const SPAWN_SPOTS: Array[Vector3] = [
+# Corner turn-around ambush tuning
+const STALK_WINDOW_MIN: float = 12.0
+const STALK_WINDOW_MAX: float = 20.0
+const CORNER_AMBUSH_CHANCE: float = 0.72
+const CORNER_FRONT_WALL_DIST: float = 1.95
+const CORNER_DIAG_WALL_DIST: float = 2.15
+const CORNER_SIDE_WALL_DIST: float = 2.05
+const CORNER_DWELL_MIN: float = 0.55
+const CORNER_TURN_MIN_DEG: float = 20.0
+const CORNER_TURN_MAX_DEG: float = 105.0
+const CORNER_BACK_MIN_DIST: float = 2.5
+const CORNER_BACK_MAX_DIST: float = 4.0
+const CORNER_RETRY_COOLDOWN: float = 6.0
+const CORNER_ANCHOR_MAX_DRIFT: float = 1.85
+const CORNER_PREWARM_WINDOW: float = 3.0
+const PONTIANAK_SAFE_DIST: float = 10.0
+
+const INDOOR_SPAWN_SPOTS: Array[Vector3] = [
+	Vector3(-3.0, 0.2, -5.5),   # Room 1 Master Bedroom
+	Vector3(-3.5, 0.2, 8.0),    # Room 3 Bedroom
+	Vector3(0.0, 0.2, 18.0),    # Room 5/11 Suite
+	Vector3(7.0, 0.2, -6.5),    # Room 6 Living NW
+	Vector3(12.0, 0.2, 3.5),    # Room 6 Living Center
+	Vector3(6.5, 0.2, 11.2),    # Central Hallway
+	Vector3(21.5, 0.2, -6.5),   # Room 7 Guest Living
+	Vector3(31.5, 0.2, -6.5),   # Room 8 Guest Living
+	Vector3(32.5, 0.2, -13.0),  # Room 9 Guest Bay
+	Vector3(24.5, 0.2, 2.0),    # Room 10 Dining Hall
+	Vector3(13.0, 0.2, 18.5),   # Room 12 Bedroom
+	Vector3(25.0, 0.2, 17.0),   # Room 15 Bedroom
+	Vector3(34.5, 0.2, 18.0),   # Room 16 Kitchen
+]
+
+const OUTSIDE_SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(16.0, 0.2, -16.0),  # Front yard inside gate
-	Vector3(12.0, 0.2, 3.5),    # Living area inside house
-	Vector3(24.5, 0.2, 2.0),    # House hallway
 	Vector3(38.0, 0.2, -11.5),  # Garage side
-	Vector3(36.0, 0.2, 27.0),   # Backyard near barn
+	Vector3(28.5, 0.2, 26.8),   # Backyard near barn (clear outside pen)
 	Vector3(16.0, 0.2, 29.0),   # Back gate path
-	Vector3(6.0, 0.2, 21.0),    # Left yard / well side
-	Vector3(14.0, 0.2, -7.5),   # Front room corner
-	Vector3(28.5, 0.2, -6.5),   # East room corner
-	Vector3(8.5, 0.2, 11.0),    # Kitchen / back room
-	Vector3(21.0, 0.2, 14.5),   # Back corridor
-	Vector3(31.5, 0.2, 13.0),   # Garage interior doorway
+	Vector3(-5.0, 0.2, 25.0),   # Stone Well yard
+]
+
+const SPAWN_SPOTS: Array[Vector3] = [
+	Vector3(-3.0, 0.2, -5.5),
+	Vector3(-3.5, 0.2, 8.0),
+	Vector3(0.0, 0.2, 18.0),
+	Vector3(7.0, 0.2, -6.5),
+	Vector3(12.0, 0.2, 3.5),
+	Vector3(6.5, 0.2, 11.2),
+	Vector3(21.5, 0.2, -6.5),
+	Vector3(31.5, 0.2, -6.5),
+	Vector3(32.5, 0.2, -13.0),
+	Vector3(24.5, 0.2, 2.0),
+	Vector3(13.0, 0.2, 18.5),
+	Vector3(25.0, 0.2, 17.0),
+	Vector3(34.5, 0.2, 18.0),
+	Vector3(16.0, 0.2, -16.0),
+	Vector3(38.0, 0.2, -11.5),
+	Vector3(28.5, 0.2, 26.8),
+	Vector3(16.0, 0.2, 29.0),
+	Vector3(-5.0, 0.2, 25.0),
 ]
 
 @export var is_active: bool = false
@@ -56,7 +105,6 @@ var _thud_player: AudioStreamPlayer3D = null
 
 var _head_group: Node3D = null
 var _eye_pivots: Array[Node3D] = []
-var _spotted_light: OmniLight3D = null
 
 var _shroud_mats: Array[ShaderMaterial] = []
 var _static_shroud_mats: Array[ShaderMaterial] = []
@@ -79,8 +127,15 @@ var _cooldown_timer: float = 0.0
 var _unseen_timer: float = 0.0
 var _ever_spotted: bool = false
 var _staring_peers: Dictionary = {}  # peer_id (int) -> last_seen _anim_time (float)
+var _manifest_immune_peers: Dictionary = {}  # peer_id (int) -> true if hiding when Pocong manifested
 var _last_spot_idx: int = -1
 var _net_sync_accum: float = 0.0
+
+var _is_stalking: bool = false
+var _stalk_timer: float = 0.0
+var _corner_probe_accum: float = 0.0
+var _corner_states: Dictionary = {}  # peer_id (int) -> Dictionary
+var _last_manifest_was_corner_ambush: bool = false
 
 static var _cached_face_normal: Texture2D = null
 static var _texture_cache: Dictionary = {}
@@ -131,17 +186,27 @@ func set_active(active: bool) -> void:
 			_enter_cooldown(randf_range(INITIAL_APPEAR_MIN, INITIAL_APPEAR_MAX))
 	else:
 		_staring_peers.clear()
+		_manifest_immune_peers.clear()
 		_ever_spotted = false
 		is_manifested = false
+		_is_stalking = false
+		_stalk_timer = 0.0
+		_corner_probe_accum = 0.0
+		_corner_states.clear()
 		_set_chasing(false)
 	_apply_visibility_and_audio()
 
 
 func reset_to_roam() -> void:
 	_staring_peers.clear()
+	_manifest_immune_peers.clear()
 	_ever_spotted = false
 	is_manifested = false
 	_is_moving_hop = false
+	_is_stalking = false
+	_stalk_timer = 0.0
+	_corner_probe_accum = 0.0
+	_corner_states.clear()
 	_set_chasing(false)
 	_enter_cooldown(randf_range(INITIAL_APPEAR_MIN, INITIAL_APPEAR_MAX))
 	_apply_visibility_and_audio()
@@ -157,6 +222,22 @@ func is_currently_manifested() -> bool:
 	return is_active and is_manifested and not cutscene_controlled
 
 
+func _is_player_hiding(p: Node) -> bool:
+	if p == null:
+		return false
+	var hm := int(p.get("hide_mode")) if p.get("hide_mode") != null else 0
+	if hm == 3:
+		return false
+	if hm == 2:
+		return true
+	var spot := p.get("hiding_spot") as Node
+	if spot != null and is_instance_valid(spot) and spot.has_method("is_wardrobe_closed"):
+		return bool(spot.is_wardrobe_closed())
+	if hm == 1:
+		return false
+	return bool(p.get("is_hiding"))
+
+
 ## Called by players when their first-person camera locks onto or breaks away from the Pocong.
 ## Implements Option A ("All Must Look Away"): vanishes only once every staring player looks away.
 @rpc("any_peer", "call_local", "reliable")
@@ -168,6 +249,11 @@ func report_player_staring(peer_id: int, staring: bool) -> void:
 	var pid := peer_id if peer_id > 0 else multiplayer.get_remote_sender_id()
 	if pid <= 0:
 		pid = 1
+	if staring and _manifest_immune_peers.has(pid):
+		for p in _get_player_nodes():
+			if _resolve_player_peer_id(p) == pid and _is_player_hiding(p):
+				staring = false
+				break
 	if staring:
 		var first_spot := not _ever_spotted
 		_staring_peers[pid] = _anim_time
@@ -220,10 +306,42 @@ func _physics_process(delta: float) -> void:
 
 func _run_ai(delta: float) -> void:
 	if not is_manifested:
-		_cooldown_timer -= delta
-		if _cooldown_timer <= 0.0:
+		if not _is_stalking:
+			_cooldown_timer -= delta
+			if _cooldown_timer <= CORNER_PREWARM_WINDOW:
+				_corner_probe_accum += delta
+				if _corner_probe_accum >= 0.10:
+					var dt_probe := _corner_probe_accum
+					_corner_probe_accum = 0.0
+					_update_corner_tracking_and_ambush(dt_probe, false)
+			if _cooldown_timer <= 0.0:
+				_is_stalking = true
+				_stalk_timer = randf_range(STALK_WINDOW_MIN, STALK_WINDOW_MAX)
+				_corner_probe_accum = 0.0
+			return
+
+		_stalk_timer -= delta
+		_corner_probe_accum += delta
+		if _corner_probe_accum >= 0.10 or _stalk_timer <= 0.0:
+			var dt_probe := _corner_probe_accum
+			_corner_probe_accum = 0.0
+			if _update_corner_tracking_and_ambush(dt_probe, true):
+				return
+		if _stalk_timer <= 0.0:
+			_is_stalking = false
 			_manifest_at_random_spot()
 		return
+
+	# Revoke immunity immediately if an immune player opens their closet door or stops hiding
+	if not _manifest_immune_peers.is_empty():
+		var still_hiding_pids: Dictionary = {}
+		for p in _get_player_nodes():
+			var pid := _resolve_player_peer_id(p)
+			if pid > 0 and _is_player_hiding(p):
+				still_hiding_pids[pid] = true
+		for pid in _manifest_immune_peers.keys():
+			if not still_hiding_pids.has(pid):
+				_manifest_immune_peers.erase(pid)
 
 	# Prune stale/downed staring peers so an interrupted or downed client cannot soft-lock vanish
 	if not _staring_peers.is_empty():
@@ -233,7 +351,8 @@ func _run_ai(delta: float) -> void:
 			var pid := _resolve_player_peer_id(p)
 			var state_ok := p.get("life_state") == null or int(p.get("life_state")) == 0
 			var grace_ok := p.get("_revive_grace_timer") == null or float(p.get("_revive_grace_timer")) <= 0.0
-			if pid > 0 and state_ok and grace_ok:
+			var not_immune := not (_manifest_immune_peers.has(pid) and _is_player_hiding(p))
+			if pid > 0 and state_ok and grace_ok and not_immune:
 				alive_by_pid[pid] = p
 
 		var to_erase: Array = []
@@ -273,6 +392,10 @@ func _pick_face_target() -> Node3D:
 		if p.get("life_state") != null and int(p.get("life_state")) != 0:
 			continue
 		var pid := _resolve_player_peer_id(p)
+		if _manifest_immune_peers.has(pid) and _is_player_hiding(p):
+			continue
+		if not _staring_peers.has(pid) and _is_player_hiding(p):
+			continue
 		if not _staring_peers.is_empty() and not _staring_peers.has(pid):
 			continue
 		var d := global_position.distance_squared_to(p.global_position)
@@ -296,11 +419,26 @@ func _get_player_nodes() -> Array[Node3D]:
 	return out
 
 
+func _is_spot_indoor(pos: Vector3) -> bool:
+	return (pos.x >= -7.0 and pos.x <= 39.6 and pos.z >= -10.6 and pos.z <= 22.9) or (pos.x >= 27.3 and pos.x <= 39.6 and pos.z >= -14.8 and pos.z <= -10.6)
+
+
 func _manifest_at_random_spot() -> void:
 	var players := _get_player_nodes()
-	var candidates: Array[int] = []
+	var indoor_candidates: Array[int] = []
+	var outdoor_candidates: Array[int] = []
 	var fallback: Array[int] = []
-	for i in range(SPAWN_SPOTS.size()):
+	var any_player_indoor := false
+	for p in players:
+		if p.get("life_state") != null and int(p.get("life_state")) != 0:
+			continue
+		if _is_player_hiding(p):
+			continue
+		if _is_spot_indoor(p.global_position):
+			any_player_indoor = true
+			break
+
+	for i: int in range(SPAWN_SPOTS.size()):
 		if i == _last_spot_idx and SPAWN_SPOTS.size() > 1:
 			continue
 		var spot := SPAWN_SPOTS[i]
@@ -309,6 +447,8 @@ func _manifest_at_random_spot() -> void:
 		for p in players:
 			if p.get("life_state") != null and int(p.get("life_state")) != 0:
 				continue
+			if p.get("is_hiding") != null and bool(p.get("is_hiding")):
+				continue
 			any_alive = true
 			min_d = minf(min_d, spot.distance_to(p.global_position))
 		if not any_alive:
@@ -316,20 +456,46 @@ func _manifest_at_random_spot() -> void:
 		elif min_d >= MIN_SPAWN_PLAYER_DIST:
 			fallback.append(i)
 			if min_d <= MAX_SPAWN_PLAYER_DIST:
-				candidates.append(i)
+				if _is_spot_indoor(spot):
+					indoor_candidates.append(i)
+				else:
+					outdoor_candidates.append(i)
+
+	var candidates: Array[int] = []
+	if any_player_indoor and not indoor_candidates.is_empty():
+		if outdoor_candidates.is_empty() or randf() < 0.78:
+			candidates = indoor_candidates
+		else:
+			candidates = outdoor_candidates
+	else:
+		candidates = indoor_candidates + outdoor_candidates
 
 	var pool := candidates if not candidates.is_empty() else fallback
 	if pool.is_empty():
 		pool = [0]
 	var chosen := int(pool[randi() % pool.size()])
 	_last_spot_idx = chosen
-	global_position = SPAWN_SPOTS[chosen]
+	_last_manifest_was_corner_ambush = false
+	_manifest_at_position(SPAWN_SPOTS[chosen], null)
+
+
+func _manifest_at_position(world_pos: Vector3, preferred_target: Node3D = null) -> void:
+	global_position = world_pos
 	_staring_peers.clear()
+	_manifest_immune_peers.clear()
+	for p in _get_player_nodes():
+		var pid := _resolve_player_peer_id(p)
+		if pid > 0 and _is_player_hiding(p):
+			_manifest_immune_peers[pid] = true
 	_ever_spotted = false
+	_is_stalking = false
+	_stalk_timer = 0.0
+	_corner_probe_accum = 0.0
+	_corner_states.clear()
 	_unseen_timer = randf_range(UNSEEN_LIFETIME_MIN, UNSEEN_LIFETIME_MAX)
 	is_manifested = true
 	_set_chasing(false)
-	var face_p := _pick_face_target()
+	var face_p: Node3D = preferred_target if (preferred_target and is_instance_valid(preferred_target)) else _pick_face_target()
 	if face_p:
 		var to_p := face_p.global_position - global_position
 		to_p.y = 0.0
@@ -341,18 +507,249 @@ func _manifest_at_random_spot() -> void:
 
 
 func _vanish_after_stare() -> void:
+	var was_spotted := _ever_spotted
 	_staring_peers.clear()
+	_manifest_immune_peers.clear()
 	_ever_spotted = false
 	is_manifested = false
 	_set_chasing(false)
-	_enter_cooldown(randf_range(APPEAR_COOLDOWN_MIN, APPEAR_COOLDOWN_MAX))
+	var cd := randf_range(SPOTTED_COOLDOWN_MIN, SPOTTED_COOLDOWN_MAX) if was_spotted else randf_range(APPEAR_COOLDOWN_MIN, APPEAR_COOLDOWN_MAX)
+	_enter_cooldown(cd)
 	_apply_visibility_and_audio()
 	_broadcast_state()
 
 
 func _enter_cooldown(seconds: float) -> void:
 	_cooldown_timer = maxf(seconds, 1.0)
+	_manifest_immune_peers.clear()
 	is_manifested = false
+	_is_stalking = false
+	_stalk_timer = 0.0
+	_corner_probe_accum = 0.0
+	_corner_states.clear()
+
+
+func _is_player_eligible(p: Node3D) -> bool:
+	if p == null or not is_instance_valid(p):
+		return false
+	if p.get("life_state") != null and int(p.get("life_state")) != 0:
+		return false
+	if p.get("is_hiding") != null and bool(p.get("is_hiding")):
+		return false
+	if p.get("_revive_grace_timer") != null and float(p.get("_revive_grace_timer")) > 0.0:
+		return false
+	if p.has_method("is_seated_in_car") and bool(p.call("is_seated_in_car")):
+		return false
+	return true
+
+
+func _get_player_forward_xz(p: Node3D) -> Vector3:
+	var cam := p.get("camera_3d") as Node3D
+	var fwd: Vector3 = -cam.global_transform.basis.z if (cam and is_instance_valid(cam)) else -p.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.0001:
+		fwd = -p.global_transform.basis.z
+		fwd.y = 0.0
+	if fwd.length_squared() < 0.0001:
+		return Vector3.FORWARD
+	return fwd.normalized()
+
+
+func _get_player_rids(players: Array[Node3D]) -> Array[RID]:
+	var rids: Array[RID] = [get_rid()]
+	for p in players:
+		if p is CollisionObject3D and is_instance_valid(p):
+			rids.append((p as CollisionObject3D).get_rid())
+	return rids
+
+
+func _is_pontianak_chasing_near(world_pos: Vector3) -> bool:
+	for n in get_tree().get_nodes_in_group("pontianak"):
+		if n is Node3D and is_instance_valid(n):
+			if bool(n.get("is_active")) and bool(n.get("is_chasing")):
+				if (n as Node3D).global_position.distance_to(world_pos) <= PONTIANAK_SAFE_DIST:
+					return true
+	return false
+
+
+func _ray_wall_dist(space_state: PhysicsDirectSpaceState3D, origin: Vector3, dir_xz: Vector3, max_dist: float, exclude_rids: Array[RID]) -> float:
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir_xz * max_dist, 1, exclude_rids)
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	var hit := space_state.intersect_ray(query)
+	if hit.is_empty():
+		return max_dist + 1.0
+	return origin.distance_to(hit["position"] as Vector3)
+
+
+func _is_trapped_corner(space_state: PhysicsDirectSpaceState3D, pos: Vector3, fwd: Vector3, exclude_rids: Array[RID]) -> bool:
+	var origin := pos + Vector3(0.0, 1.15, 0.0)
+	var hit_f := _ray_wall_dist(space_state, origin, fwd, CORNER_FRONT_WALL_DIST, exclude_rids) <= CORNER_FRONT_WALL_DIST
+	var hit_fl := _ray_wall_dist(space_state, origin, fwd.rotated(Vector3.UP, deg_to_rad(45.0)), CORNER_DIAG_WALL_DIST, exclude_rids) <= CORNER_DIAG_WALL_DIST
+	var hit_fr := _ray_wall_dist(space_state, origin, fwd.rotated(Vector3.UP, deg_to_rad(-45.0)), CORNER_DIAG_WALL_DIST, exclude_rids) <= CORNER_DIAG_WALL_DIST
+	var hit_l := _ray_wall_dist(space_state, origin, fwd.rotated(Vector3.UP, deg_to_rad(90.0)), CORNER_SIDE_WALL_DIST, exclude_rids) <= CORNER_SIDE_WALL_DIST
+	var hit_r := _ray_wall_dist(space_state, origin, fwd.rotated(Vector3.UP, deg_to_rad(-90.0)), CORNER_SIDE_WALL_DIST, exclude_rids) <= CORNER_SIDE_WALL_DIST
+	if not ((hit_f or (hit_fl and hit_fr)) and (hit_l or hit_r)):
+		return false
+	return _ray_wall_dist(space_state, origin, -fwd, CORNER_BACK_MIN_DIST + 0.45, exclude_rids) >= CORNER_BACK_MIN_DIST + 0.45
+
+
+func _find_behind_ambush_position(space_state: PhysicsDirectSpaceState3D, target_p: Node3D, anchor_fwd: Vector3, current_fwd: Vector3, all_players: Array[Node3D], exclude_rids: Array[RID]) -> Variant:
+	var p_pos := target_p.global_position
+	var origin := p_pos + Vector3(0.0, 1.15, 0.0)
+	var angle_offsets: Array[float] = [0.0, 15.0, -15.0, 28.0, -28.0]
+	var cardinal_dirs: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]
+
+	for offset_deg: float in angle_offsets:
+		var back_dir := (-anchor_fwd).rotated(Vector3.UP, deg_to_rad(offset_deg)).normalized()
+		# Ensure the spawn point is strictly outside the target player's current forward view
+		if current_fwd.dot(back_dir) >= 0.05:
+			continue
+		var wall_d := _ray_wall_dist(space_state, origin, back_dir, CORNER_BACK_MAX_DIST + 0.55, exclude_rids)
+		var usable_max := minf(wall_d - 0.55, CORNER_BACK_MAX_DIST)
+		if usable_max < CORNER_BACK_MIN_DIST:
+			continue
+		var dist := usable_max if usable_max <= CORNER_BACK_MIN_DIST + 0.05 else randf_range(CORNER_BACK_MIN_DIST, usable_max)
+		var cand_xz := p_pos + back_dir * dist
+
+		# Verify local side clearance so we do not clip walls, closed doors, beds, or the car
+		var side_origin := Vector3(cand_xz.x, origin.y, cand_xz.z)
+		var blocked := false
+		for c_dir: Vector3 in cardinal_dirs:
+			if _ray_wall_dist(space_state, side_origin, c_dir, 0.45, exclude_rids) <= 0.45:
+				blocked = true
+				break
+		if blocked:
+			continue
+
+		# Snap cleanly onto valid floor geometry at similar elevation
+		var down_query := PhysicsRayQueryParameters3D.create(
+			Vector3(cand_xz.x, p_pos.y + 1.2, cand_xz.z),
+			Vector3(cand_xz.x, p_pos.y - 1.5, cand_xz.z),
+			1,
+			exclude_rids
+		)
+		down_query.collide_with_areas = false
+		down_query.collide_with_bodies = true
+		var down_hit := space_state.intersect_ray(down_query)
+		if down_hit.is_empty():
+			continue
+		var floor_y := (down_hit["position"] as Vector3).y
+		if absf(floor_y - p_pos.y) > 0.75:
+			continue
+		var cand := Vector3(cand_xz.x, floor_y + 0.05, cand_xz.z)
+
+		# Prevent popping in within another alive player's line of sight
+		var visible_to_other := false
+		for other in all_players:
+			if other == target_p or not _is_player_eligible(other):
+				continue
+			var to_cand := cand - other.global_position
+			to_cand.y = 0.0
+			if to_cand.length_squared() < 2.25:
+				visible_to_other = true
+				break
+			var other_fwd := _get_player_forward_xz(other)
+			if other_fwd.dot(to_cand.normalized()) > 0.25:
+				var eye_from := other.global_position + Vector3(0.0, 1.55, 0.0)
+				var chest_to := cand + Vector3(0.0, 1.35, 0.0)
+				var vis_query := PhysicsRayQueryParameters3D.create(eye_from, chest_to, 1, exclude_rids)
+				vis_query.collide_with_areas = false
+				vis_query.collide_with_bodies = true
+				if space_state.intersect_ray(vis_query).is_empty():
+					visible_to_other = true
+					break
+		if visible_to_other:
+			continue
+
+		return cand
+
+	return null
+
+
+func _update_corner_tracking_and_ambush(dt: float, allow_trigger: bool, force_roll: bool = false) -> bool:
+	var w3d := get_world_3d()
+	if w3d == null:
+		return false
+	var space_state := w3d.direct_space_state
+	if space_state == null:
+		return false
+
+	var players := _get_player_nodes()
+	var exclude_rids := _get_player_rids(players)
+	var eligible_pids: Dictionary = {}
+
+	for p in players:
+		if not _is_player_eligible(p):
+			continue
+		var pid := _resolve_player_peer_id(p)
+		if pid <= 0:
+			continue
+		eligible_pids[pid] = true
+
+		if _is_pontianak_chasing_near(p.global_position):
+			if _corner_states.has(pid):
+				var reset_st := _corner_states[pid] as Dictionary
+				reset_st["in_corner"] = false
+				reset_st["dwell"] = 0.0
+			continue
+
+		if not _corner_states.has(pid):
+			_corner_states[pid] = {
+				"in_corner": false,
+				"dwell": 0.0,
+				"anchor_fwd": Vector3.FORWARD,
+				"anchor_pos": Vector3.ZERO,
+				"retry_until": 0.0,
+			}
+		var st := _corner_states[pid] as Dictionary
+		var fwd := _get_player_forward_xz(p)
+		var pos := p.global_position
+
+		if not bool(st["in_corner"]):
+			if _is_trapped_corner(space_state, pos, fwd, exclude_rids):
+				st["in_corner"] = true
+				st["dwell"] = dt
+				st["anchor_fwd"] = fwd
+				st["anchor_pos"] = pos
+		else:
+			var anchor_pos := st["anchor_pos"] as Vector3
+			var anchor_fwd := st["anchor_fwd"] as Vector3
+			if pos.distance_to(anchor_pos) > CORNER_ANCHOR_MAX_DRIFT:
+				st["in_corner"] = false
+				st["dwell"] = 0.0
+				continue
+
+			var turn_deg := rad_to_deg(acos(clampf(fwd.dot(anchor_fwd), -1.0, 1.0)))
+			if turn_deg < CORNER_TURN_MIN_DEG:
+				if _is_trapped_corner(space_state, pos, anchor_fwd, exclude_rids):
+					st["dwell"] = float(st["dwell"]) + dt
+					st["anchor_pos"] = pos
+				else:
+					st["in_corner"] = false
+					st["dwell"] = 0.0
+			elif turn_deg <= CORNER_TURN_MAX_DEG and float(st["dwell"]) >= CORNER_DWELL_MIN:
+				if allow_trigger and _anim_time >= float(st["retry_until"]):
+					var spot_var: Variant = _find_behind_ambush_position(space_state, p, anchor_fwd, fwd, players, exclude_rids)
+					if spot_var != null:
+						if force_roll or randf() < CORNER_AMBUSH_CHANCE:
+							_last_manifest_was_corner_ambush = true
+							_manifest_at_position(spot_var as Vector3, p)
+							return true
+						else:
+							st["retry_until"] = _anim_time + CORNER_RETRY_COOLDOWN
+			elif turn_deg > CORNER_TURN_MAX_DEG:
+				st["in_corner"] = false
+				st["dwell"] = 0.0
+
+	var stale_pids: Array = []
+	for pid_key in _corner_states.keys():
+		if not eligible_pids.has(int(pid_key)):
+			stale_pids.append(pid_key)
+	for k in stale_pids:
+		_corner_states.erase(k)
+
+	return false
 
 
 func _apply_visibility_and_audio() -> void:
@@ -412,11 +809,6 @@ func _update_visual_transition(delta: float, snap_blend: bool = false, hop_h: fl
 		_eye_mat.emission_enabled = true
 		_eye_mat.emission = Color(0.42, 0.44, 0.39).lerp(Color(0.45, 0.04, 0.03), _blood_blend)
 		_eye_mat.emission_energy_multiplier = lerpf(0.14, 0.48, _blood_blend)
-
-	if _spotted_light and is_instance_valid(_spotted_light):
-		var light_strength: float = 0.0 if cutscene_controlled else _blood_blend
-		_spotted_light.light_energy = light_strength * 0.45
-		_spotted_light.visible = light_strength > 0.02
 
 	if visual_root:
 		if _is_moving_hop and hop_h > 0.005:
@@ -995,14 +1387,3 @@ void fragment() {
 	bone_sliver.rotation = Vector3(deg_to_rad(8.0), deg_to_rad(-28.0), deg_to_rad(52.0))
 	bone_sliver.scale = Vector3(1.0, 1.0, 0.40)
 	head_group.add_child(bone_sliver)
-
-	# Subtle face-only light revealed once a player spots & locks onto the Pocong
-	_spotted_light = OmniLight3D.new()
-	_spotted_light.name = "SpottedFaceLight"
-	_spotted_light.position = Vector3(0.0, 0.02, -0.35)
-	_spotted_light.omni_range = 1.65
-	_spotted_light.light_color = Color(0.88, 0.72, 0.68)
-	_spotted_light.light_energy = 0.0
-	_spotted_light.shadow_enabled = false
-	_spotted_light.visible = false
-	head_group.add_child(_spotted_light)

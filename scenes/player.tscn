@@ -83,6 +83,9 @@ properties/21/replication_mode = 2
 properties/22/path = NodePath(".:is_lockpicking")
 properties/22/spawn = true
 properties/22/replication_mode = 2
+properties/23/path = NodePath(".:hide_mode")
+properties/23/spawn = true
+properties/23/replication_mode = 2
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_player"]
 albedo_color = Color(0.68, 0.72, 0.8, 1)

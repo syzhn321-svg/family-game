@@ -1,17 +1,18 @@
 class_name IntroCutscene
 extends Node3D
 
-## 4-Act Multiplayer-Aware Horror Intro Cutscene (~34.0s, skippable):
+## 4-Act Multiplayer-Aware Horror Intro Cutscene (~40.5s, skippable):
 ## - Act 1 (0.0 - 11.5s): First-person midnight drive inside the same sedan with 1..4 squad members
 ##                        in individual seats (Host = driver, clients = passengers, using Story/Custom avatars).
 ## - Act 2 (11.5 - 19.5s): Car broken down on roadside shoulder (flashing hazards, open smoking hood),
 ##                         squad looking down the 100m driveway with the house visibly lit in the distance.
 ## - Act 3 (19.5 - 27.5s): Squad walking along the 100m gravel path and stepping through the open front gate.
-## - Act 4 (27.5 - 34.5s): Front gate slams shut; motionless Pocong by garage vanishes in flashlight blink, then ambushes from opposite side with gaze lock & knockout.
+## - Act 4 (27.5 - 40.5s): Front gate slams shut; motionless Pocong by garage vanishes in flashlight blink,
+##                         slow tense search across empty yard, then ambush from opposite side with knockout.
 
 signal cutscene_finished
 
-const TOTAL_DURATION: float = 34.5
+const TOTAL_DURATION: float = 40.5
 const ACT1_END: float = 11.5
 const ACT2_END: float = 19.5
 const ACT3_END: float = 27.5
@@ -73,10 +74,10 @@ var _check_eng_mat: StandardMaterial3D = null
 var _batt_warn_mat: StandardMaterial3D = null
 var _hazard_dash_mat: StandardMaterial3D = null
 var _hazard_mats: Array[StandardMaterial3D] = []
-var _hazard_lights: Array[OmniLight3D] = []
+var _hazard_lights: Array[SpotLight3D] = []
 var _cabin_fill_light: OmniLight3D = null
 var _engine_bay_light: OmniLight3D = null
-var _blow_flash_light: OmniLight3D = null
+var _blow_flash_light: SpotLight3D = null
 var _engine_glow_mat: StandardMaterial3D = null
 var _speedo_needle: Node3D = null
 var _rpm_needle: Node3D = null
@@ -88,7 +89,6 @@ var _car_actors: Array[Node3D] = []
 var _walk_actors: Array[Node3D] = []
 var _walk_lights: Array[SpotLight3D] = []
 var _pocong_actor: Node3D = null
-var _pocong_fill_light: OmniLight3D = null
 
 var _distant_house_light: OmniLight3D = null
 var _roadside_fill_light: OmniLight3D = null
@@ -109,6 +109,7 @@ var _hum_played: bool = false
 var _pocong_scare_played: bool = false
 var _knock_played: bool = false
 var _blow_played: bool = false
+var _blink_click_played: bool = false
 var _last_hop_thud_idx: int = -1
 var _last_jerk_idx: int = -1
 var _sfx_car_jerk: AudioStream = null
@@ -148,8 +149,10 @@ func _ready() -> void:
 	_fp_torch.name = "IntroTorch"
 	_fp_torch.light_color = Color(1.0, 0.91, 0.76)
 	_fp_torch.light_energy = 0.0
-	_fp_torch.spot_range = 28.0
+	_fp_torch.spot_range = 42.0
 	_fp_torch.spot_angle = 40.0
+	_fp_torch.spot_attenuation = 1.0
+	_fp_torch.visible = false
 	_fp_torch.shadow_enabled = false
 	_cam.add_child(_fp_torch)
 
@@ -299,7 +302,7 @@ func _build_car() -> void:
 	var mat_interior := _make_mat(Color(0.09, 0.085, 0.08), 0.88, 0.02)
 	var mat_seat := _make_mat(Color(0.16, 0.14, 0.12), 0.90, 0.0)
 	var mat_dash := _make_mat(Color(0.07, 0.07, 0.08), 0.78, 0.04)
-	var mat_glass := _make_mat(Color(0.65, 0.78, 0.88), 0.12, 0.1, Color.BLACK, 0.0, 0.09)
+	var mat_glass := _make_mat(Color(0.65, 0.78, 0.88), 0.30, 0.0, Color.BLACK, 0.0, 0.05)
 	var mat_tire := _make_mat(Color(0.035, 0.035, 0.04), 0.92, 0.0)
 	var mat_rim := _make_mat(Color(0.56, 0.58, 0.62), 0.36, 0.75)
 	var mat_engine := _make_mat(Color(0.12, 0.12, 0.13), 0.65, 0.45)
@@ -318,11 +321,11 @@ func _build_car() -> void:
 	_hazard_dash_mat = _make_mat(Color(0.30, 0.12, 0.02), 0.3, 0.0, Color.BLACK, 1.0)
 	_engine_glow_mat = _make_mat(Color(0.28, 0.10, 0.04), 0.7, 0.2, Color.BLACK, 1.0)
 
-	# Floor pan, rocker skirts, firewall, trunk deck, and sculpted front & rear bumpers
+	# Floor pan, rocker skirts, sealed firewall, trunk deck, and sculpted front & rear bumpers
 	_add_part(_car_root, Vector3(1.74, 0.08, 3.82), Vector3(0.0, 0.04, -0.04), mat_trim)
 	for rx in [-0.89, 0.89]:
 		_add_part(_car_root, Vector3(0.08, 0.13, 2.08), Vector3(rx, 0.14, -0.04), mat_trim)
-	_add_part(_car_root, Vector3(1.72, 0.66, 0.10), Vector3(0.0, 0.48, -1.04), mat_interior)
+	_add_part(_car_root, Vector3(1.74, 0.88, 0.10), Vector3(0.0, 0.52, -1.04), mat_interior)
 	_add_part(_car_root, Vector3(1.78, 0.56, 0.88), Vector3(0.0, 0.48, 1.60), mat_paint)
 	_add_part(_car_root, Vector3(1.74, 0.03, 0.04), Vector3(0.0, 0.77, 2.02), mat_trim)
 
@@ -383,29 +386,38 @@ func _build_car() -> void:
 	_hood_prop_rod = _add_part(_car_root, Vector3(0.025, 0.64, 0.025), Vector3(-0.58, 1.08, -1.36), mat_rim, Vector3(12.0, 0.0, -8.0))
 	_hood_prop_rod.visible = false
 
-	# Side doors lower panels, rub-strips & chrome door handles (windows stay wide open above Y = 0.86)
+	# Side doors outer shells, interior door cards, sill trims, armrests, rub-strips & chrome door handles
 	for dx_side in [-0.88, 0.88]:
 		_add_part(_car_root, Vector3(0.09, 0.64, 2.12), Vector3(dx_side, 0.52, 0.04), mat_paint)
 	for side_s in [-1.0, 1.0]:
+		_add_part(_car_root, Vector3(0.05, 0.78, 2.20), Vector3(side_s * 0.835, 0.47, 0.06), mat_interior)
+		_add_part(_car_root, Vector3(0.07, 0.04, 2.16), Vector3(side_s * 0.835, 0.855, 0.06), mat_trim)
+		_add_part(_car_root, Vector3(0.08, 0.06, 0.62), Vector3(side_s * 0.785, 0.60, -0.18), mat_dash)
+		_add_part(_car_root, Vector3(0.08, 0.06, 0.62), Vector3(side_s * 0.785, 0.60, 0.68), mat_dash)
 		_add_part(_car_root, Vector3(0.025, 0.045, 2.06), Vector3(side_s * 0.925, 0.46, 0.04), mat_trim)
 		_add_part(_car_root, Vector3(0.03, 0.032, 0.13), Vector3(side_s * 0.935, 0.74, -0.18), mat_chrome)
 		_add_part(_car_root, Vector3(0.03, 0.032, 0.13), Vector3(side_s * 0.935, 0.74, 0.68), mat_chrome)
 
-	# Roof + properly raked A / B / C pillars (positive rot_x leans top toward +Z for A-pillars, negative for C-pillars)
+	# Roof + sealed headliner + sun visors + properly raked A / B / C pillars
 	_add_part(_car_root, Vector3(1.64, 0.06, 1.94), Vector3(0.0, 1.58, 0.22), mat_paint)
-	_add_part(_car_root, Vector3(1.58, 0.028, 1.88), Vector3(0.0, 1.545, 0.22), mat_interior)
+	_add_part(_car_root, Vector3(1.66, 0.032, 2.04), Vector3(0.0, 1.545, 0.24), mat_interior)
+	_add_part(_car_root, Vector3(1.66, 0.042, 0.06), Vector3(0.0, 1.555, -0.755), mat_trim)
+	for vx in [-0.42, 0.42]:
+		_add_part(_car_root, Vector3(0.46, 0.018, 0.13), Vector3(vx, 1.51, -0.71), mat_interior, Vector3(12.0, 0.0, 0.0))
 	for px in [-0.80, 0.80]:
 		_add_part(_car_root, Vector3(0.07, 0.80, 0.08), Vector3(px, 1.21, -0.895), mat_trim, Vector3(22.0, 0.0, 0.0))  # A-pillar
 		_add_part(_car_root, Vector3(0.07, 0.72, 0.09), Vector3(px * 1.025, 1.21, 0.28), mat_trim)  # B-pillar
 		_add_part(_car_root, Vector3(0.08, 0.82, 0.11), Vector3(px, 1.21, 1.335), mat_paint, Vector3(-24.0, 0.0, 0.0))  # C-pillar
 
 	# Angled windshield + trim + cowl vent + wipers + rear window
-	_add_part(_car_root, Vector3(1.54, 0.78, 0.014), Vector3(0.0, 1.21, -0.905), mat_glass, Vector3(22.0, 0.0, 0.0))
+	var ws_front := _add_part(_car_root, Vector3(1.54, 0.78, 0.014), Vector3(0.0, 1.21, -0.905), mat_glass, Vector3(22.0, 0.0, 0.0))
+	ws_front.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add_part(_car_root, Vector3(1.60, 0.03, 0.035), Vector3(0.0, 1.56, -0.76), mat_trim)
 	_add_part(_car_root, Vector3(1.56, 0.028, 0.11), Vector3(0.0, 0.865, -1.035), mat_trim)
 	_add_part(_car_root, Vector3(0.54, 0.014, 0.018), Vector3(-0.34, 0.885, -1.025), mat_trim, Vector3(0.0, 0.0, -4.0))
 	_add_part(_car_root, Vector3(0.54, 0.014, 0.018), Vector3(0.34, 0.885, -1.025), mat_trim, Vector3(0.0, 0.0, -4.0))
-	_add_part(_car_root, Vector3(1.50, 0.78, 0.014), Vector3(0.0, 1.21, 1.345), mat_glass, Vector3(-24.0, 0.0, 0.0))
+	var ws_rear := _add_part(_car_root, Vector3(1.50, 0.78, 0.014), Vector3(0.0, 1.21, 1.345), mat_glass, Vector3(-24.0, 0.0, 0.0))
+	ws_rear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	# Rear-view mirror at windshield top center (strictly separated Z planes: zero Z-fighting with hanger)
 	_add_part(_car_root, Vector3(0.044, 0.014, 0.044), Vector3(0.0, 1.524, -0.785), mat_trim)
@@ -413,34 +425,39 @@ func _build_car() -> void:
 	_add_part(_car_root, Vector3(0.22, 0.060, 0.020), Vector3(0.0, 1.435, -0.770), mat_trim)
 	_add_part(_car_root, Vector3(0.204, 0.046, 0.004), Vector3(0.0, 1.435, -0.758), mat_mirror_face)
 
-	# Side mirrors on front doors (mount stalk, painted shell, reflective glass)
+	# Side mirrors anchored at front door beltline (A-pillar base Z = -0.84)
 	for sm_s in [-1.0, 1.0]:
-		_add_part(_car_root, Vector3(0.06, 0.06, 0.07), Vector3(sm_s * 0.89, 0.86, -0.76), mat_trim)
-		_add_part(_car_root, Vector3(0.15, 0.095, 0.09), Vector3(sm_s * 1.00, 0.89, -0.76), mat_paint)
-		_add_part(_car_root, Vector3(0.13, 0.075, 0.01), Vector3(sm_s * 1.00, 0.89, -0.713), mat_mirror_face)
+		_add_part(_car_root, Vector3(0.07, 0.06, 0.08), Vector3(sm_s * 0.88, 0.87, -0.84), mat_trim)
+		_add_part(_car_root, Vector3(0.15, 0.095, 0.09), Vector3(sm_s * 0.99, 0.90, -0.84), mat_paint)
+		_add_part(_car_root, Vector3(0.13, 0.075, 0.01), Vector3(sm_s * 0.99, 0.90, -0.792), mat_mirror_face)
 
-	# Dashboard, center console, gear shifter, gauges, warning lamps & RHD steering wheel
-	_add_part(_car_root, Vector3(1.66, 0.40, 0.38), Vector3(0.0, 0.76, -0.88), mat_dash)
+	# Upper dash pad, recessed knee bolster, center console, gear shifter, fascia stack, gauges & RHD steering wheel
+	_add_part(_car_root, Vector3(1.72, 0.15, 0.40), Vector3(0.0, 0.88, -0.88), mat_dash)
+	_add_part(_car_root, Vector3(1.72, 0.30, 0.34), Vector3(0.0, 0.66, -0.90), mat_dash)
 	_add_part(_car_root, Vector3(0.24, 0.28, 1.04), Vector3(0.0, 0.28, -0.34), mat_dash)
 	_add_part(_car_root, Vector3(0.03, 0.22, 0.03), Vector3(0.0, 0.50, -0.45), mat_trim, Vector3(-10.0, 0.0, 0.0))
 	_add_part(_car_root, Vector3(0.055, 0.055, 0.055), Vector3(0.0, 0.61, -0.47), mat_rim)
 
-	# Detailed hooded analog instrument cluster + center hazard switch + retro digital clock
+	# Center stack fascia bezel, twin AC vents, radio deck, hazard switch & retro digital clock (separated Z depths)
+	_add_part(_car_root, Vector3(0.32, 0.34, 0.04), Vector3(0.0, 0.74, -0.70), mat_trim)
+	for ac_x in [-0.075, 0.075]:
+		_add_part(_car_root, Vector3(0.10, 0.05, 0.012), Vector3(ac_x, 0.86, -0.678), mat_grille_dark)
+	_add_part(_car_root, Vector3(0.24, 0.08, 0.012), Vector3(0.0, 0.72, -0.678), mat_grille_dark)
 	_build_instrument_cluster(mat_dash, mat_trim)
-	_add_part(_car_root, Vector3(0.045, 0.032, 0.02), Vector3(0.0, 0.86, -0.685), _hazard_dash_mat)
+	_add_part(_car_root, Vector3(0.038, 0.026, 0.014), Vector3(0.0, 0.82, -0.676), _hazard_dash_mat)
 	var clock_lbl := Label3D.new()
-	clock_lbl.position = Vector3(0.0, 0.79, -0.685)
+	clock_lbl.position = Vector3(0.0, 0.77, -0.674)
 	clock_lbl.pixel_size = 0.0014
 	clock_lbl.font_size = 24
 	clock_lbl.text = "01:47"
 	clock_lbl.modulate = Color(0.95, 0.54, 0.18)
 	_car_root.add_child(clock_lbl)
 
-	# Steering column & rotating wheel at RHD Driver X = +0.42 (angled cleanly below the gauge dials)
-	_add_part(_car_root, Vector3(0.07, 0.07, 0.26), Vector3(0.42, 0.80, -0.71), mat_trim, Vector3(34.0, 0.0, 0.0))
+	# Steering column & rotating wheel at RHD Driver X = +0.42 (raked forward -22 deg cleanly below gauges)
+	_add_part(_car_root, Vector3(0.065, 0.065, 0.26), Vector3(0.42, 0.79, -0.68), mat_trim, Vector3(-22.0, 0.0, 0.0))
 	_steering_wheel = Node3D.new()
-	_steering_wheel.position = Vector3(0.42, 0.80, -0.58)
-	_steering_wheel.rotation_degrees.x = 34.0
+	_steering_wheel.position = Vector3(0.42, 0.845, -0.55)
+	_steering_wheel.rotation_degrees.x = -22.0
 	_car_root.add_child(_steering_wheel)
 	for seg_i in range(12):
 		var a := float(seg_i) * (TAU / 12.0)
@@ -559,18 +576,22 @@ func _build_car() -> void:
 		_hazard_mats.append(hm)
 		_add_part(_car_root, hs["sz"], hs["pos"], hm)
 
-	var haz_light_coords := [
-		Vector3(-0.82, 0.625, -2.08),
-		Vector3(0.82, 0.625, -2.08),
-		Vector3(-0.82, 0.66, 2.12),
-		Vector3(0.82, 0.66, 2.12),
+	var haz_light_specs := [
+		{"pos": Vector3(-0.80, 0.58, -2.14), "rot": Vector3(-12.0, 0.0, 0.0), "range": 5.2},
+		{"pos": Vector3(0.80, 0.58, -2.14), "rot": Vector3(-12.0, 0.0, 0.0), "range": 5.2},
+		{"pos": Vector3(-0.82, 0.64, 2.14), "rot": Vector3(-12.0, 180.0, 0.0), "range": 4.8},
+		{"pos": Vector3(0.82, 0.64, 2.14), "rot": Vector3(-12.0, 180.0, 0.0), "range": 4.8},
 	]
-	for hlc in haz_light_coords:
-		var hl := OmniLight3D.new()
-		hl.position = hlc
+	for hl_spec in haz_light_specs:
+		var hl := SpotLight3D.new()
+		hl.position = hl_spec["pos"]
+		hl.rotation_degrees = hl_spec["rot"]
 		hl.light_color = Color(1.0, 0.54, 0.06)
 		hl.light_energy = 0.0
-		hl.omni_range = 4.6
+		hl.spot_range = float(hl_spec["range"])
+		hl.spot_angle = 55.0
+		hl.shadow_enabled = false
+		hl.visible = false
 		_car_root.add_child(hl)
 		_hazard_lights.append(hl)
 
@@ -708,12 +729,16 @@ func _build_engine_bay(mat_paint: Material, mat_trim: Material, mat_rim: Materia
 	_engine_bay_light.omni_range = 2.6
 	_car_root.add_child(_engine_bay_light)
 
-	# Engine blowout flash light & 10 tiny fiery sparks bursting out of hood seam at t = 6.20s
-	_blow_flash_light = OmniLight3D.new()
-	_blow_flash_light.position = Vector3(0.0, 0.86, -1.64)
+	# Engine blowout forward flash SpotLight3D & 10 tiny fiery sparks bursting out of hood seam at t = 6.20s
+	_blow_flash_light = SpotLight3D.new()
+	_blow_flash_light.position = Vector3(0.0, 0.78, -2.06)
+	_blow_flash_light.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
 	_blow_flash_light.light_color = Color(1.0, 0.44, 0.08)
 	_blow_flash_light.light_energy = 0.0
-	_blow_flash_light.omni_range = 5.2
+	_blow_flash_light.spot_range = 4.5
+	_blow_flash_light.spot_angle = 68.0
+	_blow_flash_light.shadow_enabled = false
+	_blow_flash_light.visible = false
 	_car_root.add_child(_blow_flash_light)
 
 	var mat_spark := _make_mat(Color(1.0, 0.62, 0.15), 0.2, 0.0, Color(1.0, 0.45, 0.06), 3.6)
@@ -743,17 +768,17 @@ func _build_engine_bay(mat_paint: Material, mat_trim: Material, mat_rim: Materia
 func _build_instrument_cluster(mat_dash: Material, mat_trim: Material) -> void:
 	var cluster := Node3D.new()
 	cluster.name = "InstrumentCluster"
-	cluster.position = Vector3(0.42, 0.96, -0.73)
+	cluster.position = Vector3(0.42, 0.995, -0.682)
 	cluster.rotation_degrees.x = -12.0
 	_car_root.add_child(cluster)
 
-	# Hooded matte binnacle casing & dark recessed meter backing
-	_add_part(cluster, Vector3(0.36, 0.13, 0.08), Vector3(0.0, 0.0, -0.03), mat_dash)
-	_add_part(cluster, Vector3(0.36, 0.025, 0.11), Vector3(0.0, 0.068, 0.005), mat_trim)
-	_add_part(cluster, Vector3(0.022, 0.13, 0.10), Vector3(-0.175, 0.0, 0.0), mat_trim)
-	_add_part(cluster, Vector3(0.022, 0.13, 0.10), Vector3(0.175, 0.0, 0.0), mat_trim)
+	# Hooded matte binnacle casing & dark recessed meter backing (strictly separated Z planes)
+	_add_part(cluster, Vector3(0.36, 0.13, 0.06), Vector3(0.0, 0.0, -0.028), mat_dash)
+	_add_part(cluster, Vector3(0.36, 0.025, 0.09), Vector3(0.0, 0.068, 0.005), mat_trim)
+	_add_part(cluster, Vector3(0.022, 0.13, 0.09), Vector3(-0.175, 0.0, 0.005), mat_trim)
+	_add_part(cluster, Vector3(0.022, 0.13, 0.09), Vector3(0.175, 0.0, 0.005), mat_trim)
 	var mat_dial_bg := _make_mat(Color(0.025, 0.035, 0.035), 0.7, 0.05)
-	_add_part(cluster, Vector3(0.32, 0.105, 0.012), Vector3(0.0, -0.004, 0.008), mat_dial_bg)
+	_add_part(cluster, Vector3(0.32, 0.105, 0.008), Vector3(0.0, -0.004, 0.008), mat_dial_bg)
 
 	var mat_tick_green := _make_mat(Color(0.28, 0.85, 0.56), 0.3, 0.0, Color(0.26, 0.85, 0.54), 1.35)
 	var mat_tick_red := _make_mat(Color(0.95, 0.18, 0.12), 0.3, 0.0, Color(0.95, 0.18, 0.12), 1.55)
@@ -767,11 +792,11 @@ func _build_instrument_cluster(mat_dash: Material, mat_trim: Material) -> void:
 		var bz_cyl := CylinderMesh.new()
 		bz_cyl.top_radius = 0.052
 		bz_cyl.bottom_radius = 0.052
-		bz_cyl.height = 0.008
+		bz_cyl.height = 0.006
 		bz_cyl.radial_segments = 20
 		bezel.mesh = bz_cyl
 		bezel.material_override = mat_ring
-		bezel.position = Vector3(dx, 0.002, 0.014)
+		bezel.position = Vector3(dx, 0.004, 0.015)
 		bezel.rotation_degrees.x = 90.0
 		cluster.add_child(bezel)
 
@@ -779,11 +804,11 @@ func _build_instrument_cluster(mat_dash: Material, mat_trim: Material) -> void:
 		var fc_cyl := CylinderMesh.new()
 		fc_cyl.top_radius = 0.047
 		fc_cyl.bottom_radius = 0.047
-		fc_cyl.height = 0.009
+		fc_cyl.height = 0.004
 		fc_cyl.radial_segments = 20
 		face.mesh = fc_cyl
 		face.material_override = mat_dial_bg
-		face.position = Vector3(dx, 0.002, 0.015)
+		face.position = Vector3(dx, 0.004, 0.017)
 		face.rotation_degrees.x = 90.0
 		cluster.add_child(face)
 
@@ -795,15 +820,15 @@ func _build_instrument_cluster(mat_dash: Material, mat_trim: Material) -> void:
 			var tick := _add_part(
 				cluster,
 				Vector3(0.0035, 0.009, 0.003),
-				Vector3(dx - sin(rad) * 0.038, 0.002 + cos(rad) * 0.038, 0.021),
+				Vector3(dx - sin(rad) * 0.038, 0.004 + cos(rad) * 0.038, 0.022),
 				mat_tick_red if is_red else mat_tick_green
 			)
 			tick.rotation_degrees.z = deg
 
 		# Center hub pin + rotating orange-red needle pivot
-		_add_part(cluster, Vector3(0.010, 0.010, 0.006), Vector3(dx, 0.002, 0.022), mat_trim)
+		_add_part(cluster, Vector3(0.010, 0.010, 0.004), Vector3(dx, 0.004, 0.025), mat_trim)
 		var n_piv := Node3D.new()
-		n_piv.position = Vector3(dx, 0.002, 0.023)
+		n_piv.position = Vector3(dx, 0.004, 0.029)
 		cluster.add_child(n_piv)
 		_add_part(n_piv, Vector3(0.0032, 0.034, 0.0025), Vector3(0.0, 0.015, 0.0), mat_needle)
 		if d_idx == 0:
@@ -812,27 +837,27 @@ func _build_instrument_cluster(mat_dash: Material, mat_trim: Material) -> void:
 			_speedo_needle = n_piv
 
 	# Center mini Temperature & Fuel gauges + warning LED strip
-	_add_part(cluster, Vector3(0.038, 0.046, 0.006), Vector3(0.0, 0.016, 0.016), mat_dial_bg)
+	_add_part(cluster, Vector3(0.038, 0.046, 0.004), Vector3(0.0, 0.016, 0.017), mat_dial_bg)
 	for ti in range(5):
 		var deg := lerpf(62.0, -62.0, float(ti) / 4.0)
 		var rad := deg_to_rad(deg)
 		var tick := _add_part(
 			cluster,
 			Vector3(0.0025, 0.006, 0.0025),
-			Vector3(-sin(rad) * 0.017, 0.006 + cos(rad) * 0.017, 0.020),
+			Vector3(-sin(rad) * 0.017, 0.008 + cos(rad) * 0.017, 0.022),
 			mat_tick_red if ti >= 3 else mat_tick_green
 		)
 		tick.rotation_degrees.z = deg
 
 	_temp_needle = Node3D.new()
-	_temp_needle.position = Vector3(0.0, 0.005, 0.022)
+	_temp_needle.position = Vector3(0.0, 0.008, 0.028)
 	cluster.add_child(_temp_needle)
 	_add_part(_temp_needle, Vector3(0.0025, 0.016, 0.002), Vector3(0.0, 0.007, 0.0), mat_needle)
 
 	# Bottom center warning icons: [TEMP] [CHECK ENG] [BATT]
-	_add_part(cluster, Vector3(0.020, 0.012, 0.005), Vector3(-0.026, -0.026, 0.018), _warn_light_mat)
-	_add_part(cluster, Vector3(0.020, 0.012, 0.005), Vector3(0.0, -0.026, 0.018), _check_eng_mat)
-	_add_part(cluster, Vector3(0.020, 0.012, 0.005), Vector3(0.026, -0.026, 0.018), _batt_warn_mat)
+	_add_part(cluster, Vector3(0.020, 0.012, 0.004), Vector3(-0.026, -0.032, 0.022), _warn_light_mat)
+	_add_part(cluster, Vector3(0.020, 0.012, 0.004), Vector3(0.0, -0.032, 0.022), _check_eng_mat)
+	_add_part(cluster, Vector3(0.020, 0.012, 0.004), Vector3(0.026, -0.032, 0.022), _batt_warn_mat)
 
 
 func _build_squad_actors() -> void:
@@ -882,13 +907,6 @@ func _build_pocong_prop() -> void:
 		_pocong_actor.set_cutscene_mode(true)
 	_pocong_actor.position = Vector3(13.1, 0.12, -8.0)
 	_pocong_actor.visible = false
-
-	_pocong_fill_light = OmniLight3D.new()
-	_pocong_fill_light.position = Vector3(0.0, 1.55, -1.05)
-	_pocong_fill_light.light_color = Color(0.84, 0.88, 0.96)
-	_pocong_fill_light.light_energy = 0.0
-	_pocong_fill_light.omni_range = 4.5
-	_pocong_actor.add_child(_pocong_fill_light)
 
 
 func _build_distant_house_beacon() -> void:
@@ -1096,6 +1114,8 @@ func _update_shot(t: float, delta: float) -> void:
 		_fade_rect.color.a = fade_alpha
 	if _impact_rect:
 		_impact_rect.color.a = impact_alpha
+	if _fp_torch:
+		_fp_torch.visible = _fp_torch.light_energy > 0.01
 
 
 func _update_act1_car_drive(t: float, delta: float) -> void:
@@ -1463,41 +1483,36 @@ func _update_act4_knockout(t: float, delta: float) -> Vector2:
 			_sfx_player.play()
 
 	var start_pos := Vector3(14.5, 0.12, -19.2)
-	var garage_pos := Vector3(27.5, 0.12, -17.2)
+	var garage_pos := Vector3(40.42, 0.12, -15.72)
 	var ambush_pos := Vector3(10.8, 0.12, -17.4)
 	var look_base_fwd := Vector3(13.2, 1.66, -11.0)
 	var look_gate_back := Vector3(16.0, 1.35, -26.0)
 	var look_left_opp := Vector3(7.5, 1.62, -15.5)
 
-	# Drive real Pocong actor (motionless Slendrina-style sighting & blink vanish):
-	# - Phase A (0.00 .. 2.62s): Motionless far away by the dark garage, staring straight back.
-	# - Blink Window (2.62 .. 3.15s): Hidden while flashlight cuts dark & snaps back on -> vanished!
-	# - Phase B (>= 3.15s): Suddenly standing on the opposite (-X) side, locking camera until knockout.
+	# Drive real Pocong actor (motionless Slendrina-style sighting, blink vanish, slow empty-yard sweep, then fast ambush):
+	# - Phase A (0.00 .. 5.25s): Motionless peeking around the garage corner, staring straight back.
+	# - Blink + Search Window (5.25 .. 7.80s): Hidden during blink & stunned 1.3s hold on empty garage + yard sweep.
+	# - Phase B (>= 7.80s): Manifests on the opposite (-X) side, snapping camera rapidly at 8.30s -> 8.54s until knockout.
 	_last_hop_thud_idx = -1
-	var pocong_visible_now := (local_t < 2.62) or (local_t >= 3.15)
+	if local_t < 5.0:
+		_blink_click_played = false
+	var pocong_visible_now := (local_t < 5.25) or (local_t >= 7.80)
 	_set_pocong_visible(pocong_visible_now)
 
-	var pocong_pos := garage_pos if local_t < 3.10 else ambush_pos
+	var pocong_pos := garage_pos if local_t < 7.0 else ambush_pos
 	var pocong_look_target := Vector3(start_pos.x, pocong_pos.y, start_pos.z)
-	var pocong_chasing := local_t >= 3.55
+	var pocong_chasing := local_t >= 8.54
 
 	if _pocong_actor and is_instance_valid(_pocong_actor):
 		_pocong_actor.global_position = pocong_pos
 		if _pocong_actor.global_position.distance_to(pocong_look_target) > 0.05:
 			_pocong_actor.look_at(pocong_look_target, Vector3.UP)
+		_pocong_actor.rotation_degrees.z = -10.0 if local_t < 7.0 else 0.0
 		if _pocong_actor.has_method("drive_cutscene_hop"):
 			_pocong_actor.drive_cutscene_hop(pocong_chasing, 0.0, 0.0, delta)
-	if _pocong_fill_light:
-		if not pocong_visible_now:
-			_pocong_fill_light.light_energy = 0.0
-		elif local_t < 1.20:
-			_pocong_fill_light.light_energy = 0.25
-		elif local_t < 2.62:
-			_pocong_fill_light.light_energy = 0.68
-		else:
-			_pocong_fill_light.light_energy = 1.65 if pocong_chasing else 0.95
 
 	var pocong_face_world := pocong_pos + Vector3(0.0, 1.56, 0.0)
+	var garage_face_pt := garage_pos + Vector3(0.0, 1.54, 0.0)
 
 	# Teammates placed strictly clear of all 3 Act 4 sightlines (Gate -Z, Garage +X, Ambush -X/+Z)
 	_set_walk_actors_visible(true)
@@ -1520,57 +1535,86 @@ func _update_act4_knockout(t: float, delta: float) -> Vector2:
 		skel.visible = true
 		skel.global_position = clear_spots[clampi(spot_cursor, 0, clear_spots.size() - 1)]
 		spot_cursor += 1
-		skel.rotation_degrees.y = 0.0 if local_t < 1.20 else (90.0 if local_t < 3.10 else -65.0)
+		if local_t < 1.90:
+			skel.rotation_degrees.y = 0.0
+		elif local_t < 6.75:
+			skel.rotation_degrees.y = 90.0
+		elif local_t < 8.30:
+			skel.rotation_degrees.y = 15.0
+		else:
+			skel.rotation_degrees.y = -65.0
 		if skel.has_method("update_pose"):
-			var downed := local_t > 5.30
-			skel.update_pose(0.0, false, false, delta, false, str(_squad_members[i]["role"]), false, 0.0, local_t < 5.05, 0.0, 2, 1.0, false, downed)
+			var downed := local_t > 10.90
+			skel.update_pose(0.0, false, false, delta, false, str(_squad_members[i]["role"]), false, 0.0, local_t < 10.70, 0.0, 2, 1.0, false, downed)
 		if i < _walk_lights.size() and is_instance_valid(_walk_lights[i]):
-			_walk_lights[i].visible = local_t < 5.05
+			_walk_lights[i].visible = local_t < 10.70
 
-	# Camera: Gate Slam -> Motionless Garage Sighting -> Flashlight Blink Vanish -> Opposite Side Lock + Zoom -> Knockout
-	if local_t < 1.20:
-		var turn_u := smoothstep(0.06, 0.78, local_t)
+	# Camera: Gate Slam -> Garage Peek Sighting -> Blink Vanish -> Stunned Hold + Slow Sweep -> Fast Opposite Snap -> Knockout
+	if local_t < 1.90:
+		var turn_u := smoothstep(0.08, 0.95, local_t)
 		_cam.global_position = Vector3(start_pos.x, 1.62, start_pos.z)
 		_cam.look_at(look_base_fwd.lerp(look_gate_back, turn_u), Vector3.UP)
 		_cam.fov = 66.0
-		_fp_torch.light_energy = 2.6 if (int(local_t * 20.0) % 4 != 0) else 0.9
+		_fp_torch.light_energy = 2.8 if (int(local_t * 20.0) % 5 != 0 or local_t > 0.70) else 1.0
 		if _caption_label:
-			_caption_label.text = "Wait... did the gate just..."
-	elif local_t < 3.10:
+			_caption_label.text = "Wait... did the gate just slam shut on its own?" if (local_t >= 0.25 and local_t < 1.85) else ""
+	elif local_t < 5.10:
 		if not _hum_played and _sfx_fx_player and _sfx_hum:
 			_hum_played = true
 			_sfx_fx_player.stream = _sfx_hum
 			_sfx_fx_player.volume_db = -5.0
 			_sfx_fx_player.play()
-		var pan_u := smoothstep(1.20, 1.85, local_t)
-		var gaze_target := look_gate_back.lerp(garage_pos + Vector3(0.0, 1.54, 0.0), pan_u)
+		var pan_u := smoothstep(1.90, 2.90, local_t)
+		var gaze_target := look_gate_back.lerp(garage_face_pt, pan_u)
 		_cam.global_position = Vector3(start_pos.x, 1.62, start_pos.z)
 		_cam.look_at(gaze_target, Vector3.UP)
-		_cam.fov = lerpf(66.0, 54.0, smoothstep(1.65, 2.35, local_t))
-		if local_t >= 2.50 and local_t < 2.68:
-			# Sharp flashlight blink stutter & blackout moment during vanish
-			if _sfx_player and _sfx_click and local_t < 2.54 and not _sfx_player.playing:
-				_sfx_player.stream = _sfx_click
-				_sfx_player.volume_db = -4.0
-				_sfx_player.play()
-			_fp_torch.light_energy = 0.0 if local_t >= 2.54 else 0.7
-		else:
-			_fp_torch.light_energy = 3.2
+		_cam.fov = lerpf(66.0, 40.0, smoothstep(2.70, 4.70, local_t))
+		_fp_torch.light_energy = 4.6
 		if _caption_label:
-			_caption_label.text = "Something is over by the garage..." if (local_t >= 1.65 and local_t < 2.45) else ""
-	elif local_t < 3.60:
-		# Whip head around toward the opposite left side... straight into the Pocong waiting right there
-		var whip_u := smoothstep(3.10, 3.55, local_t)
-		var from_pt := garage_pos + Vector3(0.0, 1.54, 0.0)
-		var target_pt := look_left_opp.lerp(pocong_face_world, smoothstep(0.20, 1.0, whip_u))
+			_caption_label.text = "Over by the garage... is someone peeking around the corner?" if (local_t >= 2.55 and local_t < 4.75) else ""
+	elif local_t < 8.30:
 		_cam.global_position = Vector3(start_pos.x, 1.62, start_pos.z)
-		_cam.look_at(from_pt.lerp(target_pt, whip_u), Vector3.UP)
-		_cam.fov = lerpf(54.0, 48.0, whip_u)
-		_fp_torch.light_energy = 2.9 if (int(local_t * 18.0) % 3 != 0) else 1.1
+		if local_t < 5.45:
+			_cam.look_at(garage_face_pt, Vector3.UP)
+			_cam.fov = 40.0
+			if local_t >= 5.20 and local_t < 5.42:
+				if not _blink_click_played and _sfx_player and _sfx_click:
+					_blink_click_played = true
+					_sfx_player.stream = _sfx_click
+					_sfx_player.volume_db = -4.0
+					_sfx_player.play()
+				_fp_torch.light_energy = 0.0
+			else:
+				_fp_torch.light_energy = 1.2 if local_t >= 5.10 else 4.6
+			if _caption_label:
+				_caption_label.text = ""
+		elif local_t < 6.75:
+			var sway := Vector3(sin(local_t * 3.8) * 0.09, sin(local_t * 2.7) * 0.04, 0.0)
+			_cam.look_at(garage_face_pt + sway, Vector3.UP)
+			_cam.fov = lerpf(40.0, 58.0, smoothstep(5.45, 6.65, local_t))
+			_fp_torch.light_energy = 4.2
+			if _caption_label:
+				_caption_label.text = "It was right there... where did it go?" if local_t >= 5.65 else ""
+		else:
+			var sweep_u := smoothstep(6.75, 8.30, local_t)
+			var scan_sway := Vector3(0.0, sin((local_t - 6.75) * 4.2) * 0.08, 0.0)
+			_cam.look_at(garage_face_pt.lerp(look_base_fwd, sweep_u) + scan_sway, Vector3.UP)
+			_cam.fov = 58.0
+			_fp_torch.light_energy = 3.2
+			if _caption_label:
+				_caption_label.text = "It was right there... where did it go?" if local_t < 7.55 else ""
+	elif local_t < 8.54:
+		# Sharp 0.24s whip-snap toward the opposite left side straight into the waiting Pocong
+		var snap_u := clampf((local_t - 8.30) / 0.24, 0.0, 1.0)
+		var snap_ease := 1.0 - pow(1.0 - snap_u, 3.0)
+		_cam.global_position = Vector3(start_pos.x, 1.62, start_pos.z)
+		_cam.look_at(look_base_fwd.lerp(pocong_face_world, snap_ease), Vector3.UP)
+		_cam.fov = lerpf(58.0, 44.0, snap_ease)
+		_fp_torch.light_energy = 3.4
 		if _caption_label:
 			_caption_label.text = ""
-	elif local_t < 5.20:
-		# Camera violently locked onto & zooming straight into Pocong's rotting face right before knockout
+	elif local_t < 10.75:
+		# Camera locked onto & zooming straight into Pocong's face right before knockout
 		if not _pocong_scare_played:
 			_pocong_scare_played = true
 			if _sfx_player and _sfx_pocong_scare:
@@ -1579,7 +1623,7 @@ func _update_act4_knockout(t: float, delta: float) -> Vector2:
 				_sfx_player.play()
 		if _caption_label:
 			_caption_label.text = ""
-		var lock_u := clampf((local_t - 3.60) / 1.60, 0.0, 1.0)
+		var lock_u := clampf((local_t - 8.54) / 2.21, 0.0, 1.0)
 		var shake := Vector3(
 			sin(local_t * 48.0) + 0.45 * cos(local_t * 71.0),
 			cos(local_t * 43.0) + 0.45 * sin(local_t * 67.0),
@@ -1589,10 +1633,10 @@ func _update_act4_knockout(t: float, delta: float) -> Vector2:
 		_cam.global_position = Vector3(start_pos.x, 1.62, start_pos.z) + stagger + shake
 		_cam.look_at(pocong_face_world + shake * 1.1, Vector3.UP)
 		_cam.rotation.z = sin(local_t * 31.0) * lerpf(0.012, 0.052, lock_u)
-		_cam.fov = lerpf(48.0, 22.0, smoothstep(0.0, 0.88, lock_u))
-		_fp_torch.light_energy = (3.4 if int(local_t * 24.0) % 3 != 0 else 0.45) if lock_u < 0.85 else 0.2
+		_cam.fov = lerpf(44.0, 22.0, smoothstep(0.0, 0.88, lock_u))
+		_fp_torch.light_energy = (3.4 if int(local_t * 24.0) % 3 != 0 else 0.45) if lock_u < 0.85 else 0.25
 		var edge_pulse := 0.5 + 0.5 * sin(local_t * 16.0)
-		impact_alpha = clampf(0.14 + lock_u * 0.36 + edge_pulse * 0.10, 0.0, 0.62)
+		impact_alpha = clampf(0.14 + lock_u * 0.36 + edge_pulse * 0.10, 0.0, 0.58)
 	else:
 		# Overwhelmed -> knocked onto the ground unconscious -> fade to black
 		if not _knock_played:
@@ -1605,18 +1649,18 @@ func _update_act4_knockout(t: float, delta: float) -> Vector2:
 			_caption_label.text = ""
 		_fp_torch.light_energy = 0.0
 
-		var faint_u := clampf((local_t - 5.20) / 1.55, 0.0, 1.0)
+		var faint_u := clampf((local_t - 10.75) / 1.55, 0.0, 1.0)
 		var drop_ease := faint_u * faint_u * (3.0 - 2.0 * faint_u)
 		_cam.global_position = Vector3(start_pos.x - 0.35 + drop_ease * 0.26, lerpf(1.62, 0.28, drop_ease), start_pos.z + 0.18)
 		_cam.look_at(ambush_pos + Vector3(0.0, lerpf(1.56, 0.34, drop_ease), 0.0), Vector3.UP)
 		_cam.rotation.z = lerpf(0.0, deg_to_rad(74.0), drop_ease)
 		_cam.fov = lerpf(22.0, 34.0, drop_ease)
-		impact_alpha = clampf(1.0 - (local_t - 5.20) / 0.45, 0.0, 1.0) * 0.56
+		impact_alpha = clampf(1.0 - (local_t - 10.75) / 0.45, 0.0, 1.0) * 0.56
 
 		var blink_dark := 0.0
-		if local_t >= 5.30 and local_t < 6.20:
-			blink_dark = maxf(0.0, sin((local_t - 5.30) * PI * 1.4)) * 0.72
-		fade_alpha = maxf(blink_dark, smoothstep(6.00, 7.00, local_t))
+		if local_t >= 10.95 and local_t < 11.90:
+			blink_dark = maxf(0.0, sin((local_t - 10.95) * PI * 1.4)) * 0.72
+		fade_alpha = maxf(blink_dark, smoothstep(11.75, 13.00, local_t))
 
 	return Vector2(fade_alpha, impact_alpha)
 
@@ -1639,25 +1683,32 @@ func _set_walk_actors_visible(vis: bool) -> void:
 
 
 func _set_headlights(energy: float) -> void:
+	var vis := energy > 0.01
 	if _headlight_l:
 		_headlight_l.light_energy = energy
+		_headlight_l.visible = vis
 	if _headlight_r:
 		_headlight_r.light_energy = energy
+		_headlight_r.visible = vis
 	if _headlight_bulb_mat:
 		_headlight_bulb_mat.emission_energy_multiplier = 2.4 if energy > 1.0 else (0.4 if energy > 0.1 else 0.0)
 
 
 func _set_warning_lamp(on: bool) -> void:
 	if _warn_light_mat:
+		_warn_light_mat.emission_enabled = on
 		_warn_light_mat.emission = Color(1.0, 0.14, 0.08) if on else Color.BLACK
 		_warn_light_mat.emission_energy_multiplier = 2.4 if on else 0.0
 	if _check_eng_mat:
+		_check_eng_mat.emission_enabled = on
 		_check_eng_mat.emission = Color(1.0, 0.52, 0.06) if on else Color.BLACK
 		_check_eng_mat.emission_energy_multiplier = 2.0 if on else 0.0
 	if _batt_warn_mat:
+		_batt_warn_mat.emission_enabled = on
 		_batt_warn_mat.emission = Color(0.95, 0.10, 0.08) if on else Color.BLACK
 		_batt_warn_mat.emission_energy_multiplier = 1.9 if on else 0.0
 	if _engine_glow_mat:
+		_engine_glow_mat.emission_enabled = on
 		_engine_glow_mat.emission = Color(0.75, 0.20, 0.04) if on else Color.BLACK
 		_engine_glow_mat.emission_energy_multiplier = 0.85 if on else 0.0
 
@@ -1674,13 +1725,18 @@ func _update_hazards(active: bool, t: float) -> void:
 		_last_hazard_on = false
 
 	for hm in _hazard_mats:
+		hm.emission_enabled = pulse_on
+		hm.albedo_color = Color(1.0, 0.62, 0.08) if pulse_on else Color(0.48, 0.22, 0.02)
 		hm.emission = Color(1.0, 0.54, 0.04) if pulse_on else Color.BLACK
-		hm.emission_energy_multiplier = 3.8 if pulse_on else 0.0
+		hm.emission_energy_multiplier = 4.2 if pulse_on else 0.0
 	if _hazard_dash_mat:
+		_hazard_dash_mat.emission_enabled = pulse_on
 		_hazard_dash_mat.emission = Color(1.0, 0.25, 0.05) if pulse_on else Color.BLACK
-		_hazard_dash_mat.emission_energy_multiplier = 1.6 if pulse_on else 0.0
-	for hl in _hazard_lights:
-		hl.light_energy = 2.8 if pulse_on else 0.0
+		_hazard_dash_mat.emission_energy_multiplier = 1.8 if pulse_on else 0.0
+	for i: int in range(_hazard_lights.size()):
+		var hl := _hazard_lights[i]
+		hl.visible = pulse_on
+		hl.light_energy = (2.4 if i < 2 else 2.0) if pulse_on else 0.0
 
 
 func _update_smoke_plume(active: bool, intensity: float, t: float) -> void:
@@ -1755,14 +1811,17 @@ func _update_smoke_plume(active: bool, intensity: float, t: float) -> void:
 
 func _update_blow_effects(t: float) -> void:
 	if _engine_bay_light and is_instance_valid(_engine_bay_light):
-		_engine_bay_light.light_energy = 0.85 if (t >= ACT1_END and t < ACT2_END) else 0.0
+		var bay_on := t >= ACT1_END and t < ACT2_END
+		_engine_bay_light.visible = bay_on
+		_engine_bay_light.light_energy = 0.85 if bay_on else 0.0
 
 	var blow_dt := t - 6.20
 	var blow_active := t >= 6.20 and blow_dt <= 0.85
 	if _blow_flash_light and is_instance_valid(_blow_flash_light):
+		_blow_flash_light.visible = blow_active
 		if blow_active:
 			var flicker := 0.6 + 0.4 * sin(t * 68.0)
-			_blow_flash_light.light_energy = exp(-blow_dt * 6.0) * 5.5 * flicker
+			_blow_flash_light.light_energy = exp(-blow_dt * 6.0) * 4.2 * flicker
 		else:
 			_blow_flash_light.light_energy = 0.0
 
@@ -1798,9 +1857,12 @@ func _set_front_gate_angles(left_y_deg: float, right_y_deg: float) -> void:
 
 func _set_distant_beacon(energy: float) -> void:
 	if _distant_house_light and is_instance_valid(_distant_house_light):
+		_distant_house_light.visible = energy > 0.01
 		_distant_house_light.light_energy = energy
 	if _roadside_fill_light and is_instance_valid(_roadside_fill_light):
-		_roadside_fill_light.light_energy = 1.75 if (_elapsed >= ACT1_END and _elapsed < ACT2_END and energy > 0.0) else 0.0
+		var fill_on := _elapsed >= ACT1_END and _elapsed < ACT2_END and energy > 0.0
+		_roadside_fill_light.visible = fill_on
+		_roadside_fill_light.light_energy = 1.75 if fill_on else 0.0
 
 
 func _restore_fog_density() -> void:

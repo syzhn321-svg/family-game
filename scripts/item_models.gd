@@ -6,13 +6,44 @@ extends RefCounted
 
 static func create_item(mode: String, is_fp: bool = false, is_active: bool = false) -> Node3D:
 	var item: Node3D = null
-	match mode.to_lower():
+	var lower_mode := mode.to_lower()
+	match lower_mode:
 		"sanity_pills":
 			item = build_sanity_pills()
 			if item:
 				var sc := 1.15 if is_fp else 0.95
 				item.scale = Vector3(sc, sc, sc)
 				item.position = Vector3(0.0, -0.04, -0.02)
+		"key_grille_living":
+			item = build_key(Color(0.24, 0.52, 0.86))
+		"key_grille_guest":
+			item = build_key(Color(0.86, 0.72, 0.22))
+		"key_grille_porch":
+			item = build_key(Color(0.55, 0.34, 0.20))
+		"key_grille_garage":
+			item = build_key(Color(0.88, 0.83, 0.70), Color(0.78, 0.81, 0.85))
+		"key_grille_kitchen":
+			item = build_key(Color(0.24, 0.60, 0.34))
+		"key_front_gate":
+			item = build_key(Color(0.82, 0.22, 0.22), Color(0.32, 0.34, 0.38))
+		"key_back_gate":
+			item = build_key(Color(0.88, 0.48, 0.16))
+		"bolt_cutter":
+			item = build_bolt_cutter()
+		"crowbar":
+			item = build_crowbar()
+		"gate_fuse":
+			item = build_fuse()
+		"car_battery":
+			item = build_car_battery()
+		"spark_plug":
+			item = build_spark_plug()
+		"petrol_can":
+			item = build_petrol_can()
+		"air_gun":
+			item = build_air_gun()
+		"car_key":
+			item = build_car_key()
 		"crank":
 			item = build_crank_flashlight(is_fp)
 		"uv":
@@ -22,7 +53,14 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 		_:
 			# "normal", "battery", and default
 			item = build_normal_flashlight(is_fp)
-	if item and mode.to_lower() not in ["sanity_pills"]:
+	if item and is_fp:
+		if lower_mode in ["key_grille_living", "key_grille_guest", "key_grille_porch", "key_grille_garage", "key_grille_kitchen", "key_front_gate", "key_back_gate", "bolt_cutter", "crowbar", "gate_fuse", "spark_plug", "air_gun", "car_key"]:
+			item.scale = Vector3(1.12, 1.12, 1.12)
+			item.position = Vector3(0.0, -0.02, -0.03)
+		elif lower_mode in ["car_battery", "petrol_can"]:
+			item.scale = Vector3(0.76, 0.76, 0.76)
+			item.position = Vector3(0.02, -0.06, -0.04)
+	if item and lower_mode in ["normal", "battery", "crank", "uv", "lantern"]:
 		set_item_light_state(item, is_active, mode)
 	return item
 
@@ -439,6 +477,326 @@ static func build_sanity_pills() -> Node3D:
 	var cap := _create_cylinder(0.030, 0.030, 0.022, mat_cap)
 	cap.position = Vector3(0.0, 0.112, 0.0)
 	root.add_child(cap)
+
+	return root
+
+
+static func build_key(tag_color: Color, metal_color: Color = Color(0.76, 0.60, 0.28)) -> Node3D:
+	var root := Node3D.new()
+	root.name = "KeyModel"
+
+	var mat_metal := _make_mat(metal_color, 0.30, 0.85)
+	var mat_tag := _make_mat(tag_color, 0.55, 0.08)
+	var mat_ring := _make_mat(Color(0.78, 0.80, 0.84), 0.25, 0.90)
+
+	# Key bow (handle) + key ring
+	var bow := _create_cylinder(0.022, 0.022, 0.008, mat_metal)
+	bow.position = Vector3(0.0, 0.004, 0.035)
+	root.add_child(bow)
+
+	var ring := _create_cylinder(0.014, 0.014, 0.005, mat_ring)
+	ring.position = Vector3(0.0, 0.004, 0.058)
+	root.add_child(ring)
+
+	# Colored identification fob tag
+	var tag := _create_box(Vector3(0.030, 0.007, 0.042), mat_tag)
+	tag.position = Vector3(0.012, 0.004, 0.082)
+	tag.rotation_degrees.y = 14.0
+	root.add_child(tag)
+
+	# Key blade shaft & 2 teeth notches
+	var blade := _create_box(Vector3(0.010, 0.006, 0.072), mat_metal)
+	blade.position = Vector3(0.0, 0.004, -0.020)
+	root.add_child(blade)
+
+	var tooth1 := _create_box(Vector3(0.012, 0.006, 0.009), mat_metal)
+	tooth1.position = Vector3(0.009, 0.004, -0.034)
+	root.add_child(tooth1)
+
+	var tooth2 := _create_box(Vector3(0.014, 0.006, 0.010), mat_metal)
+	tooth2.position = Vector3(0.010, 0.004, -0.050)
+	root.add_child(tooth2)
+
+	return root
+
+
+static func build_bolt_cutter() -> Node3D:
+	var root := Node3D.new()
+	root.name = "BoltCutterModel"
+
+	var mat_grip := _make_mat(Color(0.76, 0.14, 0.14), 0.72, 0.05)
+	var mat_steel := _make_mat(Color(0.24, 0.26, 0.29), 0.35, 0.80)
+	var mat_jaw := _make_mat(Color(0.68, 0.71, 0.75), 0.25, 0.88)
+
+	# Twin arms & rubber handles
+	for sx in [-1.0, 1.0]:
+		var arm := _create_box(Vector3(0.016, 0.014, 0.14), mat_steel)
+		arm.position = Vector3(sx * 0.020, 0.010, 0.02)
+		arm.rotation_degrees.y = -sx * 7.0
+		root.add_child(arm)
+
+		var grip := _create_cylinder(0.012, 0.012, 0.12, mat_grip)
+		grip.rotation_degrees.x = 90.0
+		grip.rotation_degrees.z = sx * 7.0
+		grip.position = Vector3(sx * 0.029, 0.010, 0.105)
+		root.add_child(grip)
+
+	# Center pivot head & angled shear jaws
+	var head := _create_box(Vector3(0.044, 0.018, 0.046), mat_steel)
+	head.position = Vector3(0.0, 0.010, -0.062)
+	root.add_child(head)
+
+	for sx in [-1.0, 1.0]:
+		var jaw := _create_box(Vector3(0.016, 0.014, 0.058), mat_jaw)
+		jaw.position = Vector3(sx * 0.010, 0.010, -0.105)
+		jaw.rotation_degrees.y = sx * 14.0
+		root.add_child(jaw)
+
+	return root
+
+
+static func build_crowbar() -> Node3D:
+	var root := Node3D.new()
+	root.name = "CrowbarModel"
+
+	var mat_bar := _make_mat(Color(0.58, 0.16, 0.14), 0.45, 0.55)
+	var mat_tip := _make_mat(Color(0.66, 0.68, 0.72), 0.28, 0.85)
+
+	# Main steel shaft
+	var shaft := _create_cylinder(0.011, 0.011, 0.34, mat_bar)
+	shaft.rotation_degrees.x = 90.0
+	shaft.position = Vector3(0.0, 0.012, 0.01)
+	root.add_child(shaft)
+
+	# Curved gooseneck claw at front (-Z)
+	var neck := _create_box(Vector3(0.022, 0.016, 0.055), mat_bar)
+	neck.position = Vector3(0.0, 0.026, -0.17)
+	neck.rotation_degrees.x = -38.0
+	root.add_child(neck)
+
+	var claw := _create_box(Vector3(0.026, 0.010, 0.042), mat_tip)
+	claw.position = Vector3(0.0, 0.044, -0.195)
+	claw.rotation_degrees.x = -72.0
+	root.add_child(claw)
+
+	# Flattened chisel pry tail at rear (+Z)
+	var chisel := _create_box(Vector3(0.026, 0.008, 0.050), mat_tip)
+	chisel.position = Vector3(0.0, 0.015, 0.195)
+	chisel.rotation_degrees.x = 12.0
+	root.add_child(chisel)
+
+	return root
+
+
+static func build_fuse() -> Node3D:
+	var root := Node3D.new()
+	root.name = "FuseModel"
+
+	var mat_ceramic := _make_mat(Color(0.92, 0.91, 0.88), 0.45, 0.05)
+	var mat_brass := _make_mat(Color(0.80, 0.62, 0.24), 0.25, 0.88)
+	var mat_band := _make_mat(Color(0.20, 0.56, 0.82), 0.40, 0.20)
+
+	var body := _create_cylinder(0.018, 0.018, 0.075, mat_ceramic)
+	body.rotation_degrees.x = 90.0
+	body.position = Vector3(0.0, 0.018, 0.0)
+	root.add_child(body)
+
+	var band := _create_cylinder(0.0186, 0.0186, 0.014, mat_band)
+	band.rotation_degrees.x = 90.0
+	band.position = Vector3(0.0, 0.018, 0.0)
+	root.add_child(band)
+
+	for sz in [-1.0, 1.0]:
+		var cap := _create_cylinder(0.020, 0.020, 0.022, mat_brass)
+		cap.rotation_degrees.x = 90.0
+		cap.position = Vector3(0.0, 0.018, sz * 0.046)
+		root.add_child(cap)
+
+	return root
+
+
+	return root
+
+
+static func build_car_battery() -> Node3D:
+	var root := Node3D.new()
+	root.name = "CarBatteryModel"
+
+	var mat_case := _make_mat(Color(0.10, 0.11, 0.12), 0.78, 0.08)
+	var mat_lid := _make_mat(Color(0.16, 0.17, 0.19), 0.65, 0.12)
+	var mat_pos := _make_mat(Color(0.78, 0.15, 0.15), 0.55, 0.10)
+	var mat_neg := _make_mat(Color(0.14, 0.28, 0.65), 0.55, 0.10)
+	var mat_lead := _make_mat(Color(0.66, 0.68, 0.72), 0.32, 0.85)
+	var mat_label := _make_mat(Color(0.84, 0.85, 0.86), 0.60, 0.05)
+
+	var body := _create_box(Vector3(0.21, 0.13, 0.14), mat_case)
+	body.position = Vector3(0.0, 0.065, 0.0)
+	root.add_child(body)
+
+	var lid := _create_box(Vector3(0.218, 0.022, 0.148), mat_lid)
+	lid.position = Vector3(0.0, 0.138, 0.0)
+	root.add_child(lid)
+
+	var lbl := _create_box(Vector3(0.14, 0.065, 0.004), mat_label)
+	lbl.position = Vector3(0.0, 0.072, 0.071)
+	root.add_child(lbl)
+
+	var handle := _create_box(Vector3(0.11, 0.014, 0.016), mat_lid)
+	handle.position = Vector3(0.0, 0.168, 0.0)
+	root.add_child(handle)
+
+	var post_pos := _create_cylinder(0.012, 0.014, 0.022, mat_lead)
+	post_pos.position = Vector3(-0.07, 0.158, -0.04)
+	root.add_child(post_pos)
+	var cap_pos := _create_box(Vector3(0.030, 0.008, 0.030), mat_pos)
+	cap_pos.position = Vector3(-0.07, 0.150, -0.04)
+	root.add_child(cap_pos)
+
+	var post_neg := _create_cylinder(0.012, 0.014, 0.022, mat_lead)
+	post_neg.position = Vector3(0.07, 0.158, -0.04)
+	root.add_child(post_neg)
+	var cap_neg := _create_box(Vector3(0.030, 0.008, 0.030), mat_neg)
+	cap_neg.position = Vector3(0.07, 0.150, -0.04)
+	root.add_child(cap_neg)
+
+	return root
+
+
+static func build_spark_plug() -> Node3D:
+	var root := Node3D.new()
+	root.name = "SparkPlugModel"
+
+	var mat_ceramic := _make_mat(Color(0.92, 0.92, 0.90), 0.38, 0.05)
+	var mat_steel := _make_mat(Color(0.68, 0.70, 0.74), 0.28, 0.88)
+	var mat_dark := _make_mat(Color(0.28, 0.30, 0.33), 0.48, 0.78)
+
+	var thread := _create_cylinder(0.012, 0.012, 0.032, mat_dark)
+	thread.position = Vector3(0.0, 0.018, 0.0)
+	root.add_child(thread)
+
+	var hex_nut := _create_cylinder(0.019, 0.019, 0.022, mat_steel)
+	hex_nut.position = Vector3(0.0, 0.044, 0.0)
+	root.add_child(hex_nut)
+
+	var ceramic := _create_cylinder(0.013, 0.014, 0.056, mat_ceramic)
+	ceramic.position = Vector3(0.0, 0.083, 0.0)
+	root.add_child(ceramic)
+
+	var rib1 := _create_cylinder(0.0145, 0.0145, 0.007, mat_ceramic)
+	rib1.position = Vector3(0.0, 0.095, 0.0)
+	root.add_child(rib1)
+
+	var stud := _create_cylinder(0.006, 0.006, 0.016, mat_steel)
+	stud.position = Vector3(0.0, 0.118, 0.0)
+	root.add_child(stud)
+
+	var electrode := _create_box(Vector3(0.005, 0.008, 0.014), mat_steel)
+	electrode.position = Vector3(0.0, 0.002, 0.004)
+	root.add_child(electrode)
+
+	return root
+
+
+static func build_petrol_can() -> Node3D:
+	var root := Node3D.new()
+	root.name = "PetrolCanModel"
+
+	var mat_red := _make_mat(Color(0.76, 0.12, 0.12), 0.52, 0.12)
+	var mat_dark_red := _make_mat(Color(0.48, 0.08, 0.08), 0.58, 0.12)
+	var mat_spout := _make_mat(Color(0.88, 0.72, 0.16), 0.45, 0.08)
+
+	var tank := _create_box(Vector3(0.18, 0.21, 0.10), mat_red)
+	tank.position = Vector3(0.0, 0.105, 0.0)
+	root.add_child(tank)
+
+	for sgn: float in [-1.0, 1.0]:
+		var brace := _create_box(Vector3(0.12, 0.018, 0.008), mat_dark_red)
+		brace.position = Vector3(0.0, 0.10, sgn * 0.051)
+		brace.rotation_degrees.z = sgn * 32.0
+		root.add_child(brace)
+
+	var handle := _create_box(Vector3(0.10, 0.020, 0.028), mat_red)
+	handle.position = Vector3(0.03, 0.228, 0.0)
+	root.add_child(handle)
+
+	var cap_neck := _create_cylinder(0.018, 0.020, 0.024, mat_spout)
+	cap_neck.position = Vector3(-0.055, 0.218, 0.0)
+	root.add_child(cap_neck)
+
+	var spout := _create_cylinder(0.009, 0.015, 0.075, mat_spout)
+	spout.position = Vector3(-0.075, 0.245, -0.018)
+	spout.rotation_degrees = Vector3(-28.0, 0.0, 22.0)
+	root.add_child(spout)
+
+	return root
+
+
+static func build_air_gun() -> Node3D:
+	var root := Node3D.new()
+	root.name = "AirGunModel"
+
+	var mat_grip := _make_mat(Color(0.12, 0.12, 0.14), 0.85, 0.05)
+	var mat_red := _make_mat(Color(0.72, 0.16, 0.16), 0.45, 0.35)
+	var mat_steel := _make_mat(Color(0.70, 0.72, 0.76), 0.26, 0.88)
+	var mat_brass := _make_mat(Color(0.78, 0.62, 0.24), 0.30, 0.86)
+	var mat_dial := _make_mat(Color(0.90, 0.90, 0.88), 0.40, 0.05)
+
+	var grip := _create_box(Vector3(0.032, 0.11, 0.042), mat_grip)
+	grip.position = Vector3(0.0, -0.025, 0.02)
+	grip.rotation_degrees.x = 14.0
+	root.add_child(grip)
+
+	var fitting := _create_cylinder(0.010, 0.012, 0.024, mat_brass)
+	fitting.position = Vector3(0.0, -0.086, 0.032)
+	root.add_child(fitting)
+
+	var housing := _create_box(Vector3(0.042, 0.052, 0.12), mat_red)
+	housing.position = Vector3(0.0, 0.038, -0.005)
+	root.add_child(housing)
+
+	var barrel := _create_cylinder(0.015, 0.017, 0.085, mat_steel)
+	barrel.rotation_degrees.x = 90.0
+	barrel.position = Vector3(0.0, 0.042, -0.10)
+	root.add_child(barrel)
+
+	var tip := _create_cylinder(0.009, 0.012, 0.030, mat_brass)
+	tip.rotation_degrees.x = 90.0
+	tip.position = Vector3(0.0, 0.042, -0.152)
+	root.add_child(tip)
+
+	var gauge_rim := _create_cylinder(0.020, 0.020, 0.014, mat_grip)
+	gauge_rim.position = Vector3(0.0, 0.072, 0.01)
+	root.add_child(gauge_rim)
+	var gauge_face := _create_cylinder(0.016, 0.016, 0.015, mat_dial)
+	gauge_face.position = Vector3(0.0, 0.073, 0.01)
+	root.add_child(gauge_face)
+
+	return root
+
+
+static func build_car_key() -> Node3D:
+	var root := Node3D.new()
+	root.name = "CarKeyModel"
+
+	var mat_fob := _make_mat(Color(0.11, 0.12, 0.14), 0.55, 0.15)
+	var mat_btn := _make_mat(Color(0.76, 0.16, 0.16), 0.45, 0.10)
+	var mat_steel := _make_mat(Color(0.78, 0.80, 0.84), 0.25, 0.90)
+
+	var fob := _create_box(Vector3(0.034, 0.011, 0.052), mat_fob)
+	fob.position = Vector3(0.0, 0.006, 0.032)
+	root.add_child(fob)
+
+	var logo := _create_box(Vector3(0.014, 0.003, 0.014), mat_btn)
+	logo.position = Vector3(0.0, 0.012, 0.028)
+	root.add_child(logo)
+
+	var ring := _create_cylinder(0.013, 0.013, 0.004, mat_steel)
+	ring.position = Vector3(0.0, 0.006, 0.068)
+	root.add_child(ring)
+
+	var blade := _create_box(Vector3(0.009, 0.004, 0.062), mat_steel)
+	blade.position = Vector3(0.0, 0.006, -0.025)
+	root.add_child(blade)
 
 	return root
 
