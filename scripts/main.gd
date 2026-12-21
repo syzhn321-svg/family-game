@@ -34,7 +34,8 @@ const CELLAR_PICKUP_POINTS: Array[Vector3] = [
 	Vector3(7.85, -3.20, 16.15),  # Inside Cell 4 beside CellDoor_4
 ]
 
-const SANITY_PILLS_COUNT: int = 6
+const SANITY_PILLS_MIN: int = 3
+const SANITY_PILLS_MAX: int = 4
 
 const INDOOR_TABLE_SPECS: Array[Dictionary] = [
 	{"root": "HouseFurniture", "path": "Room1_MasterBedroom/VanityTable", "offset": Vector3(0.34, 0.72, 0.06)},
@@ -875,9 +876,10 @@ func _spawn_sanity_pills() -> void:
 
 	var pill_entries: Array = []
 	var pill_cids: Array[String] = []
+	var target_count := randi_range(SANITY_PILLS_MIN, SANITY_PILLS_MAX)
 	var spawned := 0
 	for slot: Dictionary in candidate_slots:
-		if spawned >= SANITY_PILLS_COUNT:
+		if spawned >= target_count:
 			break
 		if str(slot["type"]) == "container":
 			pill_cids.append(str(slot["cid"]))
