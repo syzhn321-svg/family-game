@@ -44,6 +44,8 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 			item = build_air_gun()
 		"car_key":
 			item = build_car_key()
+		"well_crank":
+			item = build_well_crank()
 		"crank":
 			item = build_crank_flashlight(is_fp)
 		"uv":
@@ -54,7 +56,7 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 			# "normal", "battery", and default
 			item = build_normal_flashlight(is_fp)
 	if item and is_fp:
-		if lower_mode in ["key_grille_living", "key_grille_guest", "key_grille_porch", "key_grille_garage", "key_grille_kitchen", "key_front_gate", "key_back_gate", "bolt_cutter", "crowbar", "gate_fuse", "spark_plug", "air_gun", "car_key"]:
+		if lower_mode in ["key_grille_living", "key_grille_guest", "key_grille_porch", "key_grille_garage", "key_grille_kitchen", "key_front_gate", "key_back_gate", "bolt_cutter", "crowbar", "gate_fuse", "spark_plug", "air_gun", "car_key", "well_crank"]:
 			item.scale = Vector3(1.12, 1.12, 1.12)
 			item.position = Vector3(0.0, -0.02, -0.03)
 		elif lower_mode in ["car_battery", "petrol_can"]:
@@ -797,6 +799,40 @@ static func build_car_key() -> Node3D:
 	var blade := _create_box(Vector3(0.009, 0.004, 0.062), mat_steel)
 	blade.position = Vector3(0.0, 0.006, -0.025)
 	root.add_child(blade)
+
+	return root
+
+
+static func build_well_crank() -> Node3D:
+	var root := Node3D.new()
+	root.name = "WellCrankItem"
+
+	var mat_iron := _make_mat(Color(0.22, 0.24, 0.26), 0.45, 0.78)
+	var mat_wood := _make_mat(Color(0.36, 0.23, 0.13), 0.84, 0.05)
+
+	# Cylindrical iron socket hub that slips onto the well winch axle
+	var hub := _create_cylinder(0.032, 0.032, 0.06, mat_iron)
+	hub.rotation_degrees.z = 90.0
+	hub.position = Vector3(-0.08, 0.02, 0.0)
+	root.add_child(hub)
+
+	# Forged iron crank arm extending radially from hub
+	var arm := _create_box(Vector3(0.24, 0.032, 0.028), mat_iron)
+	arm.position = Vector3(0.03, 0.02, 0.0)
+	root.add_child(arm)
+
+	# Turned rustic wooden grip handle mounted perpendicularly at outer end
+	var grip := _create_cylinder(0.022, 0.022, 0.14, mat_wood)
+	grip.rotation_degrees.x = 90.0
+	grip.position = Vector3(0.14, 0.02, 0.07)
+	root.add_child(grip)
+
+	# Iron end-cap washers on grip
+	for cap_z in [0.005, 0.135]:
+		var cap := _create_cylinder(0.026, 0.026, 0.012, mat_iron)
+		cap.rotation_degrees.x = 90.0
+		cap.position = Vector3(0.14, 0.02, cap_z)
+		root.add_child(cap)
 
 	return root
 

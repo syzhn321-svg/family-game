@@ -202,10 +202,11 @@ const DEFAULT_CUSTOM_AVATAR := {
 	"face_style": 0,     # 0..10: Calm, Stern, Tired, Cheerful, Scared, Derp, Shocked, Smug, Gremlin, Silly Wink, Dizzy
 	"hair_style": 0,     # 0..11: Short, Parted, Long, Bald, Afro, Spiky, Mohawk, Ponytail, Pigtails, Curly Bob, Pompadour, Bowl Cut
 	"hair_color": "#1c1c21",
-	"top_style": 0,      # 0..6: Tee, Hoodie, Jacket, Hi-Vis Vest, Tuxedo, Hospital Gown, Cardboard Armor
+	"top_style": 0,      # 0..14: Tee, Hoodie, Jacket, Hi-Vis Vest, Tuxedo, Hospital Gown, Cardboard Armor, Rider, Firefighter, Sequin, Glow Skeleton, UV Lab Coat, UV Splatter, ECG Tech, Star Pajamas
 	"top_color": "#24344d",
 	"pants_color": "#1c2438",
-	"accessory": 0,      # 0..18: None, Hats/Helmets/Masks, Glasses/Shades, Halo/Horns, Backpack/Jetpack
+	"shoes_style": 0,    # 0 = Classic, 1 = LED Sneakers, 2 = Glow-in-the-Dark
+	"accessory": 0,      # 0..25: Hats/Helmets/Masks/Eyewear/Wings/Interactive Gear
 }
 
 

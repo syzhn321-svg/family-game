@@ -57,11 +57,12 @@ func setup(width: float, height: float, swing_sign: float, iron_mat: Material, b
 	add_child(_col_shape)
 
 	var bar_thick := 0.055
-	_add_bar(Vector3(door_width, 0.06, 0.06), iron_mat, Vector3(door_width * 0.5, door_height - 0.03, 0.0))
-	_add_bar(Vector3(door_width, 0.06, 0.06), iron_mat, Vector3(door_width * 0.5, 0.04, 0.0))
+	var inner_w := door_width - bar_thick * 2.0
+	_add_bar(Vector3(inner_w, 0.06, 0.06), iron_mat, Vector3(door_width * 0.5, door_height - 0.03, 0.0))
+	_add_bar(Vector3(inner_w, 0.06, 0.06), iron_mat, Vector3(door_width * 0.5, 0.04, 0.0))
 	_add_bar(Vector3(bar_thick, door_height, 0.06), iron_mat, Vector3(bar_thick * 0.5, door_height * 0.5, 0.0))
 	_add_bar(Vector3(bar_thick, door_height, 0.06), iron_mat, Vector3(door_width - bar_thick * 0.5, door_height * 0.5, 0.0))
-	_add_bar(Vector3(door_width, 0.045, 0.055), iron_mat, Vector3(door_width * 0.5, 1.05, 0.0))
+	_add_bar(Vector3(inner_w, 0.045, 0.055), iron_mat, Vector3(door_width * 0.5, 1.05, 0.0))
 
 	var n_bars := maxi(4, int(round(door_width / 0.24)))
 	for i in range(1, n_bars):
@@ -78,8 +79,8 @@ func setup(width: float, height: float, swing_sign: float, iron_mat: Material, b
 
 	var lock_body := _add_bar_to(_padlock_node, Vector3(0.075, 0.095, 0.115), brass_mat, Vector3.ZERO)
 	lock_body.name = "LockBody"
-	_add_bar_to(_padlock_node, Vector3(0.016, 0.055, 0.09), iron_mat, Vector3(-0.022, 0.065, 0.0))
-	_add_bar_to(_padlock_node, Vector3(0.016, 0.055, 0.09), iron_mat, Vector3(0.022, 0.065, 0.0))
+	_add_bar_to(_padlock_node, Vector3(0.016, 0.035, 0.09), iron_mat, Vector3(-0.022, 0.065, 0.0))
+	_add_bar_to(_padlock_node, Vector3(0.016, 0.035, 0.09), iron_mat, Vector3(0.022, 0.065, 0.0))
 	_add_bar_to(_padlock_node, Vector3(0.060, 0.016, 0.09), iron_mat, Vector3(0.0, 0.090, 0.0))
 
 	_sfx_rattle = _synth_clank(185.0, 0.14)

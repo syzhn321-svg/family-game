@@ -10,15 +10,18 @@ extends Node3D
 ## - Ground plane and tropical roadside foliage
 
 const TEXTURE_DIR := "res://assets/textures/house/"
+const FLOOR_TILE_1FT_SCALE: float = 1.0 / (4.0 * 0.3048) # 4x4 grid of exact 1-ft (0.3048 m) tiles
 const HOUSE_DECORATIONS_SCRIPT := preload("res://scripts/house_decorations.gd")
 const CELLAR_DOOR_SCRIPT := preload("res://scripts/cellar_door.gd")
 const ATTIC_DOOR_SCRIPT := preload("res://scripts/attic_door.gd")
 const HOUSE_DOOR_SCRIPT := preload("res://scripts/house_door.gd")
+const TUNNEL_HATCH_SCRIPT := preload("res://scripts/tunnel_hatch.gd")
 const COMPOUND_GATE_SCRIPT := preload("res://scripts/compound_gate.gd")
 const GARAGE_CAR_SCRIPT := preload("res://scripts/garage_car.gd")
 const HIDING_SPOT_SCRIPT := preload("res://scripts/hiding_spot.gd")
 const SEARCHABLE_CONTAINER_SCRIPT := preload("res://scripts/searchable_container.gd")
 const STONE_WELL_SCRIPT := preload("res://scripts/stone_well.gd")
+const HOUSE_INTERIOR_FURNISHINGS_SCRIPT := preload("res://scripts/house_interior_furnishings.gd")
 
 static var _texture_cache: Dictionary = {}
 
@@ -41,6 +44,13 @@ var mat_road: StandardMaterial3D
 var mat_gravel: StandardMaterial3D
 var mat_wood: StandardMaterial3D
 var mat_tiles: StandardMaterial3D
+var mat_tile_living: StandardMaterial3D
+var mat_tile_parlor: StandardMaterial3D
+var mat_tile_dining: StandardMaterial3D
+var mat_tile_kitchen: StandardMaterial3D
+var mat_tile_bedroom_warm: StandardMaterial3D
+var mat_tile_bedroom_cool: StandardMaterial3D
+var mat_tile_bathroom: StandardMaterial3D
 var mat_wall: StandardMaterial3D
 var mat_roof: StandardMaterial3D
 var mat_grass: StandardMaterial3D
@@ -49,6 +59,10 @@ var mat_wood_trim: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
 var mat_cellar_wall: StandardMaterial3D
 var mat_cellar_floor: StandardMaterial3D
+var mat_shack_cement: StandardMaterial3D
+var mat_shack_cement_floor: StandardMaterial3D
+var mat_shack_grille_rusty: StandardMaterial3D
+var mat_shack_shelf_wood: StandardMaterial3D
 var mat_lamp_glow: StandardMaterial3D
 var mat_door_wood_int: StandardMaterial3D
 var mat_door_wood_ext: StandardMaterial3D
@@ -112,6 +126,8 @@ func build(main_node: Node3D) -> void:
 	_build_basement_cellar(main_node)
 	_build_attic_and_stairs(main_node)
 	_build_house_doors(main_node)
+	_build_garage_back_shack(main_node)
+	_build_underground_tunnel(main_node)
 	roadside_streetlights.clear()
 	_build_perimeter_brick_walls(main_node)
 	_build_path_and_road(main_node)
@@ -124,6 +140,7 @@ func build(main_node: Node3D) -> void:
 	if main_node.get_node_or_null("HouseFurniture") == null and main_node.get_node_or_null("DecorationsRoot") == null:
 		var dec = HOUSE_DECORATIONS_SCRIPT.new()
 		dec.build(main_node, home_node)
+	_build_raised_animal_barn(main_node)
 	if main_node.get_node_or_null("GarageCar") == null:
 		var car := GARAGE_CAR_SCRIPT.new()
 		car.name = "GarageCar"
@@ -131,6 +148,8 @@ func build(main_node: Node3D) -> void:
 		main_node.add_child(car)
 		car.setup()
 	_attach_slice3_interactables(main_node)
+	var interior_furn := HOUSE_INTERIOR_FURNISHINGS_SCRIPT.new()
+	interior_furn.build(main_node)
 
 
 func _attach_slice3_interactables(main_node: Node3D) -> void:
@@ -171,17 +190,136 @@ func _attach_slice3_interactables(main_node: Node3D) -> void:
 			prop.add_child(hs)
 			hs.setup(HIDING_SPOT_SCRIPT.SpotKind.UNDER_BED, "Bed", b_spec["size"] as Vector3, Vector3(0.0, 0.36, 0.0))
 
-	# 3. Searchable Containers (9)
+	# 3. Searchable Containers (12 HouseFurniture physical openable drawers, cabinets, and fridge)
 	var container_specs: Array[Dictionary] = [
-		{"path": "Room1_MasterBedroom/Nightstand_Left", "id": "rm1_nightstand_l", "label": "Nightstand Drawer", "size": Vector3(0.75, 0.75, 0.72), "zoff": Vector3(0.0, 0.42, 0.0), "soff": Vector3(0.0, 0.60, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
-		{"path": "Room1_MasterBedroom/Nightstand_Right", "id": "rm1_nightstand_r", "label": "Nightstand Drawer", "size": Vector3(0.75, 0.75, 0.72), "zoff": Vector3(0.0, 0.42, 0.0), "soff": Vector3(0.0, 0.60, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
-		{"path": "Room1_MasterBedroom/VanityTable", "id": "rm1_vanity", "label": "Vanity Drawer", "size": Vector3(1.25, 0.88, 0.72), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.80, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
-		{"path": "Room5_11_BedroomSuite/StudyDesk", "id": "rm5_desk", "label": "Study Desk Drawer", "size": Vector3(1.35, 0.88, 0.80), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.80, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
-		{"path": "Room10_DiningRoom/CenterWallTabletop", "id": "rm10_sideboard", "label": "Sideboard Cabinet", "size": Vector3(0.95, 1.0, 2.2), "zoff": Vector3(0.0, 0.58, 0.0), "soff": Vector3(0.0, 0.94, 0.0), "dir": Vector3(1.0, 0.0, 0.0)},
-		{"path": "Room12_Bedroom/StudyDesk", "id": "rm12_desk", "label": "Study Desk Drawer", "size": Vector3(1.35, 0.88, 0.80), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.80, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
-		{"path": "Room15_Bedroom/Nightstand_15_Left", "id": "rm15_nightstand_l", "label": "Nightstand Drawer", "size": Vector3(0.75, 0.75, 0.72), "zoff": Vector3(0.0, 0.42, 0.0), "soff": Vector3(0.0, 0.60, 0.0), "dir": Vector3(0.0, 0.0, 1.0)},
-		{"path": "Room16_Kitchen/KitchenCounter_Main", "id": "rm16_kitchen", "label": "Kitchen Cabinet", "size": Vector3(1.10, 1.0, 1.8), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.94, 0.0), "dir": Vector3(-1.0, 0.0, 0.0)},
-		{"path": "Exterior_RoofedGarage/GarageWorkbench", "id": "garage_workbench", "label": "Garage Workbench Drawer", "size": Vector3(1.0, 1.0, 2.2), "zoff": Vector3(0.0, 0.56, 0.0), "soff": Vector3(0.0, 0.94, 0.0), "dir": Vector3(-1.0, 0.0, 0.0)},
+		{
+			"path": "Room1_MasterBedroom/Nightstand_Left",
+			"id": "rm1_nightstand_l",
+			"label": "Nightstand Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(0.0, 0.0, 1.0),
+			"is_large": false,
+			"style": "pedestal",
+			"fallback_size": Vector3(0.48, 0.55, 0.45),
+		},
+		{
+			"path": "Room1_MasterBedroom/Nightstand_Right",
+			"id": "rm1_nightstand_r",
+			"label": "Nightstand Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(-1.0, 0.0, 0.0),
+			"is_large": false,
+			"style": "pedestal",
+			"fallback_size": Vector3(0.48, 0.55, 0.45),
+		},
+		{
+			"path": "Room1_MasterBedroom/VanityTable",
+			"id": "rm1_vanity",
+			"label": "Vanity Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(0.0, 0.0, 1.0),
+			"is_large": false,
+			"style": "desk",
+			"bay_width": 0.58,
+			"fallback_size": Vector3(1.10, 0.72, 0.48),
+		},
+		{
+			"path": "Room5_11_BedroomSuite/StudyDesk",
+			"id": "rm5_desk",
+			"label": "Study Desk Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(0.0, 0.0, 1.0),
+			"is_large": false,
+			"style": "desk",
+			"bay_width": 0.68,
+			"fallback_size": Vector3(1.30, 0.75, 0.65),
+		},
+		{
+			"path": "Room10_DiningRoom/CenterWallTabletop",
+			"id": "rm10_sideboard",
+			"label": "Sideboard Cabinet",
+			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
+			"front_dir": Vector3(1.0, 0.0, 0.0),
+			"is_large": true,
+			"bay_width": 1.40,
+			"bay_height": 0.76,
+			"fallback_size": Vector3(0.80, 0.90, 2.20),
+		},
+		{
+			"path": "Room12_Bedroom/StudyDesk",
+			"id": "rm12_desk",
+			"label": "Study Desk Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(0.0, 0.0, 1.0),
+			"is_large": false,
+			"style": "desk",
+			"bay_width": 0.68,
+			"fallback_size": Vector3(1.30, 0.75, 0.65),
+		},
+		{
+			"path": "Room15_Bedroom/Nightstand_15_Left",
+			"id": "rm15_nightstand_l",
+			"label": "Nightstand Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(0.0, 0.0, 1.0),
+			"is_large": false,
+			"style": "pedestal",
+			"fallback_size": Vector3(0.48, 0.55, 0.45),
+		},
+		{
+			"path": "Room15_Bedroom/Nightstand_15_Right",
+			"id": "rm15_nightstand_r",
+			"label": "Nightstand Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(0.0, 0.0, 1.0),
+			"is_large": false,
+			"style": "pedestal",
+			"fallback_size": Vector3(0.48, 0.55, 0.45),
+		},
+		{
+			"path": "Room16_Kitchen/KitchenCounter_Main",
+			"id": "rm16_kitchen",
+			"label": "Kitchen Cabinet",
+			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
+			"front_dir": Vector3(-1.0, 0.0, 0.0),
+			"is_large": true,
+			"bay_width": 1.05,
+			"bay_height": 0.76,
+			"bay_right_offset": 0.0,
+			"fallback_size": Vector3(0.80, 0.90, 5.0),
+		},
+		{
+			"path": "Room16_Kitchen/KitchenCupboards",
+			"id": "rm16_cupboards",
+			"label": "Overhead Cupboard",
+			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
+			"front_dir": Vector3(-1.0, 0.0, 0.0),
+			"is_large": true,
+			"bay_width": 1.10,
+			"bay_height": 0.60,
+			"bay_right_offset": 0.0,
+			"fallback_size": Vector3(0.50, 0.70, 5.0),
+		},
+		{
+			"path": "Room16_Kitchen/Refrigerator",
+			"id": "rm16_fridge",
+			"label": "Refrigerator",
+			"kind": SearchableContainer.ContainerKind.FRIDGE,
+			"front_dir": Vector3(1.0, 0.0, 0.0),
+			"is_large": true,
+			"fallback_size": Vector3(0.85, 1.85, 0.85),
+		},
+		{
+			"path": "Exterior_RoofedGarage/GarageWorkbench",
+			"id": "garage_workbench",
+			"label": "Garage Workbench Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(-1.0, 0.0, 0.0),
+			"is_large": false,
+			"style": "workbench",
+			"bay_width": 0.95,
+			"fallback_size": Vector3(0.70, 0.90, 2.20),
+		},
 	]
 	for c_spec: Dictionary in container_specs:
 		var prop := furn_root.get_node_or_null(str(c_spec["path"])) as Node3D
@@ -189,23 +327,17 @@ func _attach_slice3_interactables(main_node: Node3D) -> void:
 			var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
 			sc.name = "SearchableContainer"
 			prop.add_child(sc)
-			sc.setup(
-				str(c_spec["id"]),
-				str(c_spec["label"]),
-				c_spec["size"] as Vector3,
-				c_spec["zoff"] as Vector3,
-				c_spec["soff"] as Vector3,
-				c_spec["dir"] as Vector3
-			)
+			var cfg := c_spec.duplicate()
+			cfg["replace_parent_mesh"] = true
+			sc.setup_container(cfg)
 
 	# 4. Traditional Stone Well Bucket Crank (1)
 	if main_node.get_node_or_null("StoneWellCrank") == null:
-		var well_prop := furn_root.get_node_or_null("Exterior_TraditionalStoneWell")
 		var well_crank := STONE_WELL_SCRIPT.new()
 		well_crank.name = "StoneWellCrank"
 		well_crank.position = Vector3(-8.0, 0.0, 28.5)
 		main_node.add_child(well_crank)
-		well_crank.setup(well_prop)
+		well_crank.setup()
 
 
 func _load_textures_and_materials() -> void:
@@ -248,6 +380,14 @@ func _load_textures_and_materials() -> void:
 	mat_tiles.albedo_texture = tex_tiles
 	mat_tiles.uv1_scale = Vector3(2.0, 2.0, 2.0)
 	mat_tiles.roughness = 0.65
+
+	mat_tile_living = _make_floor_tile_mat("floor_tile_living.png", 0.42)
+	mat_tile_parlor = _make_floor_tile_mat("floor_tile_parlor.png", 0.50)
+	mat_tile_dining = _make_floor_tile_mat("floor_tile_dining.png", 0.48)
+	mat_tile_kitchen = _make_floor_tile_mat("floor_tile_kitchen.png", 0.60)
+	mat_tile_bedroom_warm = _make_floor_tile_mat("floor_tile_bedroom_warm.png", 0.52)
+	mat_tile_bedroom_cool = _make_floor_tile_mat("floor_tile_bedroom_cool.png", 0.54)
+	mat_tile_bathroom = _make_floor_tile_mat("floor_tile_bathroom.png", 0.58)
 
 	mat_wall = StandardMaterial3D.new()
 	mat_wall.albedo_texture = tex_wall
@@ -292,6 +432,39 @@ func _load_textures_and_materials() -> void:
 	mat_cellar_floor.uv1_world_triplanar = true
 	mat_cellar_floor.uv1_scale = Vector3(0.34, 0.34, 0.34)
 	mat_cellar_floor.roughness = 0.62
+
+	var tex_shack_cement := _get_texture("shack_raw_cement.png")
+	mat_shack_cement = StandardMaterial3D.new()
+	mat_shack_cement.albedo_texture = tex_shack_cement
+	mat_shack_cement.albedo_color = Color(0.92, 0.93, 0.94)
+	mat_shack_cement.uv1_triplanar = true
+	mat_shack_cement.uv1_world_triplanar = true
+	mat_shack_cement.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	mat_shack_cement.roughness = 0.93
+	mat_shack_cement.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	mat_shack_cement_floor = StandardMaterial3D.new()
+	mat_shack_cement_floor.albedo_texture = tex_shack_cement
+	mat_shack_cement_floor.albedo_color = Color(0.78, 0.79, 0.80)
+	mat_shack_cement_floor.uv1_triplanar = true
+	mat_shack_cement_floor.uv1_world_triplanar = true
+	mat_shack_cement_floor.uv1_scale = Vector3(0.50, 0.50, 0.50)
+	mat_shack_cement_floor.roughness = 0.88
+	mat_shack_cement_floor.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	mat_shack_grille_rusty = StandardMaterial3D.new()
+	mat_shack_grille_rusty.albedo_texture = _get_texture("shack_rusty_white_grille.png")
+	mat_shack_grille_rusty.uv1_triplanar = true
+	mat_shack_grille_rusty.uv1_world_triplanar = true
+	mat_shack_grille_rusty.uv1_scale = Vector3(1.4, 1.4, 1.4)
+	mat_shack_grille_rusty.roughness = 0.68
+	mat_shack_grille_rusty.metallic = 0.42
+	mat_shack_grille_rusty.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	mat_shack_shelf_wood = StandardMaterial3D.new()
+	mat_shack_shelf_wood.albedo_texture = tex_wood
+	mat_shack_shelf_wood.albedo_color = Color(0.56, 0.44, 0.31)
+	mat_shack_shelf_wood.roughness = 0.84
 
 	mat_lamp_glow = StandardMaterial3D.new()
 	mat_lamp_glow.albedo_color = Color(1.0, 0.92, 0.75)
@@ -442,12 +615,26 @@ func _get_texture(filename: String) -> Texture2D:
 	if FileAccess.file_exists(global_path):
 		var img := Image.load_from_file(global_path)
 		if img != null and not img.is_empty():
+			if not img.has_mipmaps():
+				img.generate_mipmaps()
 			tex = ImageTexture.create_from_image(img)
 	if not tex and ResourceLoader.exists(path):
 		tex = load(path)
 	if tex:
 		_texture_cache[filename] = tex
 	return tex
+
+
+func _make_floor_tile_mat(filename: String, roughness_val: float, metallic_val: float = 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _get_texture(filename)
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3(FLOOR_TILE_1FT_SCALE, FLOOR_TILE_1FT_SCALE, FLOOR_TILE_1FT_SCALE)
+	mat.roughness = roughness_val
+	mat.metallic = metallic_val
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return mat
 
 
 func _get_flower_glass_texture() -> Texture2D:
@@ -517,11 +704,22 @@ func _fix_house_structure(home_node: Node3D) -> void:
 					var p_col := mi.get_node_or_null("StaticBody3D/CollisionShape3D") as CollisionShape3D
 					if p_col:
 						p_col.disabled = true
-				# Apply tile floor to kitchen/bathrooms/backrooms, wood parquet to living/bedrooms
-				elif mi.name in ["Plane_005", "Plane_006", "Plane_010", "Plane_011", "Plane_016", "Plane_017"]:
-					mi.material_override = mat_tiles
+				elif mi.name == "Plane_014":
+					mi.material_override = mat_tile_living
+				elif mi.name in ["Plane_008", "Plane_012", "Plane_013"]:
+					mi.material_override = mat_tile_parlor
+				elif mi.name == "Plane_019":
+					mi.material_override = mat_tile_dining
+				elif mi.name == "Plane_020":
+					mi.material_override = mat_tile_kitchen
+				elif mi.name in ["Plane_002", "Plane_007"]:
+					mi.material_override = mat_tile_bedroom_warm
+				elif mi.name in ["Plane_004", "Plane_005", "Plane_006", "Plane_010", "Plane_016", "Plane_017"]:
+					mi.material_override = mat_tile_bedroom_cool
+				elif mi.name in ["Plane_003", "Plane_009", "Plane_011", "Plane_018", "Plane_021"]:
+					mi.material_override = mat_tile_bathroom
 				else:
-					mi.material_override = mat_wood
+					mi.material_override = mat_tile_living
 			elif "Cube" in mi.name:
 				if mi.name == "Cube_001":
 					# Split giant perimeter shell mesh into 12 local chunks so Mobile renderer's
@@ -1073,12 +1271,19 @@ func _build_ground(parent: Node3D) -> void:
 	ground_body.name = "GroundTerrain"
 	parent.add_child(ground_body)
 
-	# Ground plane (X: -120 to +160, Z: -170 to +80) split into 4 slabs around the
-	# entire interior BasementCellar footprint (X: 2.0..15.0, Z: 9.0..19.4) so grass never
-	# Z-fights with the basement ceiling or hallway floor slabs.
+	# Ground plane (X: -120 to +160, Z: -170 to +80) split around the
+	# BasementCellar footprint (X: 2.0..15.0, Z: 9.0..19.4) and the GarageBackShack
+	# tunnel exit shaft (X: 40.80..44.20, Z: -1.80..-0.40) so grass never covers or
+	# Z-fights with underground openings.
 	var slabs := [
-		[Vector2(-120.0, 2.0),   Vector2(-170.0, 80.0)],   # West of cellar
-		[Vector2(15.0,  160.0),  Vector2(-170.0, 80.0)],   # East of cellar
+		[Vector2(-120.0, -9.0),  Vector2(-170.0, 80.0)],   # West of well shaft
+		[Vector2(-7.0,   2.0),   Vector2(-170.0, 80.0)],   # Between well shaft and cellar
+		[Vector2(-9.0,  -7.0),   Vector2(-170.0, 27.5)],   # North of well shaft
+		[Vector2(-9.0,  -7.0),   Vector2(29.5,   80.0)],   # South of well shaft
+		[Vector2(15.0,  40.80),  Vector2(-170.0, 80.0)],   # Between cellar and Shack shaft
+		[Vector2(43.65, 160.0),  Vector2(-170.0, 80.0)],   # East of Shack shaft
+		[Vector2(40.80, 43.65),  Vector2(-170.0, -1.80)],  # North of Shack shaft
+		[Vector2(40.80, 43.65),  Vector2(-0.40,  80.0)],   # South of Shack shaft
 		[Vector2(2.0,   15.0),   Vector2(-170.0, 9.0)],    # North of cellar
 		[Vector2(2.0,   15.0),   Vector2(19.4,   80.0)],   # South of cellar
 	]
@@ -1147,7 +1352,7 @@ func _build_stair_flight_x(parent: Node3D, start_pos: Vector3, end_pos: Vector3,
 	for i in range(n_steps):
 		var sx := start_pos.x + dir_x * (float(i) + 0.5) * step_w
 		var sy := start_pos.y + (float(i) + 0.5) * step_h
-		var step_vis := _create_box(Vector3(step_w + 0.04, step_h, width), mat, Vector3(sx, sy, start_pos.z))
+		var step_vis := _create_box(Vector3(step_w, step_h, width), mat, Vector3(sx, sy, start_pos.z))
 		parent.add_child(step_vis)
 
 	var ramp_len := sqrt(run_len * run_len + dy * dy)
@@ -1187,18 +1392,18 @@ func _build_basement_cellar(parent: Node3D) -> void:
 		var hx1: float = hs[0].y
 		var hz0: float = hs[1].x
 		var hz1: float = hs[1].y
-		_add_solid_box(cellar, Vector3(hx1 - hx0, 0.10, hz1 - hz0), mat_wood, Vector3((hx0 + hx1) * 0.5, -0.045, (hz0 + hz1) * 0.5))
+		_add_solid_box(cellar, Vector3(hx1 - hx0, 0.10, hz1 - hz0), mat_tile_living, Vector3((hx0 + hx1) * 0.5, -0.045, (hz0 + hz1) * 0.5))
 
-	# Full-height molded concrete stairwell side walls (Y=-3.20..+0.005) + West doorway header (Y=-0.72..+0.005)
-	# Encloses both sides of the staircase down to the cellar floor so players cannot slip behind/under stairs.
-	_add_solid_box(cellar, Vector3(5.025, 3.205, 0.14), mat_cellar_wall, Vector3(12.1125, -1.5975, 12.93))
-	_add_solid_box(cellar, Vector3(5.025, 3.205, 0.14), mat_cellar_wall, Vector3(12.1125, -1.5975, 15.27))
-	_add_solid_box(cellar, Vector3(0.14,  0.725, 2.48), mat_cellar_wall, Vector3(9.53,    -0.3575, 14.10))
+	# Full-height molded concrete stairwell side walls (Y=-3.50..+0.004) + West doorway header (Y=-0.72..+0.004)
+	# Encloses both sides of the staircase down below the cellar floor slab so zero coplanar seam occurs.
+	_add_solid_box(cellar, Vector3(5.025, 3.504, 0.14), mat_cellar_wall, Vector3(12.1125, -1.748, 12.93))
+	_add_solid_box(cellar, Vector3(5.025, 3.504, 0.14), mat_cellar_wall, Vector3(12.1125, -1.748, 15.27))
+	_add_solid_box(cellar, Vector3(0.14,  0.724, 2.20), mat_cellar_wall, Vector3(9.53,    -0.358, 14.10))
 
-	# Guard railings seated flush on top of the stairwell collar (open on East X=14.625 to descend)
-	_add_solid_box(cellar, Vector3(0.12,  0.90, 2.46), mat_wood_trim, Vector3(9.53,    0.455, 14.10))
-	_add_solid_box(cellar, Vector3(5.025, 0.90, 0.12), mat_wood_trim, Vector3(12.1125, 0.455, 12.93))
-	_add_solid_box(cellar, Vector3(5.025, 0.90, 0.12), mat_wood_trim, Vector3(12.1125, 0.455, 15.27))
+	# Guard railings seated cleanly above the stairwell collar (open on East X=14.625 to descend)
+	_add_solid_box(cellar, Vector3(0.12,  0.90, 2.20), mat_wood_trim, Vector3(9.53,    0.456, 14.10))
+	_add_solid_box(cellar, Vector3(5.025, 0.90, 0.12), mat_wood_trim, Vector3(12.1125, 0.456, 12.93))
+	_add_solid_box(cellar, Vector3(5.025, 0.90, 0.12), mat_wood_trim, Vector3(12.1125, 0.456, 15.27))
 
 	# 2. Underground Cellar directly beneath the house center: X = 2.0..14.8, Z = 9.2..19.2, Floor Y = -3.20
 	var floor_y := -3.20
@@ -1206,35 +1411,39 @@ func _build_basement_cellar(parent: Node3D) -> void:
 	var wall_h := 2.48
 	var wall_cy := floor_y + wall_h * 0.5
 
-	# Cellar Floor (small squared cellar tiles stained with dried blood)
-	_add_solid_box(cellar, Vector3(13.0, 0.30, 10.2), mat_cellar_floor, Vector3(8.4, floor_y - 0.15, 14.2))
+	# Cellar Floor split around tunnel entry shaft (X: 3.60..7.00, Z: 13.50..14.90)
+	# Bottom at Y = -3.46 (cleanly above UndergroundTunnel ceiling top Y = -3.50)
+	_add_solid_box(cellar, Vector3(1.70, 0.26, 10.20), mat_cellar_floor, Vector3(2.75, floor_y - 0.13, 14.20))
+	_add_solid_box(cellar, Vector3(7.90, 0.26, 10.20), mat_cellar_floor, Vector3(10.95, floor_y - 0.13, 14.20))
+	_add_solid_box(cellar, Vector3(3.40, 0.26, 4.40),  mat_cellar_floor, Vector3(5.30, floor_y - 0.13, 11.30))
+	_add_solid_box(cellar, Vector3(3.40, 0.26, 4.40),  mat_cellar_floor, Vector3(5.30, floor_y - 0.13, 17.10))
 
 	# Cellar Ceiling (molded damp concrete, stops cleanly at collar outer faces X=9.46, Z=12.86, Z=15.34)
-	_add_solid_box(cellar, Vector3(7.46, 0.30, 10.30), mat_cellar_wall, Vector3(5.73, ceil_y + 0.15, 14.20))
-	_add_solid_box(cellar, Vector3(5.49, 0.30, 3.81),  mat_cellar_wall, Vector3(12.205, ceil_y + 0.15, 10.955))
-	_add_solid_box(cellar, Vector3(5.49, 0.30, 4.01),  mat_cellar_wall, Vector3(12.205, ceil_y + 0.15, 17.345))
+	_add_solid_box(cellar, Vector3(7.285, 0.30, 9.65), mat_cellar_wall, Vector3(5.8175, ceil_y + 0.15, 14.20))
+	_add_solid_box(cellar, Vector3(5.165, 0.30, 3.485), mat_cellar_wall, Vector3(12.0425, ceil_y + 0.15, 11.1175))
+	_add_solid_box(cellar, Vector3(5.165, 0.30, 3.685), mat_cellar_wall, Vector3(12.0425, ceil_y + 0.15, 17.1825))
 
-	# Outer Molded Concrete Cellar Walls
-	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.2), mat_cellar_wall, Vector3(2.0, wall_cy, 14.2))
-	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.2), mat_cellar_wall, Vector3(14.8, wall_cy, 14.2))
-	_add_solid_box(cellar, Vector3(13.0, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 9.2))
-	_add_solid_box(cellar, Vector3(13.0, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 19.2))
+	# Outer Molded Concrete Cellar Walls (non-overlapping corners)
+	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.35), mat_cellar_wall, Vector3(2.0, wall_cy, 14.2))
+	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.35), mat_cellar_wall, Vector3(14.8, wall_cy, 14.2))
+	_add_solid_box(cellar, Vector3(12.45, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 9.2))
+	_add_solid_box(cellar, Vector3(12.45, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 19.2))
 
 	# Basement Stairs: smooth walkable ramp (32.6 deg) descending East (X=14.6, Y=0.0) -> West (X=9.6, Y=-3.20)
 	_build_stair_flight_x(cellar, Vector3(9.6, floor_y, 14.1), Vector3(14.6, 0.0, 14.1), 2.18, 16, mat_cellar_wall)
-	# Solid masonry fill under steps so nothing can crouch or wedge underneath the stairs
+	# Solid masonry fill under steps (stopped slightly below treads/walls so zero faces Z-fight)
 	var b_step_run := 5.0 / 16.0
 	var b_step_rise := 3.20 / 16.0
 	for bi in range(1, 16):
-		var fill_h := float(bi) * b_step_rise
+		var fill_h := float(bi) * b_step_rise - 0.006
 		var fill_x := 9.6 + (float(bi) + 0.5) * b_step_run
 		_add_solid_box(cellar, Vector3(b_step_run, fill_h, 2.16), mat_cellar_wall, Vector3(fill_x, floor_y + fill_h * 0.5, 14.1))
 
 	# 3. 4 Individual Holding Cells along North (Z=9.4..12.8) and South (Z=15.6..19.0)
 	# Central corridor runs along Z=12.8..15.6 straight from the bottom of the stairs (X=9.6).
 	# East cell walls (X=9.48) meet the outer walls and stairwell side walls cleanly so no empty back room is reachable.
-	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.4),   mat_cellar_wall, Vector3(5.9,  wall_cy, 11.1))
-	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.4),   mat_cellar_wall, Vector3(5.9,  wall_cy, 17.3))
+	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.32), mat_cellar_wall, Vector3(5.9,  wall_cy, 11.035))
+	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.32), mat_cellar_wall, Vector3(5.9,  wall_cy, 17.365))
 	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.485), mat_cellar_wall, Vector3(9.48, wall_cy, 11.1175))
 	_add_solid_box(cellar, Vector3(0.24, wall_h, 3.685), mat_cellar_wall, Vector3(9.48, wall_cy, 17.1825))
 
@@ -1337,18 +1546,18 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	# Hides the switchback staircase from the Dining Room behind a proper one-way attic entrance & door.
 	var sw_h := attic_y - 0.24  # 4.78m
 	var sw_cy := sw_h * 0.5
-	# North, South, and East enclosing walls
-	_add_solid_box(attic, Vector3(6.12, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 6.14))
-	_add_solid_box(attic, Vector3(6.12, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 9.26))
-	_add_solid_box(attic, Vector3(0.16, sw_h, 2.96), mat_wall, Vector3(30.54, sw_cy, 7.70))
+	# North, South, and East enclosing walls (trimmed strictly between corners)
+	_add_solid_box(attic, Vector3(5.80, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 6.14))
+	_add_solid_box(attic, Vector3(5.80, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 9.26))
+	_add_solid_box(attic, Vector3(0.16, sw_h, 3.28), mat_wall, Vector3(30.54, sw_cy, 7.70))
 	# West entrance wall (X=24.58): South wall seals under Flight 2, header + jamb frame a 1.18m x 2.22m doorway at Z=6.33..7.51
-	_add_solid_box(attic, Vector3(0.16, sw_h,        1.62), mat_wall, Vector3(24.58, sw_cy,       8.37))
-	_add_solid_box(attic, Vector3(0.16, sw_h - 2.24, 1.34), mat_wall, Vector3(24.58, 2.24 + (sw_h - 2.24) * 0.5, 6.89))
-	_add_solid_box(attic, Vector3(0.16, 2.24,        0.11), mat_wall, Vector3(24.58, 1.12,        6.275))
+	_add_solid_box(attic, Vector3(0.16, sw_h,        1.78), mat_wall, Vector3(24.58, sw_cy,       8.45))
+	_add_solid_box(attic, Vector3(0.16, sw_h - 2.24, 1.24), mat_wall, Vector3(24.58, 2.24 + (sw_h - 2.24) * 0.5, 6.94))
+	_add_solid_box(attic, Vector3(0.16, 2.24,        0.26), mat_wall, Vector3(24.58, 1.12,        6.19))
 
-	# Dark wood doorframe trim around the Attic entrance
-	_add_solid_box(attic, Vector3(0.20, 2.24, 0.06), mat_wood_trim, Vector3(24.58, 1.12, 6.31))
-	_add_solid_box(attic, Vector3(0.20, 2.24, 0.06), mat_wood_trim, Vector3(24.58, 1.12, 7.53))
+	# Dark wood doorframe trim around the Attic entrance (non-overlapping corners)
+	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(24.58, 1.1125, 6.31))
+	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(24.58, 1.1125, 7.53))
 	_add_solid_box(attic, Vector3(0.20, 0.08, 1.28), mat_wood_trim, Vector3(24.58, 2.26, 6.92))
 
 	# Interactable hinged wooden Attic Door
@@ -1375,21 +1584,21 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	# 3. Walkable Attic Room above the house (X: 1.0..33.0, Z: -3.0..18.0, Floor Y=5.02, Ceiling Y=7.62)
 	var attic_h := 2.60
 	var attic_cy := attic_y + attic_h * 0.5
-	_add_solid_box(attic, Vector3(0.30, attic_h, 21.0), mat_wood_trim, Vector3(1.0, attic_cy, 7.5))
-	_add_solid_box(attic, Vector3(0.30, attic_h, 21.0), mat_wood_trim, Vector3(33.0, attic_cy, 7.5))
-	_add_solid_box(attic, Vector3(32.0, attic_h, 0.30), mat_wood_trim, Vector3(17.0, attic_cy, -3.0))
-	_add_solid_box(attic, Vector3(32.0, attic_h, 0.30), mat_wood_trim, Vector3(17.0, attic_cy, 18.0))
+	_add_solid_box(attic, Vector3(0.30, attic_h, 21.30), mat_wood_trim, Vector3(1.0, attic_cy, 7.5))
+	_add_solid_box(attic, Vector3(0.30, attic_h, 21.30), mat_wood_trim, Vector3(33.0, attic_cy, 7.5))
+	_add_solid_box(attic, Vector3(31.70, attic_h, 0.30), mat_wood_trim, Vector3(17.0, attic_cy, -3.0))
+	_add_solid_box(attic, Vector3(31.70, attic_h, 0.30), mat_wood_trim, Vector3(17.0, attic_cy, 18.0))
 	# Attic ceiling / underside of roof
 	_add_solid_box(attic, Vector3(32.4, 0.25, 21.4), mat_wood, Vector3(17.0, attic_y + attic_h + 0.125, 7.5))
 
-	# Guard railings around the Attic Stairwell Opening at Y=5.02 (West X=24.6 is open exit onto Attic floor)
-	_add_solid_box(attic, Vector3(5.9, 0.90, 0.12), mat_wood_trim, Vector3(27.55, attic_y + 0.45, 6.20))
-	_add_solid_box(attic, Vector3(5.9, 0.90, 0.12), mat_wood_trim, Vector3(27.55, attic_y + 0.45, 9.20))
-	_add_solid_box(attic, Vector3(0.12, 0.90, 3.0), mat_wood_trim, Vector3(30.50, attic_y + 0.45, 7.70))
+	# Guard railings around the Attic Stairwell Opening at Y=5.02 (non-overlapping corners)
+	_add_solid_box(attic, Vector3(5.84, 0.90, 0.12), mat_wood_trim, Vector3(27.52, attic_y + 0.45, 6.20))
+	_add_solid_box(attic, Vector3(5.84, 0.90, 0.12), mat_wood_trim, Vector3(27.52, attic_y + 0.45, 9.20))
+	_add_solid_box(attic, Vector3(0.12, 0.90, 3.12), mat_wood_trim, Vector3(30.50, attic_y + 0.45, 7.70))
 
-	# Timber attic rafters & dusty storage crates
+	# Timber attic rafters & dusty storage crates (seated cleanly below ceiling underside)
 	for rx in [4.5, 9.0, 13.5, 18.0, 22.5, 27.0, 31.0]:
-		var beam := _create_box(Vector3(0.22, 0.28, 21.0), mat_wood_trim, Vector3(float(rx), attic_y + attic_h - 0.14, 7.5))
+		var beam := _create_box(Vector3(0.22, 0.26, 20.68), mat_wood_trim, Vector3(float(rx), attic_y + attic_h - 0.14, 7.5))
 		attic.add_child(beam)
 	_add_solid_box(attic, Vector3(1.1, 0.95, 1.1), mat_wood_trim, Vector3(3.2, attic_y + 0.475, 2.5))
 	_add_solid_box(attic, Vector3(0.9, 0.75, 1.4), mat_wood_trim, Vector3(20.0, attic_y + 0.375, 14.5))
@@ -1576,9 +1785,18 @@ func _build_house_doors(parent: Node3D) -> void:
 						var r_mi := ch as MeshInstance3D
 						if r_mi.mesh is BoxMesh and r_mi.position.y > 2.5:
 							var bm := (r_mi.mesh as BoxMesh).duplicate() as BoxMesh
-							bm.size.x = 8.60
+							bm.size.x = 8.55
+							bm.size.z = 12.76
 							r_mi.mesh = bm
-							r_mi.position.x = 44.38 - gar.position.x
+							r_mi.position.x = 44.405 - gar.position.x
+							r_mi.position.z = -9.91 - gar.position.z
+						elif r_mi.mesh is BoxMesh and r_mi.position.y < 0.1 and (r_mi.mesh as BoxMesh).size.z > 8.0:
+							var fm := (r_mi.mesh as BoxMesh).duplicate() as BoxMesh
+							fm.size.x = 8.20
+							fm.size.z = 12.46
+							r_mi.mesh = fm
+							r_mi.position.x = 44.26 - gar.position.x
+							r_mi.position.z = -9.77 - gar.position.z
 
 	var doors_root := Node3D.new()
 	doors_root.name = "HouseDoors"
@@ -1621,10 +1839,10 @@ func _add_door_casing(container: Node3D, origin: Vector3, rot_y: float, total_w:
 	var parts := [
 		{"sz": Vector3(jamb_w, total_h, wall_depth), "pos": Vector3(jamb_w * 0.5, total_h * 0.5, 0.0)},
 		{"sz": Vector3(jamb_w, total_h, wall_depth), "pos": Vector3(total_w - jamb_w * 0.5, total_h * 0.5, 0.0)},
-		{"sz": Vector3(total_w, header_h, wall_depth), "pos": Vector3(total_w * 0.5, total_h - header_h * 0.5, 0.0)},
+		{"sz": Vector3(maxf(0.05, total_w - jamb_w * 2.0), header_h, wall_depth), "pos": Vector3(total_w * 0.5, total_h - header_h * 0.5, 0.0)},
 	]
 	if with_sill:
-		parts.append({"sz": Vector3(total_w, 0.025, wall_depth), "pos": Vector3(total_w * 0.5, 0.0125, 0.0)})
+		parts.append({"sz": Vector3(maxf(0.05, total_w - jamb_w * 2.0), 0.025, wall_depth), "pos": Vector3(total_w * 0.5, 0.0125, 0.0)})
 
 	for p in parts:
 		casing.add_child(_create_box(p["sz"], mat, p["pos"]))
@@ -1984,3 +2202,731 @@ func _create_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
 	mi.mesh = bm
 	mi.position = pos
 	return mi
+
+
+func _build_garage_back_shack(parent: Node3D) -> void:
+	var old := parent.get_node_or_null("GarageBackShack")
+	if old:
+		parent.remove_child(old)
+		old.queue_free()
+
+	var shack := Node3D.new()
+	shack.name = "GarageBackShack"
+	parent.add_child(shack)
+
+	# Raw grey cement floor slab (X: 40.05..45.25, Z: -3.50..+1.30, top flush at Y = 0.03)
+	# Split cleanly around ShackTunnelExit shaft (X: 40.80..43.65, Z: -1.80..-0.40) leaving 0.85m East landing
+	_add_solid_box(shack, Vector3(0.75, 0.10, 4.80), mat_shack_cement_floor, Vector3(40.425, -0.02, -1.10))
+	_add_solid_box(shack, Vector3(1.60, 0.10, 4.80), mat_shack_cement_floor, Vector3(44.45,  -0.02, -1.10))
+	_add_solid_box(shack, Vector3(2.85, 0.10, 1.70), mat_shack_cement_floor, Vector3(42.225, -0.02, -2.65))
+	_add_solid_box(shack, Vector3(2.85, 0.10, 1.70), mat_shack_cement_floor, Vector3(42.225, -0.02,  0.45))
+
+	# North Front Wall facing Garage (Z centered at -3.38, thickness 0.24, seated above floor Y = 0.03)
+	# Left pier (X: 40.05..41.85), Doorway (X: 41.85..43.35), Right pier + Barred Window (X: 43.35..45.25)
+	_add_solid_box(shack, Vector3(1.80, 2.82, 0.24), mat_shack_cement, Vector3(40.95, 1.44, -3.38))
+	_add_solid_box(shack, Vector3(1.50, 0.47, 0.24), mat_shack_cement, Vector3(42.60, 2.615, -3.38))
+	_add_solid_box(shack, Vector3(0.45, 2.82, 0.24), mat_shack_cement, Vector3(43.575, 1.44, -3.38))
+	_add_solid_box(shack, Vector3(0.45, 2.82, 0.24), mat_shack_cement, Vector3(45.025, 1.44, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 1.35, 0.24), mat_shack_cement, Vector3(44.30, 0.705, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 0.71, 0.24), mat_shack_cement, Vector3(44.30, 2.495, -3.38))
+
+	# Front barred window white rusty grille (X: 43.80..44.80, Y: 1.38..2.14)
+	_add_solid_box(shack, Vector3(1.00, 0.04, 0.05), mat_shack_grille_rusty, Vector3(44.30, 1.40, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 0.04, 0.05), mat_shack_grille_rusty, Vector3(44.30, 2.12, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 0.03, 0.03), mat_shack_grille_rusty, Vector3(44.30, 1.76, -3.38))
+	for bx in [43.92, 44.11, 44.30, 44.49, 44.68]:
+		_add_solid_box(shack, Vector3(0.026, 0.70, 0.026), mat_shack_grille_rusty, Vector3(bx, 1.76, -3.38))
+
+	# South, East, and West interior cement lining walls (trimmed cleanly between N/S corners & above floor Y=0.03)
+	_add_solid_box(shack, Vector3(5.20, 2.82, 0.24), mat_shack_cement, Vector3(42.65, 1.44, 1.18))
+	_add_solid_box(shack, Vector3(0.24, 2.82, 4.32), mat_shack_cement, Vector3(45.13, 1.44, -1.10))
+	_add_solid_box(shack, Vector3(0.16, 2.82, 4.32), mat_shack_cement, Vector3(40.13, 1.44, -1.10))
+
+	# Sloped raw cement roof slab seated cleanly above wall tops (Y=2.85)
+	var roof := _create_box(Vector3(5.55, 0.18, 5.15), mat_shack_cement, Vector3(42.75, 2.98, -1.10))
+	roof.rotation_degrees.z = 3.0
+	shack.add_child(roof)
+	var roof_body := StaticBody3D.new()
+	roof_body.position = roof.position
+	roof_body.rotation_degrees.z = 3.0
+	var roof_cs := CollisionShape3D.new()
+	var roof_bs := BoxShape3D.new()
+	roof_bs.size = Vector3(5.55, 0.18, 5.15)
+	roof_cs.shape = roof_bs
+	roof_body.add_child(roof_cs)
+	shack.add_child(roof_body)
+
+	# East cement wing wall closing remaining exterior gap cleanly outside Shack East wall (45.252 .. 50.00)
+	_add_solid_box(shack, Vector3(4.74, 2.70, 0.26), mat_shack_cement, Vector3(47.624, 1.35, -3.38))
+	_add_solid_box(shack, Vector3(4.74, 0.10, 0.34), mat_concrete, Vector3(47.624, 2.75, -3.38))
+
+	# Interactive White Rusty Security Grille Door (swings outward North into the garage apron)
+	var door_grp := Node3D.new()
+	door_grp.name = "Shack_GrilleDoor"
+	shack.add_child(door_grp)
+	var jamb_w := 0.055
+	var header_h := 0.055
+	var y_door_floor := 0.03
+	var total_w := 1.50
+	var total_h := 2.35
+	_add_door_casing(door_grp, Vector3(41.85, y_door_floor, -3.38), 0.0, total_w, total_h, 0.26, jamb_w, header_h, mat_shack_grille_rusty, false)
+	var grille_door = HOUSE_DOOR_SCRIPT.new()
+	grille_door.name = "Shack_GrilleDoor_Leaf"
+	grille_door.position = Vector3(41.85 + jamb_w, y_door_floor, -3.38)
+	grille_door.rotation.y = 0.0
+	door_grp.add_child(grille_door)
+	grille_door.setup_grille_swing(total_w - jamb_w * 2.0, total_h - header_h, 1.0, "Storage Shack Grille", mat_shack_grille_rusty, mat_metal_dark, false)
+
+	# Multi-level wooden shelves lining all three interior walls
+	_build_shack_shelf_rack(shack, "WestWallShelves", Vector3(40.48, 0.03, -1.25), 3.40, 0.48, PI * 0.5, 1)
+	_build_shack_shelf_rack(shack, "EastWallShelves", Vector3(44.74, 0.03, -1.25), 3.40, 0.48, -PI * 0.5, 2)
+	_build_shack_shelf_rack(shack, "BackWallShelves", Vector3(42.61, 0.03, 0.80), 3.40, 0.48, 0.0, 3)
+
+	# Dim caged storeroom ceiling bulb
+	shack.add_child(_create_box(Vector3(0.06, 0.14, 0.06), mat_metal_dark, Vector3(42.65, 2.78, -1.10)))
+	shack.add_child(_create_box(Vector3(0.14, 0.10, 0.14), mat_lamp_glow, Vector3(42.65, 2.66, -1.10)))
+	var bulb := OmniLight3D.new()
+	bulb.name = "ShackCeilingLight"
+	bulb.position = Vector3(42.65, 2.58, -1.10)
+	bulb.light_color = Color(1.0, 0.84, 0.62)
+	bulb.light_energy = 0.72
+	bulb.omni_range = 7.5
+	bulb.distance_fade_enabled = true
+	bulb.distance_fade_begin = 14.0
+	bulb.distance_fade_length = 4.0
+	bulb.shadow_enabled = false
+	shack.add_child(bulb)
+
+
+func _build_shack_shelf_rack(parent: Node3D, rack_name: String, base_pos: Vector3, length: float, depth: float, rot_y: float, seed_id: int) -> void:
+	var rack := Node3D.new()
+	rack.name = rack_name
+	rack.position = base_pos
+	rack.rotation.y = rot_y
+	parent.add_child(rack)
+
+	var total_h := 2.24
+	var half_l := length * 0.5
+	var half_d := depth * 0.5
+	var post_sz := 0.055
+
+	# Single clean static collision hull for the shelf footprint
+	var col_body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(length, total_h, depth)
+	cs.shape = bs
+	cs.position = Vector3(0.0, total_h * 0.5, 0.0)
+	col_body.add_child(cs)
+	rack.add_child(col_body)
+
+	# Vertical wooden posts (3 bays along length)
+	var post_xs := [-half_l + 0.03, -half_l / 3.0, half_l / 3.0, half_l - 0.03]
+	for px in post_xs:
+		for pz in [-half_d + 0.03, half_d - 0.03]:
+			rack.add_child(_create_box(Vector3(post_sz, total_h, post_sz), mat_shack_shelf_wood, Vector3(px, total_h * 0.5, pz)))
+
+	# 4 multi-level wooden shelf planks + rear support cleats
+	var shelf_ys := [0.36, 0.94, 1.52, 2.10]
+	for sy in shelf_ys:
+		rack.add_child(_create_box(Vector3(length, 0.04, depth), mat_shack_shelf_wood, Vector3(0.0, sy, 0.0)))
+		rack.add_child(_create_box(Vector3(length - 0.04, 0.06, 0.025), mat_wood_trim, Vector3(0.0, sy + 0.04, -half_d + 0.02)))
+
+	# Sparse storeroom clutter props on shelves (crates, tins, boxes)
+	var box_mat_a := StandardMaterial3D.new()
+	box_mat_a.albedo_color = Color(0.46, 0.36, 0.25)
+	box_mat_a.roughness = 0.88
+	var box_mat_b := StandardMaterial3D.new()
+	box_mat_b.albedo_color = Color(0.32, 0.34, 0.36)
+	box_mat_b.roughness = 0.65
+	var can_mat := StandardMaterial3D.new()
+	can_mat.albedo_color = Color(0.55, 0.24, 0.18)
+	can_mat.metallic = 0.35
+	can_mat.roughness = 0.55
+
+	var bay_centers := [-length * 0.32, 0.0, length * 0.32]
+	for si in range(shelf_ys.size()):
+		var top_y: float = shelf_ys[si] + 0.02
+		for bi in range(bay_centers.size()):
+			var pick := (seed_id * 7 + si * 3 + bi * 5) % 4
+			var bx: float = bay_centers[bi]
+			if pick == 0:
+				rack.add_child(_create_box(Vector3(0.42, 0.28, 0.32), box_mat_a, Vector3(bx, top_y + 0.14, 0.02)))
+			elif pick == 1:
+				rack.add_child(_create_box(Vector3(0.22, 0.24, 0.22), can_mat, Vector3(bx - 0.12, top_y + 0.12, 0.04)))
+				rack.add_child(_create_box(Vector3(0.18, 0.18, 0.18), box_mat_b, Vector3(bx + 0.14, top_y + 0.09, 0.02)))
+			elif pick == 2:
+				rack.add_child(_create_box(Vector3(0.50, 0.22, 0.34), mat_wood_trim, Vector3(bx, top_y + 0.11, 0.0)))
+
+
+func _add_smooth_ramp_x(parent: Node3D, x0: float, y0: float, x1: float, y1: float, z_center: float, width_z: float, thickness: float, mat: Material, is_ceiling: bool = false) -> void:
+	var dx: float = x1 - x0
+	var dy: float = y1 - y0
+	var ramp_len: float = sqrt(dx * dx + dy * dy)
+	var angle: float = atan2(dy, dx)
+	var mid := Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, z_center)
+	var offset_sign: float = 1.0 if is_ceiling else -1.0
+	var normal_offset := Vector3(-sin(angle), cos(angle), 0.0) * (thickness * 0.5 * offset_sign)
+
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(ramp_len, thickness, width_z)
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = mid + normal_offset
+	mi.rotation.z = angle
+	parent.add_child(mi)
+
+	var body := StaticBody3D.new()
+	body.position = mi.position
+	body.rotation.z = angle
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(ramp_len, thickness, width_z)
+	cs.shape = bs
+	body.add_child(cs)
+	parent.add_child(body)
+
+
+func _build_underground_tunnel(parent: Node3D) -> void:
+	var old := parent.get_node_or_null("UndergroundTunnel")
+	if old:
+		parent.remove_child(old)
+		old.queue_free()
+
+	var tunnel := Node3D.new()
+	tunnel.name = "UndergroundTunnel"
+	parent.add_child(tunnel)
+
+	var wall_t := 0.16
+	var slab_t := 0.16
+	var deep_floor := -5.00
+	var deep_ceil := -3.50
+	var deep_wall_h := 1.82
+	var deep_wall_cy := -4.25
+
+	# 1. Cellar Entry Pit & Descent (X: 3.60..7.00, Z: 13.50..14.90, Y: -3.20 -> -5.00)
+	_add_smooth_ramp_x(tunnel, 3.60, -3.20, 6.60, deep_floor, 14.20, 1.38, 0.18, mat_cellar_wall, false)
+	_add_solid_box(tunnel, Vector3(0.40, slab_t, 1.40), mat_cellar_wall, Vector3(6.80, deep_floor - slab_t * 0.5, 14.20))
+	# Pit enclosure walls stop strictly at Y = -3.50 (beneath BasementCellar 0.30m floor slab) so zero faces Z-fight at -3.20
+	_add_solid_box(tunnel, Vector3(wall_t, 1.66, 1.40), mat_cellar_wall, Vector3(3.52, -4.33, 14.20))
+	_add_solid_box(tunnel, Vector3(3.56, 1.66, wall_t), mat_cellar_wall, Vector3(5.22, -4.33, 13.42))
+	_add_solid_box(tunnel, Vector3(3.56, 1.66, wall_t), mat_cellar_wall, Vector3(5.22, -4.33, 14.98))
+
+	# 2. Eastbound Leg under Dining Hall stopping strictly before Spine Corner 1 (X: 7.00..20.40, Z: 13.50..14.90)
+	_add_solid_box(tunnel, Vector3(13.39, slab_t, 1.40), mat_cellar_wall, Vector3(13.705, deep_floor - slab_t * 0.5, 14.20))
+	_add_solid_box(tunnel, Vector3(13.39, slab_t, 1.40), mat_cellar_wall, Vector3(13.705, deep_ceil + slab_t * 0.5, 14.20))
+	_add_solid_box(tunnel, Vector3(13.39, deep_wall_h, wall_t), mat_cellar_wall, Vector3(13.705, deep_wall_cy, 14.98))
+	_add_solid_box(tunnel, Vector3(13.23, deep_wall_h, wall_t), mat_cellar_wall, Vector3(13.625, deep_wall_cy, 13.42))
+
+	# 3. Northbound Spine owning BOTH Corner 1 (Z: 13.50..14.90) and Corner 2 (Z: -1.80..-0.40), X: 20.40..21.80
+	_add_solid_box(tunnel, Vector3(1.40, slab_t, 16.70), mat_cellar_wall, Vector3(21.10, deep_floor - slab_t * 0.5, 6.55))
+	_add_solid_box(tunnel, Vector3(1.40, slab_t, 16.70), mat_cellar_wall, Vector3(21.10, deep_ceil + slab_t * 0.5, 6.55))
+	_add_solid_box(tunnel, Vector3(wall_t, deep_wall_h, 15.30), mat_cellar_wall, Vector3(20.32, deep_wall_cy, 5.85))
+	_add_solid_box(tunnel, Vector3(wall_t, deep_wall_h, 15.30), mat_cellar_wall, Vector3(21.88, deep_wall_cy, 7.25))
+	_add_solid_box(tunnel, Vector3(1.56, deep_wall_h, wall_t), mat_cellar_wall, Vector3(21.18, deep_wall_cy, 14.98))
+	_add_solid_box(tunnel, Vector3(1.56, deep_wall_h, wall_t), mat_cellar_wall, Vector3(21.02, deep_wall_cy, -1.88))
+
+	# 4. Eastbound Level Run starting strictly at X = 21.80 (X: 21.80..34.80, Z: -1.80..-0.40)
+	_add_solid_box(tunnel, Vector3(13.00, slab_t, 1.40), mat_shack_cement, Vector3(28.30, deep_floor - slab_t * 0.5, -1.10))
+	_add_solid_box(tunnel, Vector3(13.00, slab_t, 1.40), mat_shack_cement, Vector3(28.30, deep_ceil + slab_t * 0.5, -1.10))
+	_add_solid_box(tunnel, Vector3(13.00, deep_wall_h, wall_t), mat_shack_cement, Vector3(28.30, deep_wall_cy, -1.88))
+	_add_solid_box(tunnel, Vector3(12.84, deep_wall_h, wall_t), mat_shack_cement, Vector3(28.38, deep_wall_cy, -0.32))
+
+	# 5. Approach Rising Ramp toward Shack Shaft (X: 34.80..40.80, Z: -1.80..-0.40)
+	var mid_pit_floor := -1.84
+	var mid_pit_ceil := -0.40
+	_add_smooth_ramp_x(tunnel, 34.80, deep_floor, 40.80, mid_pit_floor, -1.10, 1.38, 0.16, mat_shack_cement, false)
+	_add_smooth_ramp_x(tunnel, 34.80, deep_ceil,  40.80, mid_pit_ceil,  -1.10, 1.38, 0.14, mat_shack_cement, true)
+	# Sealed outer concrete ramp walls (Y: -5.16..-0.26)
+	_add_solid_box(tunnel, Vector3(6.00, 4.90, wall_t), mat_shack_cement, Vector3(37.80, -2.71, -1.88))
+	_add_solid_box(tunnel, Vector3(6.00, 4.90, wall_t), mat_shack_cement, Vector3(37.80, -2.71, -0.32))
+
+	# 6. Shack Exit Pit & Final Ascent Ramp (X: 40.80..43.65, Z: -1.80..-0.40, Y: -1.84 -> +0.03)
+	# Pit enclosure walls stop strictly at Y = -0.07 (beneath GarageBackShack floor slab Y = -0.07..+0.03)
+	_add_solid_box(tunnel, Vector3(0.194, 0.16, 1.37), mat_shack_cement_floor, Vector3(40.903, mid_pit_floor - 0.08, -1.10))
+	_add_smooth_ramp_x(tunnel, 41.00, mid_pit_floor, 43.65, 0.03, -1.10, 1.38, 0.18, mat_shack_cement_floor, false)
+	_add_solid_box(tunnel, Vector3(3.01, 1.95, wall_t), mat_shack_cement, Vector3(42.305, -1.045, -1.88))
+	_add_solid_box(tunnel, Vector3(3.01, 1.95, wall_t), mat_shack_cement, Vector3(42.305, -1.045, -0.32))
+	_add_solid_box(tunnel, Vector3(wall_t, 1.95, 1.40), mat_shack_cement, Vector3(43.73, -1.045, -1.10))
+	_add_solid_box(tunnel, Vector3(wall_t, 0.33, 1.40), mat_shack_cement, Vector3(40.72, -0.235, -1.10))
+
+	# Atmospheric utility pipe + structural ribs + dim caged bulbs
+	tunnel.add_child(_create_box(Vector3(14.00, 0.05, 0.05), mat_shack_grille_rusty, Vector3(14.20, -3.55, 13.68)))
+	tunnel.add_child(_create_box(Vector3(0.05, 0.05, 14.80), mat_shack_grille_rusty, Vector3(20.58, -3.55, 6.20)))
+	tunnel.add_child(_create_box(Vector3(13.60, 0.05, 0.05), mat_shack_grille_rusty, Vector3(27.80, -3.55, -1.62)))
+	for rib_x in [8.5, 11.5, 15.0, 18.5]:
+		tunnel.add_child(_create_box(Vector3(0.08, 1.50, 0.07), mat_metal_dark, Vector3(rib_x, -4.25, 13.54)))
+		tunnel.add_child(_create_box(Vector3(0.08, 1.50, 0.07), mat_metal_dark, Vector3(rib_x, -4.25, 14.86)))
+	for rib_z in [1.0, 5.0, 9.0]:
+		tunnel.add_child(_create_box(Vector3(0.07, 1.50, 0.08), mat_metal_dark, Vector3(20.44, -4.25, rib_z)))
+		tunnel.add_child(_create_box(Vector3(0.07, 1.50, 0.08), mat_metal_dark, Vector3(21.76, -4.25, rib_z)))
+	for rib_x in [24.5, 29.0, 33.5]:
+		tunnel.add_child(_create_box(Vector3(0.08, 1.50, 0.07), mat_metal_dark, Vector3(rib_x, -4.25, -1.76)))
+		tunnel.add_child(_create_box(Vector3(0.08, 1.50, 0.07), mat_metal_dark, Vector3(rib_x, -4.25, -0.44)))
+
+	var bulb_positions := [
+		Vector3(10.0, -3.62, 14.20),
+		Vector3(21.1, -3.62, 13.20),
+		Vector3(21.1, -3.62, 4.00),
+		Vector3(21.1, -3.62, -1.10),
+		Vector3(31.5, -3.62, -1.10),
+	]
+	for b_idx in range(bulb_positions.size()):
+		var bpos: Vector3 = bulb_positions[b_idx]
+		tunnel.add_child(_create_box(Vector3(0.10, 0.06, 0.10), mat_lamp_glow, bpos + Vector3(0.0, 0.08, 0.0)))
+		var t_bulb := OmniLight3D.new()
+		t_bulb.name = "TunnelLight_%d" % (b_idx + 1)
+		t_bulb.position = bpos
+		t_bulb.light_color = Color(0.95, 0.72, 0.44)
+		t_bulb.light_energy = 0.36
+		t_bulb.omni_range = 6.5
+		t_bulb.distance_fade_enabled = true
+		t_bulb.distance_fade_begin = 14.0
+		t_bulb.distance_fade_length = 4.0
+		t_bulb.shadow_enabled = false
+		tunnel.add_child(t_bulb)
+
+	# 7. Sealed Interactive Hatches (CellarTunnelEntrance & ShackTunnelExit)
+	_build_tunnel_hatch_node(
+		tunnel,
+		"CellarTunnelEntrance",
+		"Cellar Tunnel Grate",
+		3.60, 7.00, 13.50, 14.90, -3.20,
+		true, -1.75, mat_metal_dark, false, -0.35
+	)
+	_build_tunnel_hatch_node(
+		tunnel,
+		"ShackTunnelExit",
+		"Shack Floor Hatch",
+		40.80, 43.65, -1.80, -0.40, 0.03,
+		false, 1.76, mat_shack_grille_rusty, true, -0.35
+	)
+
+
+func _build_tunnel_hatch_node(
+	parent: Node3D,
+	node_name: String,
+	label: String,
+	x_min: float, x_max: float,
+	z_min: float, z_max: float,
+	floor_y: float,
+	hinge_north: bool,
+	open_rot_x: float,
+	grille_mat: Material,
+	outside_only: bool,
+	outside_min_y: float
+) -> void:
+	var span_x: float = x_max - x_min
+	var span_z: float = z_max - z_min
+	var cx: float = (x_min + x_max) * 0.5
+	var cz: float = (z_min + z_max) * 0.5
+
+	# Fixed perimeter iron curb frame seated slightly above floor opening (non-overlapping corners)
+	var curb_cy := floor_y + 0.022
+	parent.add_child(_create_box(Vector3(span_x + 0.14, 0.036, 0.07), mat_metal_dark, Vector3(cx, curb_cy, z_min - 0.038)))
+	parent.add_child(_create_box(Vector3(span_x + 0.14, 0.036, 0.07), mat_metal_dark, Vector3(cx, curb_cy, z_max + 0.038)))
+	parent.add_child(_create_box(Vector3(0.07, 0.036, span_z + 0.006), mat_metal_dark, Vector3(x_min - 0.038, curb_cy, cz)))
+	parent.add_child(_create_box(Vector3(0.07, 0.036, span_z + 0.006), mat_metal_dark, Vector3(x_max + 0.038, curb_cy, cz)))
+
+	var hatch := TUNNEL_HATCH_SCRIPT.new()
+	hatch.name = node_name
+	hatch.position = Vector3(cx, floor_y, cz)
+	parent.add_child(hatch)
+
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(span_x, 0.08, span_z)
+	col.shape = bs
+	col.position = Vector3(0.0, -0.02, 0.0)
+	hatch.add_child(col)
+
+	var pivot := Node3D.new()
+	pivot.name = "HatchPivot"
+	var hinge_z_local: float = -span_z * 0.5 if hinge_north else span_z * 0.5
+	pivot.position = Vector3(0.0, 0.025, hinge_z_local)
+	hatch.add_child(pivot)
+
+	var z_off: float = -hinge_z_local
+	# Perimeter leaf frame (rails trimmed inside stiles so corners never double-draw)
+	pivot.add_child(_create_box(Vector3(span_x - 0.128, 0.036, 0.058), grille_mat, Vector3(0.0, 0.0, z_off - span_z * 0.5 + 0.031)))
+	pivot.add_child(_create_box(Vector3(span_x - 0.128, 0.036, 0.058), grille_mat, Vector3(0.0, 0.0, z_off + span_z * 0.5 - 0.031)))
+	pivot.add_child(_create_box(Vector3(0.058, 0.036, span_z - 0.004), grille_mat, Vector3(-span_x * 0.5 + 0.031, 0.0, z_off)))
+	pivot.add_child(_create_box(Vector3(0.058, 0.036, span_z - 0.004), grille_mat, Vector3(span_x * 0.5 - 0.031, 0.0, z_off)))
+	# Center spine & cross iron grille bars (elevated cleanly above curb bottom)
+	pivot.add_child(_create_box(Vector3(span_x - 0.12, 0.024, 0.04), grille_mat, Vector3(0.0, 0.0, z_off)))
+	var num_bars := 11
+	for bi in range(num_bars):
+		var bx: float = lerpf(-span_x * 0.5 + 0.22, span_x * 0.5 - 0.22, float(bi) / float(num_bars - 1))
+		pivot.add_child(_create_box(Vector3(0.028, 0.020, span_z - 0.12), grille_mat, Vector3(bx, 0.0, z_off)))
+	# Solid hinge knuckles on hinge edge
+	for hx in [-span_x * 0.34, 0.0, span_x * 0.34]:
+		pivot.add_child(_create_box(Vector3(0.16, 0.050, 0.052), mat_metal_dark, Vector3(hx, 0.015, 0.0)))
+
+	# Heavy rusted seal lock-straps seated cleanly above curb & grille leaf
+	var seal_mat := StandardMaterial3D.new()
+	seal_mat.albedo_color = Color(0.28, 0.13, 0.09)
+	seal_mat.metallic = 0.72
+	seal_mat.roughness = 0.52
+
+	var seal_bars: Array[Node3D] = []
+	for sx in [-span_x * 0.28, span_x * 0.28]:
+		var strap := _create_box(Vector3(0.11, 0.022, span_z + 0.12), seal_mat, Vector3(sx, 0.058, 0.0))
+		hatch.add_child(strap)
+		seal_bars.append(strap)
+		var bolt := _create_box(Vector3(0.15, 0.026, 0.12), mat_metal_dark, Vector3(sx, 0.082, 0.0 if hinge_north else -span_z * 0.42))
+		hatch.add_child(bolt)
+		seal_bars.append(bolt)
+
+	hatch.setup(
+		node_name,
+		label,
+		pivot,
+		col,
+		seal_bars,
+		Vector3(open_rot_x, 0.0, 0.0),
+		outside_only,
+		outside_min_y
+	)
+
+
+func _add_collider_box(parent: Node3D, size: Vector3, pos: Vector3, rot_z: float = 0.0) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation.z = rot_z
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	body.add_child(cs)
+	parent.add_child(body)
+
+
+func _build_wood_fence_segment(parent: Node3D, p0: Vector3, p1: Vector3, base_y: float, fence_h: float, plank_mat: Material, rail_mat: Material, with_collision: bool = true) -> void:
+	var delta := Vector3(p1.x - p0.x, 0.0, p1.z - p0.z)
+	var span := delta.length()
+	if span < 0.02:
+		return
+	var mid_xz := (Vector3(p0.x, 0.0, p0.z) + Vector3(p1.x, 0.0, p1.z)) * 0.5
+	var fence := Node3D.new()
+	fence.position = Vector3(mid_xz.x, base_y, mid_xz.z)
+	fence.rotation.y = atan2(-delta.z, delta.x)
+	parent.add_child(fence)
+
+	# Bottom wooden kick-plank (inset 0.004m above deck top so fence bottom never Z-fights pillars at 2.30)
+	fence.add_child(_create_box(Vector3(span, 0.216, 0.055), plank_mat, Vector3(0.0, 0.112, 0.0)))
+	# 3 horizontal wooden rails with open rustic gaps
+	for ry in [0.42, 0.68, 0.94]:
+		fence.add_child(_create_box(Vector3(span, 0.10, 0.045), plank_mat, Vector3(0.0, ry, 0.0)))
+	# Top wooden cap rail
+	fence.add_child(_create_box(Vector3(span, 0.08, 0.09), rail_mat, Vector3(0.0, fence_h - 0.04, 0.0)))
+
+	# Intermediate vertical wooden stiffener battens (trimmed between kick-plank and top cap, thinner than rails)
+	if span > 0.55:
+		var n_battens := maxi(1, int(floor(span / 0.80)))
+		var batten_h := maxf(0.20, fence_h - 0.30)
+		for bi in range(n_battens):
+			var bx := 0.0 if n_battens == 1 else lerpf(-span * 0.5 + 0.22, span * 0.5 - 0.22, float(bi) / float(n_battens - 1))
+			fence.add_child(_create_box(Vector3(0.05, batten_h, 0.034), rail_mat, Vector3(bx, 0.22 + batten_h * 0.5, 0.0)))
+
+	if with_collision:
+		_add_collider_box(fence, Vector3(span, fence_h, 0.11), Vector3(0.0, fence_h * 0.5, 0.0))
+
+
+func _build_raised_animal_barn(parent: Node3D) -> void:
+	var old := parent.get_node_or_null("RaisedAnimalBarn")
+	if old:
+		parent.remove_child(old)
+		old.queue_free()
+
+	var barn := Node3D.new()
+	barn.name = "RaisedAnimalBarn"
+	parent.add_child(barn)
+
+	var mat_barn_timber := StandardMaterial3D.new()
+	mat_barn_timber.albedo_texture = tex_wood
+	mat_barn_timber.albedo_color = Color(0.32, 0.22, 0.14)
+	mat_barn_timber.roughness = 0.88
+	mat_barn_timber.uv1_triplanar = true
+	mat_barn_timber.uv1_world_triplanar = true
+	mat_barn_timber.uv1_scale = Vector3(0.45, 0.45, 0.45)
+
+	var mat_barn_plank := StandardMaterial3D.new()
+	mat_barn_plank.albedo_texture = tex_wood
+	mat_barn_plank.albedo_color = Color(0.46, 0.33, 0.21)
+	mat_barn_plank.roughness = 0.86
+	mat_barn_plank.uv1_triplanar = true
+	mat_barn_plank.uv1_world_triplanar = true
+	mat_barn_plank.uv1_scale = Vector3(0.55, 0.55, 0.55)
+
+	var mat_barn_roof := StandardMaterial3D.new()
+	mat_barn_roof.albedo_texture = tex_roof
+	mat_barn_roof.albedo_color = Color(0.34, 0.36, 0.38)
+	mat_barn_roof.metallic = 0.35
+	mat_barn_roof.roughness = 0.68
+	mat_barn_roof.uv1_triplanar = true
+	mat_barn_roof.uv1_world_triplanar = true
+	mat_barn_roof.uv1_scale = Vector3(0.35, 0.35, 0.35)
+
+	var mat_barn_hay := StandardMaterial3D.new()
+	mat_barn_hay.albedo_color = Color(0.62, 0.52, 0.26)
+	mat_barn_hay.roughness = 0.95
+
+	var mat_barn_dirt := StandardMaterial3D.new()
+	mat_barn_dirt.albedo_texture = tex_gravel
+	mat_barn_dirt.albedo_color = Color(0.28, 0.24, 0.19)
+	mat_barn_dirt.roughness = 0.96
+	mat_barn_dirt.uv1_triplanar = true
+	mat_barn_dirt.uv1_world_triplanar = true
+	mat_barn_dirt.uv1_scale = Vector3(0.50, 0.50, 0.50)
+
+	# 1-level elevated stilt barn footprint (3 small cage bays + spacious 4.0m x 6.2m combined rear pen)
+	var x0 := 38.50
+	var x1 := 49.10
+	var bw := x1 - x0              # 10.60m
+	var mid_x := (x0 + x1) * 0.5   # 43.80m
+
+	var z0 := 26.45
+	var z1 := 32.65
+	var bd := z1 - z0              # 6.20m
+	var mid_z := (z0 + z1) * 0.5   # 29.55m
+
+	var deck_top_y := 2.30
+	var deck_thick := 0.10
+	var deck_bot_y := deck_top_y - deck_thick  # 2.20m
+	var beam_h := 0.12
+	var beam_cy := deck_bot_y - beam_h * 0.5   # 2.14m (clear headroom beneath = 2.08m)
+	var cage_h := 1.18                         # Half-height wooden cages (top at Y = 3.48m)
+	var eave_y := 4.65
+
+	# Packed dirt ground pad under the stilt pillars (visual only, flush on ground)
+	barn.add_child(_create_box(Vector3(bw + 0.60, 0.016, bd + 0.60), mat_barn_dirt, Vector3(mid_x, 0.008, mid_z)))
+
+	# Elevated wooden deck slab (Y = 2.20 .. 2.30)
+	_add_solid_box(barn, Vector3(bw, deck_thick, bd), mat_barn_plank, Vector3(mid_x, deck_top_y - deck_thick * 0.5, mid_z))
+	for si in range(9):
+		var sz := lerpf(z0 + 0.35, z1 - 0.35, float(si) / 8.0)
+		barn.add_child(_create_box(Vector3(bw - 0.04, 0.006, 0.03), mat_barn_timber, Vector3(mid_x, deck_top_y + 0.003, sz)))
+
+	# Under-deck structural girders & transverse joists (offset thicknesses so girders, joists, and deck never Z-fight)
+	var pillar_xs: Array[float] = [38.62, 40.70, 42.90, 45.10, 47.10, 48.98]
+	var pillar_zs: Array[float] = [26.57, 28.65, 30.45, 32.53]
+	for pz in pillar_zs:
+		_add_solid_box(barn, Vector3(bw, 0.116, 0.16), mat_barn_timber, Vector3(mid_x, beam_cy, pz))
+	for px in pillar_xs:
+		_add_solid_box(barn, Vector3(0.16, 0.104, bd - 0.04), mat_barn_timber, Vector3(px, beam_cy, mid_z))
+
+	# 24 tall timber stilt pillars (6x4 grid): seated cleanly on pier pads (Y = 0.066)
+	for xi in range(pillar_xs.size()):
+		var px := pillar_xs[xi]
+		for zi in range(pillar_zs.size()):
+			var pz := pillar_zs[zi]
+			barn.add_child(_create_box(Vector3(0.28, 0.05, 0.28), mat_concrete, Vector3(px, 0.041, pz)))
+			var is_outer_row := (zi == 0 or zi == pillar_zs.size() - 1)
+			if is_outer_row:
+				var lower_h := 2.016
+				_add_solid_box(barn, Vector3(0.22, lower_h, 0.22), mat_barn_timber, Vector3(px, 0.066 + lower_h * 0.5, pz))
+				var upper_h := (eave_y - 0.14) - deck_top_y
+				_add_solid_box(barn, Vector3(0.20, upper_h, 0.20), mat_barn_timber, Vector3(px, deck_top_y + upper_h * 0.5, pz))
+			else:
+				var inner_h := 2.016
+				_add_solid_box(barn, Vector3(0.22, inner_h, 0.22), mat_barn_timber, Vector3(px, 0.066 + inner_h * 0.5, pz))
+				if xi < 4:
+					_add_solid_box(barn, Vector3(0.12, cage_h - 0.004, 0.12), mat_barn_timber, Vector3(px, deck_top_y + 0.004 + (cage_h - 0.004) * 0.5, pz))
+
+	# West wooden ramp stair connecting ground (X=34.40, Y=0.00) to central walkway (X=38.50, Y=2.30)
+	var ramp_x0 := 34.40
+	var ramp_x1 := x0
+	var ramp_w := 1.64
+	_add_smooth_ramp_x(barn, ramp_x0, 0.00, ramp_x1, deck_top_y, mid_z, ramp_w, 0.14, mat_barn_plank, false)
+
+	var ramp_dx := ramp_x1 - ramp_x0
+	var ramp_dy := deck_top_y
+	var ramp_len := sqrt(ramp_dx * ramp_dx + ramp_dy * ramp_dy)
+	var slope_ang := atan2(ramp_dy, ramp_dx)
+	var ramp_mid_x := (ramp_x0 + ramp_x1) * 0.5
+	var ramp_mid_y := deck_top_y * 0.5
+	var ramp_support_x := ramp_mid_x  # 36.45
+
+	# Anti-slip wooden cross cleats on ramp surface (visual only so movement stays smooth)
+	var n_cleats := 14
+	for ci in range(n_cleats):
+		var t := (float(ci) + 0.5) / float(n_cleats)
+		var cleat := _create_box(Vector3(0.045, 0.024, 1.54), mat_barn_timber, Vector3(lerpf(ramp_x0, ramp_x1, t), lerpf(0.0, deck_top_y, t) + 0.012, mid_z))
+		cleat.rotation.z = slope_ang
+		barn.add_child(cleat)
+
+	# Ramp side stringer beams, mid-span support posts, and wooden handrails
+	var rail_zs: Array[float] = [mid_z - 0.79, mid_z + 0.79]
+	for rz in rail_zs:
+		var stringer_normal := Vector3(-sin(slope_ang), cos(slope_ang), 0.0) * (-0.16)
+		var stringer := _create_box(Vector3(ramp_len + 0.06, 0.14, 0.09), mat_barn_timber, Vector3(ramp_mid_x, ramp_mid_y, rz) + stringer_normal)
+		stringer.rotation.z = slope_ang
+		barn.add_child(stringer)
+
+		_add_solid_box(barn, Vector3(0.14, 1.10, 0.14), mat_barn_timber, Vector3(ramp_support_x, 0.55, rz))
+
+		# Handrail vertical posts (bottom, mid, top)
+		_add_solid_box(barn, Vector3(0.08, 0.94, 0.08), mat_barn_timber, Vector3(34.52, 0.47, rz))
+		_add_solid_box(barn, Vector3(0.08, 0.96, 0.08), mat_barn_timber, Vector3(ramp_support_x, 1.60, rz))
+		_add_solid_box(barn, Vector3(0.08, 0.98, 0.08), mat_barn_timber, Vector3(38.42, 2.73, rz))
+
+		# Sloped top & mid handrails + thin guard collider along ramp edges
+		var top_rail := _create_box(Vector3(ramp_len + 0.10, 0.06, 0.07), mat_barn_timber, Vector3(ramp_mid_x, ramp_mid_y + 0.88, rz))
+		top_rail.rotation.z = slope_ang
+		barn.add_child(top_rail)
+
+		var mid_rail := _create_box(Vector3(ramp_len + 0.10, 0.05, 0.06), mat_barn_timber, Vector3(ramp_mid_x, ramp_mid_y + 0.46, rz))
+		mid_rail.rotation.z = slope_ang
+		barn.add_child(mid_rail)
+
+		_add_collider_box(barn, Vector3(ramp_len + 0.10, 0.90, 0.08), Vector3(ramp_mid_x, ramp_mid_y + 0.45, rz), slope_ang)
+
+	# Tie beam between mid-ramp support posts
+	_add_solid_box(barn, Vector3(0.10, 0.10, 1.48), mat_barn_timber, Vector3(ramp_support_x, 0.85, mid_z))
+
+	# Outer Left (-Z), Right (+Z), and East Back half-height wooden fences (trimmed cleanly between intersections)
+	_build_wood_fence_segment(barn, Vector3(x0, 0.0, 26.52), Vector3(x1 - 0.10, 0.0, 26.52), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+	_build_wood_fence_segment(barn, Vector3(x0, 0.0, 32.58), Vector3(x1 - 0.10, 0.0, 32.58), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+	_build_wood_fence_segment(barn, Vector3(49.04, 0.0, 26.58), Vector3(49.04, 0.0, 32.52), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+
+	# Half-height wooden transverse divider fences for the 6 small cages (inset from front & outer fences)
+	var divider_xs: Array[float] = [38.56, 40.70, 42.90, 45.10]
+	for dx in divider_xs:
+		_build_wood_fence_segment(barn, Vector3(dx, 0.0, 26.58), Vector3(dx, 0.0, 28.59), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+		_build_wood_fence_segment(barn, Vector3(dx, 0.0, 30.51), Vector3(dx, 0.0, 32.52), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+
+	# 6 Small Half-Height Wooden Room Cages: 3 on the Left (-Z) and 3 on the Right (+Z)
+	var bay_bounds := [
+		[38.50, 40.70],
+		[40.70, 42.90],
+		[42.90, 45.10],
+	]
+	var row_configs := [
+		{"prefix": "Cage_Left",  "front_z": 28.65, "outer_z": 26.52, "swing_sign": 1.0,  "inner_dir_z": -1.0},
+		{"prefix": "Cage_Right", "front_z": 30.45, "outer_z": 32.58, "swing_sign": -1.0, "inner_dir_z": 1.0},
+	]
+
+	for row_cfg: Dictionary in row_configs:
+		var prefix: String = row_cfg["prefix"]
+		var front_z: float = row_cfg["front_z"]
+		var outer_z: float = row_cfg["outer_z"]
+		var swing_sign: float = row_cfg["swing_sign"]
+		var inner_dir_z: float = row_cfg["inner_dir_z"]
+
+		for bi in range(bay_bounds.size()):
+			var bx0: float = bay_bounds[bi][0]
+			var bx1: float = bay_bounds[bi][1]
+
+			var cage := Node3D.new()
+			cage.name = "%s_%d" % [prefix, bi + 1]
+			barn.add_child(cage)
+
+			# Doorway on West portion of each cage front (0.96m outer frame -> 0.86m clear wooden gate, open air above 3.48m)
+			var door_x0 := bx0 + 0.14
+			var door_x1 := door_x0 + 0.96
+			var jamb_w := 0.06
+			_add_solid_box(cage, Vector3(jamb_w, cage_h - 0.005, 0.09), mat_barn_timber, Vector3(door_x0 + jamb_w * 0.5, deck_top_y + 0.005 + (cage_h - 0.005) * 0.5, front_z))
+			_add_solid_box(cage, Vector3(jamb_w, cage_h - 0.005, 0.09), mat_barn_timber, Vector3(door_x1 - jamb_w * 0.5, deck_top_y + 0.005 + (cage_h - 0.005) * 0.5, front_z))
+
+			var door = HOUSE_DOOR_SCRIPT.new()
+			door.name = "Door_%s" % cage.name
+			door.position = Vector3(door_x0 + 0.05, deck_top_y, front_z)
+			door.rotation.y = 0.0
+			cage.add_child(door)
+			door.setup_wood_gate_swing(0.86, 1.12, swing_sign, "Cage Gate", mat_barn_plank, mat_barn_timber, mat_barn_timber, false)
+
+			# Fixed half-height wooden fence section to the East of doorway (trimmed before post at bx1)
+			_build_wood_fence_segment(cage, Vector3(door_x1 + 0.01, 0.0, front_z), Vector3(bx1 - 0.06, 0.0, front_z), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+
+			# Interior wooden trough & straw bedding tucked in East-outer corner, clear of inward gate swing
+			var trough_pos := Vector3(bx1 - 0.56, deck_top_y + 0.175, outer_z - inner_dir_z * 0.34)
+			_add_solid_box(cage, Vector3(0.82, 0.34, 0.34), mat_barn_timber, trough_pos)
+			cage.add_child(_create_box(Vector3(0.74, 0.08, 0.26), mat_barn_hay, trough_pos + Vector3(0.0, 0.16, 0.0)))
+			cage.add_child(_create_box(Vector3(1.00, 0.02, 1.00), mat_barn_hay, Vector3(bx1 - 0.62, deck_top_y + 0.015, outer_z - inner_dir_z * 1.12)))
+			if bi % 2 == 0:
+				_add_solid_box(cage, Vector3(0.32, 0.30, 0.32), mat_barn_timber, Vector3(bx1 - 0.30, deck_top_y + 0.155, outer_z - inner_dir_z * 1.62))
+
+	# Combined Full-Width Rear Pen (EndPen_Combined: X = 45.10..49.10, Z = 26.45..32.65 -> 4.00m x 6.20m)
+	var end_pen := Node3D.new()
+	end_pen.name = "EndPen_Combined"
+	barn.add_child(end_pen)
+
+	var end_gate_x := 45.10
+	_build_wood_fence_segment(end_pen, Vector3(end_gate_x, 0.0, 28.72), Vector3(end_gate_x, 0.0, 28.88), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+	_build_wood_fence_segment(end_pen, Vector3(end_gate_x, 0.0, 30.22), Vector3(end_gate_x, 0.0, 30.38), deck_top_y, cage_h, mat_barn_plank, mat_barn_timber, true)
+	_add_solid_box(end_pen, Vector3(0.09, cage_h - 0.005, 0.06), mat_barn_timber, Vector3(end_gate_x, deck_top_y + 0.005 + (cage_h - 0.005) * 0.5, 28.91))
+	_add_solid_box(end_pen, Vector3(0.09, cage_h - 0.005, 0.06), mat_barn_timber, Vector3(end_gate_x, deck_top_y + 0.005 + (cage_h - 0.005) * 0.5, 30.19))
+
+	var end_door = HOUSE_DOOR_SCRIPT.new()
+	end_door.name = "Door_EndPen"
+	end_door.position = Vector3(end_gate_x, deck_top_y, 28.94)
+	end_door.rotation.y = -PI * 0.5
+	end_pen.add_child(end_door)
+	end_door.setup_wood_gate_swing(1.22, 1.12, 1.0, "Barn End Gate", mat_barn_plank, mat_barn_timber, mat_barn_timber, false)
+
+	# Spacious rear pen interior details along East back fence (center X=45.2..48.4 wide open left-to-right)
+	for tz in [27.70, 31.40]:
+		var et_pos := Vector3(48.66, deck_top_y + 0.175, tz)
+		_add_solid_box(end_pen, Vector3(0.36, 0.34, 1.50), mat_barn_timber, et_pos)
+		end_pen.add_child(_create_box(Vector3(0.28, 0.08, 1.40), mat_barn_hay, et_pos + Vector3(0.0, 0.16, 0.0)))
+	end_pen.add_child(_create_box(Vector3(1.70, 0.02, 1.65), mat_barn_hay, Vector3(47.40, deck_top_y + 0.015, 27.65)))
+	end_pen.add_child(_create_box(Vector3(1.70, 0.02, 1.65), mat_barn_hay, Vector3(47.40, deck_top_y + 0.015, 31.45)))
+	_add_solid_box(end_pen, Vector3(0.42, 0.36, 0.42), mat_barn_timber, Vector3(48.68, deck_top_y + 0.185, 26.82))
+	_add_solid_box(end_pen, Vector3(0.42, 0.36, 0.42), mat_barn_timber, Vector3(48.68, deck_top_y + 0.185, 32.28))
+
+	# Overhead timber trusses, ridge beam, and pitched corrugated roof (non-overlapping joints)
+	for px in pillar_xs:
+		barn.add_child(_create_box(Vector3(0.14, 0.14, bd), mat_barn_timber, Vector3(px, eave_y - 0.07, mid_z)))
+		barn.add_child(_create_box(Vector3(0.12, 0.88, 0.12), mat_barn_timber, Vector3(px, eave_y + 0.44, mid_z)))
+	barn.add_child(_create_box(Vector3(bw + 0.40, 0.14, 0.14), mat_barn_timber, Vector3(mid_x, eave_y + 0.95, mid_z)))
+
+	var roof_slope_deg := 18.5
+	var roof_slope_rad := deg_to_rad(roof_slope_deg)
+	var half_roof_w := 1.80
+	var roof_dx := half_roof_w * cos(roof_slope_rad)
+	var roof_dy := half_roof_w * sin(roof_slope_rad)
+	var ridge_y := 5.72
+
+	var roof_l := _create_box(Vector3(11.20, 0.08, 3.60), mat_barn_roof, Vector3(mid_x, ridge_y - roof_dy, mid_z - roof_dx))
+	roof_l.rotation_degrees.x = -roof_slope_deg
+	barn.add_child(roof_l)
+	var roof_r := _create_box(Vector3(11.20, 0.08, 3.60), mat_barn_roof, Vector3(mid_x, ridge_y - roof_dy, mid_z + roof_dx))
+	roof_r.rotation_degrees.x = roof_slope_deg
+	barn.add_child(roof_r)
+	barn.add_child(_create_box(Vector3(11.22, 0.07, 0.28), mat_barn_roof, Vector3(mid_x, ridge_y + 0.05, mid_z)))
+
+	# Barn lighting: upper hanging aisle lantern + dim under-deck bulb
+	var is_mobile_gpu := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
+
+	barn.add_child(_create_box(Vector3(0.04, 0.30, 0.04), mat_metal_dark, Vector3(mid_x, 4.50, mid_z)))
+	barn.add_child(_create_box(Vector3(0.22, 0.26, 0.22), mat_metal_dark, Vector3(mid_x, 4.35, mid_z)))
+	barn.add_child(_create_box(Vector3(0.16, 0.18, 0.16), mat_lamp_glow, Vector3(mid_x, 4.35, mid_z)))
+	var upper_lt := OmniLight3D.new()
+	upper_lt.name = "BarnUpperLanternLight"
+	upper_lt.position = Vector3(mid_x, 4.30, mid_z)
+	upper_lt.light_color = Color(1.0, 0.82, 0.55)
+	upper_lt.light_energy = 1.4
+	upper_lt.omni_range = 14.5
+	upper_lt.shadow_enabled = not is_mobile_gpu
+	upper_lt.distance_fade_enabled = true
+	upper_lt.distance_fade_begin = 22.0
+	upper_lt.distance_fade_shadow = 16.0
+	upper_lt.distance_fade_length = 6.0
+	barn.add_child(upper_lt)
+
+	barn.add_child(_create_box(Vector3(0.14, 0.08, 0.14), mat_metal_dark, Vector3(mid_x, 2.16, mid_z)))
+	barn.add_child(_create_box(Vector3(0.10, 0.08, 0.10), mat_lamp_glow, Vector3(mid_x, 2.08, mid_z)))
+	var under_lt := OmniLight3D.new()
+	under_lt.name = "BarnUndercroftLight"
+	under_lt.position = Vector3(mid_x, 2.02, mid_z)
+	under_lt.light_color = Color(1.0, 0.84, 0.62)
+	under_lt.light_energy = 0.55
+	under_lt.omni_range = 8.5
+	under_lt.shadow_enabled = false
+	under_lt.distance_fade_enabled = true
+	under_lt.distance_fade_begin = 16.0
+	under_lt.distance_fade_length = 4.0
+	barn.add_child(under_lt)

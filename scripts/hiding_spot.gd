@@ -217,17 +217,21 @@ func _upgrade_wardrobe_visuals() -> void:
 	root.name = "WardrobeCabinetRoot"
 	add_child(root)
 
-	var back_panel_pos := Vector3(_cab_back_x + f_sign * (t * 0.5), w_height * 0.5, 0.0)
-	var side_l_pos := Vector3(mid_x, w_height * 0.5, -(w_width * 0.5 - t * 0.5))
-	var side_r_pos := Vector3(mid_x, w_height * 0.5, (w_width * 0.5 - t * 0.5))
+	var body_h := w_height - t
+	var cab_front_start := _cab_back_x + f_sign * t
+	var side_span_mid := (cab_front_start + _cab_front_x) * 0.5
+	var side_span_len := maxf(0.10, target_depth - t)
+	var back_panel_pos := Vector3(_cab_back_x + f_sign * (t * 0.5), body_h * 0.5, 0.0)
+	var side_l_pos := Vector3(side_span_mid, body_h * 0.5, -(w_width * 0.5 - t * 0.5))
+	var side_r_pos := Vector3(side_span_mid, body_h * 0.5, (w_width * 0.5 - t * 0.5))
 	var roof_pos := Vector3(mid_x, w_height - t * 0.5, 0.0)
 
-	# Visual cabinet panels (thin bottom threshold strip has no collider so player walks in smoothly)
-	_make_box(root, Vector3(t, w_height, w_width), ext_mat, back_panel_pos)
-	_make_box(root, Vector3(target_depth, w_height, t), ext_mat, side_l_pos)
-	_make_box(root, Vector3(target_depth, w_height, t), ext_mat, side_r_pos)
+	# Visual cabinet panels (non-overlapping corners beneath roof)
+	_make_box(root, Vector3(t, body_h, w_width), ext_mat, back_panel_pos)
+	_make_box(root, Vector3(side_span_len, body_h, t), ext_mat, side_l_pos)
+	_make_box(root, Vector3(side_span_len, body_h, t), ext_mat, side_r_pos)
 	_make_box(root, Vector3(target_depth, t, w_width), ext_mat, roof_pos)
-	_make_box(root, Vector3(target_depth - t, 0.012, w_width - t * 2.0), int_mat, Vector3(mid_x, 0.006, 0.0))
+	_make_box(root, Vector3(side_span_len, 0.012, w_width - t * 2.0), int_mat, Vector3(side_span_mid, 0.006, 0.0))
 
 	# Hollow walkable physics shell (Back, Left, Right, Top)
 	var shell_body := StaticBody3D.new()
@@ -235,9 +239,9 @@ func _upgrade_wardrobe_visuals() -> void:
 	shell_body.collision_layer = 1
 	shell_body.collision_mask = 0
 	root.add_child(shell_body)
-	_add_box_collider(shell_body, Vector3(t, w_height, w_width), back_panel_pos)
-	_add_box_collider(shell_body, Vector3(target_depth, w_height, t), side_l_pos)
-	_add_box_collider(shell_body, Vector3(target_depth, w_height, t), side_r_pos)
+	_add_box_collider(shell_body, Vector3(t, body_h, w_width), back_panel_pos)
+	_add_box_collider(shell_body, Vector3(side_span_len, body_h, t), side_l_pos)
+	_add_box_collider(shell_body, Vector3(side_span_len, body_h, t), side_r_pos)
 	_add_box_collider(shell_body, Vector3(target_depth, t, w_width), roof_pos)
 
 	# Front door physics blocker (toggles disabled when wardrobe doors are opened)
@@ -394,22 +398,22 @@ func _upgrade_bed_visuals() -> void:
 	root.name = "RaisedBedFrameRoot"
 	add_child(root)
 
-	var leg_h := 0.38
+	var leg_h := 0.304
 	var leg_x := bw * 0.5 - 0.05
 	var leg_z := bl * 0.5 - 0.05
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
-			_make_box(root, Vector3(0.08, leg_h, 0.08), frame_mat, Vector3(sx * leg_x, leg_h * 0.5, sz * leg_z))
+			_make_box(root, Vector3(0.08, leg_h, 0.08), frame_mat, Vector3(sx * leg_x, 0.006 + leg_h * 0.5, sz * leg_z))
 
 	_make_box(root, Vector3(bw, 0.08, 0.05), frame_mat, Vector3(0.0, 0.35, -bl * 0.5 + 0.025))
 	_make_box(root, Vector3(bw, 0.08, 0.05), frame_mat, Vector3(0.0, 0.35, bl * 0.5 - 0.025))
-	_make_box(root, Vector3(0.05, 0.08, bl), frame_mat, Vector3(-bw * 0.5 + 0.025, 0.35, 0.0))
-	_make_box(root, Vector3(0.05, 0.08, bl), frame_mat, Vector3(bw * 0.5 - 0.025, 0.35, 0.0))
+	_make_box(root, Vector3(0.05, 0.08, bl - 0.10), frame_mat, Vector3(-bw * 0.5 + 0.025, 0.35, 0.0))
+	_make_box(root, Vector3(0.05, 0.08, bl - 0.10), frame_mat, Vector3(bw * 0.5 - 0.025, 0.35, 0.0))
 
-	_make_box(root, Vector3(bw * 0.94, 0.022, bl * 0.94), slat_mat, Vector3(0.0, 0.382, 0.0))
+	_make_box(root, Vector3(bw - 0.10, 0.022, bl - 0.10), slat_mat, Vector3(0.0, 0.382, 0.0))
 	for i: int in range(4):
 		var slat_z := lerpf(-bl * 0.34, bl * 0.34, float(i) / 3.0)
-		_make_box(root, Vector3(bw * 0.92, 0.018, 0.07), frame_mat, Vector3(0.0, 0.365, slat_z))
+		_make_box(root, Vector3(bw - 0.10, 0.018, 0.07), frame_mat, Vector3(0.0, 0.360, slat_z))
 
 
 func _make_box(parent_node: Node3D, sz: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:

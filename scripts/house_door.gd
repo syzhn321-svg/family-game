@@ -174,6 +174,49 @@ func setup_wood_swing(width: float, height: float, swing_sign: float, label_txt:
 	_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(knob_x, 1.02, 0.0))
 
 
+func setup_wood_gate_swing(width: float, height: float, swing_sign: float, label_txt: String, wood_mat: Material, rail_mat: Material, latch_mat: Material, locked: bool = false) -> void:
+	door_kind = DoorKind.WOOD_SWING
+	door_width = width
+	door_height = height
+	swing_dir = swing_sign
+	door_label = label_txt
+	is_locked = locked
+	_closed_pos = position
+	_base_rot_y = rotation.y
+	_init_interactable()
+
+	_build_collision_box(Vector3(width, height, 0.055))
+
+	var stile_w := 0.065
+	var stile_d := 0.052
+	var inner_w := maxf(0.10, width - stile_w * 2.0)
+
+	# Left & right vertical wooden stiles (stop beneath top cap rail)
+	var stile_h := maxf(0.20, height - 0.065)
+	_add_box_part(Vector3(stile_w, stile_h, stile_d), rail_mat, Vector3(stile_w * 0.5, stile_h * 0.5, 0.0))
+	_add_box_part(Vector3(stile_w, stile_h, stile_d), rail_mat, Vector3(width - stile_w * 0.5, stile_h * 0.5, 0.0))
+
+	# Bottom kick-plank + 3 horizontal wooden fence rails + top cap rail
+	_add_box_part(Vector3(inner_w, 0.18, 0.036), wood_mat, Vector3(width * 0.5, 0.11, 0.0))
+	for ri in range(3):
+		var ry := lerpf(0.38, maxf(0.42, height - 0.16), float(ri) / 2.0)
+		_add_box_part(Vector3(inner_w, 0.095, 0.036), wood_mat, Vector3(width * 0.5, ry, 0.0))
+	_add_box_part(Vector3(width, 0.065, stile_d + 0.012), rail_mat, Vector3(width * 0.5, height - 0.0325, 0.0))
+
+	# Diagonal wooden Z-brace across gate span
+	var brace_dx := maxf(0.10, width - stile_w * 2.2)
+	var brace_dy := maxf(0.16, height - 0.24)
+	var brace_len := sqrt(brace_dx * brace_dx + brace_dy * brace_dy)
+	var brace := _add_box_part(Vector3(brace_len, 0.055, 0.024), rail_mat, Vector3(width * 0.5, height * 0.5, 0.0))
+	brace.rotation.z = atan2(brace_dy, brace_dx)
+
+	# Simple wooden/dark latch bar near free stile
+	var latch_x := maxf(0.14, width - 0.09)
+	_add_box_part(Vector3(0.09, 0.04, stile_d + 0.03), latch_mat, Vector3(latch_x, maxf(0.35, height - 0.18), 0.0))
+
+	_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(maxf(0.18, width - 0.10), height * 0.78, 0.0))
+
+
 func setup_grille_swing(width: float, height: float, swing_sign: float, label_txt: String, metal_mat: Material, brass_mat: Material, locked: bool = true) -> void:
 	door_kind = DoorKind.GRILLE_SWING
 	door_width = width

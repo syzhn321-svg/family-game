@@ -1,5 +1,26 @@
 extends CharacterBody3D
 
+
+class RadialProgressRing extends Control:
+	var progress: float = 0.0:
+		set(val):
+			var clamped := clampf(val, 0.0, 1.0)
+			if not is_equal_approx(progress, clamped):
+				progress = clamped
+				queue_redraw()
+	var ring_radius: float = 24.0
+	var ring_width: float = 3.5
+
+	func _draw() -> void:
+		var center := size * 0.5
+		draw_arc(center, ring_radius, 0.0, TAU, 64, Color(0.0, 0.0, 0.0, 0.45), ring_width + 2.0, true)
+		draw_arc(center, ring_radius, 0.0, TAU, 64, Color(1.0, 1.0, 1.0, 0.20), ring_width, true)
+		if progress > 0.002:
+			var start_a := -PI * 0.5
+			var end_a := start_a + progress * TAU
+			draw_arc(center, ring_radius, start_a, end_a, maxi(12, int(ceil(64.0 * progress))), Color(0.96, 0.97, 0.99, 0.96), ring_width, true)
+
+
 # --- Player Nodes ---
 @onready var nek: Node3D = $nek
 @onready var head: Node3D = $nek/head
@@ -23,6 +44,7 @@ extends CharacterBody3D
 const RETRO_SKELETON_SCRIPT := preload("res://scripts/retro_skeleton.gd")
 const ITEM_MODELS_SCRIPT := preload("res://scripts/item_models.gd")
 var retro_skeleton: Node3D = null
+var _cosmetic_voip_level: float = 0.0
 
 # --- First-Person Item Viewmodel Rig ---
 var fp_rig: Node3D = null
@@ -51,6 +73,9 @@ const SFX_STEP_2: AudioStream = preload("res://assets/audio/sfx_footstep_wood_2.
 @onready var noise_waveform: Control = get_node_or_null("VoiceHUD/VoiceRoot/MarginContainer/VoiceHUDRow/NoiseWaveform")
 @onready var crosshair_layer: CanvasLayer = $CrosshairLayer
 @onready var crosshair_ring: TextureRect = $CrosshairLayer/CenterContainer/CrosshairRing if has_node("CrosshairLayer/CenterContainer/CrosshairRing") else null
+@onready var crosshair_dot: ColorRect = $CrosshairLayer/CenterContainer/CrosshairDot if has_node("CrosshairLayer/CenterContainer/CrosshairDot") else null
+var _action_progress_ring: RadialProgressRing = null
+var _action_progress_active: bool = false
 @onready var mobile_controls: CanvasLayer = $MobileControls
 
 var _noise_wave_bars: Array[ColorRect] = []
@@ -241,6 +266,7 @@ const ITEM_DISPLAY_NAMES := {
 	"petrol_can": "Petrol Can",
 	"air_gun": "Air Gun",
 	"car_key": "Car Key",
+	"well_crank": "Well Crank",
 }
 # Items that can be used directly on self while held (shows mobile USE button;
 # world-target items like keys are NOT listed here and instead unlock via door interact).
@@ -277,7 +303,7 @@ var _mindscape_sync_timer: float = 0.0
 var _remote_mindscape_state: Array = []
 var _remote_mindscape_time: float = DOWNED_BLEEDOUT_DURATION
 @export var wake_progress: float = 1.0
-const WAKE_UP_DURATION: float = 3.2
+const WAKE_UP_DURATION: float = 3.8
 var _wake_overlay_layer: CanvasLayer = null
 var _wake_overlay_rect: ColorRect = null
 
@@ -459,7 +485,7 @@ func _ready() -> void:
 			name_tag.visible = false
 
 		if net.get("local_settings") != null:
-			crosshair_enabled = bool(net.local_settings.get("crosshair_enabled", true))
+			crosshair_enabled = bool(net.local_settings.get("crosshair_enabled", false))
 			v_mode_str = str(net.local_settings.get("voice_mode", "open_mic"))
 			mouse_sens = float(net.local_settings.get("mouse_sensitivity", 0.25))
 			var raw_t: float = float(net.local_settings.get("mic_threshold", -36.0))
@@ -506,8 +532,21 @@ func _ready() -> void:
 					v_lbl.add_theme_font_size_override("font_size", 19)
 		if crosshair_layer:
 			crosshair_layer.visible = true
+			if crosshair_dot:
+				crosshair_dot.visible = crosshair_enabled
 			if crosshair_ring:
-				crosshair_ring.visible = crosshair_enabled
+				crosshair_ring.visible = false
+			var center_box := crosshair_layer.get_node_or_null("CenterContainer")
+			if center_box and not _action_progress_ring:
+				var is_mob_ring := _is_mobile_profile()
+				_action_progress_ring = RadialProgressRing.new()
+				_action_progress_ring.name = "ActionProgressRing"
+				_action_progress_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_action_progress_ring.custom_minimum_size = Vector2(84, 84) if is_mob_ring else Vector2(64, 64)
+				_action_progress_ring.ring_radius = 32.0 if is_mob_ring else 24.0
+				_action_progress_ring.ring_width = 4.5 if is_mob_ring else 3.5
+				_action_progress_ring.visible = false
+				center_box.add_child(_action_progress_ring)
 			if not interact_prompt_label:
 				var is_mob_prompt := _is_mobile_profile()
 				interact_prompt_label = Label.new()
@@ -953,6 +992,27 @@ func _process(delta: float) -> void:
 	var is_light_active: bool = is_flashlight_slot_active() and flashlight_is_on and (flashlight_energy > 0.05)
 
 	if is_multiplayer_authority():
+		if wake_state == WakeState.WAKING and life_state == LifeState.ALIVE:
+			wake_progress = minf(wake_progress + delta / WAKE_UP_DURATION, 1.0)
+			_update_wake_first_person()
+			if wake_progress >= 1.0:
+				wake_state = WakeState.AWAKE
+				wake_progress = 1.0
+				_clear_wake_overlay()
+				if nek:
+					nek.rotation.y = 0.0
+				if head:
+					head.position = Vector3.ZERO
+					head.rotation.x = 0.0
+					head.rotation.y = 0.0
+				if eyes:
+					eyes.position = Vector3.ZERO
+					eyes.rotation.z = 0.0
+				if fp_rig and is_instance_valid(fp_rig):
+					fp_rig.visible = true
+					fp_rig.position = Vector3.ZERO
+					fp_rig.rotation = Vector3.ZERO
+				_update_fp_item_model()
 		_update_fp_rig(delta)
 		_sync_light_positions()
 
@@ -976,6 +1036,7 @@ func _process(delta: float) -> void:
 				door_reach_blend,
 				hide_mode
 			)
+			_update_cosmetic_reactivity(delta, current_speed)
 	else:
 		# Smoothly interpolate remote peer transform & camera orientation from throttled 20Hz sync
 		if _sync_pos != Vector3.ZERO or position == Vector3.ZERO:
@@ -1052,6 +1113,7 @@ func _process(delta: float) -> void:
 				hide_mode
 			)
 			retro_skeleton.set_paranoid_outline(life_state == LifeState.DOWNED, _paranoid_pulse_t)
+			_update_cosmetic_reactivity(delta, remote_speed)
 
 		_sync_light_positions()
 
@@ -1061,7 +1123,7 @@ func _process(delta: float) -> void:
 		if wake_state == WakeState.LAYING:
 			target_tag_y = 0.65
 		elif wake_state == WakeState.WAKING:
-			target_tag_y = lerpf(0.65, base_nametag_y, wake_progress)
+			target_tag_y = lerpf(0.65, base_nametag_y, _wake_smootherstep(wake_progress))
 		elif crouching:
 			target_tag_y = base_nametag_y - 0.45
 		name_tag.position.y = lerpf(name_tag.position.y, target_tag_y, delta * 12.0)
@@ -1319,6 +1381,9 @@ func set_lockpicking(active: bool, target_pos: Vector3 = Vector3.ZERO, stand_pos
 				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			if crosshair_ring:
 				crosshair_ring.visible = false
+			if crosshair_dot:
+				crosshair_dot.visible = false
+			set_action_progress(false, 0.0)
 			if interact_prompt_label:
 				interact_prompt_label.visible = false
 			if voice_hud:
@@ -1465,6 +1530,9 @@ func _display_tooltip_page(page: Dictionary) -> void:
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	if crosshair_ring:
 		crosshair_ring.visible = false
+	if crosshair_dot:
+		crosshair_dot.visible = false
+	set_action_progress(false, 0.0)
 	if interact_prompt_label:
 		interact_prompt_label.visible = false
 
@@ -1556,48 +1624,12 @@ func _display_tooltip_page(page: Dictionary) -> void:
 	vbox.add_child(sub_rule)
 
 	var hint_lbl := Label.new()
-	hint_lbl.text = "Tap anywhere to continue" if is_touch else "Left-Click or press [SPACE] / [ENTER] to continue"
+	hint_lbl.text = "Tap anywhere to continue" if is_touch else "Click anywhere or press any key to continue"
 	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_lbl.add_theme_font_size_override("font_size", 19 if is_touch else 12)
 	hint_lbl.add_theme_color_override("font_color", Color(0.68, 0.68, 0.68, 0.90))
 	vbox.add_child(hint_lbl)
-
-	_add_tooltip_corner_brackets(panel, 16.0, 2.0, Color(0.96, 0.96, 0.96, 0.94))
-
-
-func _add_tooltip_corner_brackets(target: Control, arm_len: float = 16.0, thick: float = 2.0, col: Color = Color(0.96, 0.96, 0.96, 0.94)) -> void:
-	if not target or target.get_node_or_null("CornerBracketsOverlay") != null:
-		return
-	var holder := Control.new()
-	holder.name = "CornerBracketsOverlay"
-	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	target.add_child(holder)
-
-	var specs: Array = [
-		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": arm_len, "b": thick},
-		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": thick, "b": arm_len},
-		{"ax": 1.0, "ay": 0.0, "l": -arm_len, "t": 0.0, "r": 0.0, "b": thick},
-		{"ax": 1.0, "ay": 0.0, "l": -thick, "t": 0.0, "r": 0.0, "b": arm_len},
-		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -thick, "r": arm_len, "b": 0.0},
-		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -arm_len, "r": thick, "b": 0.0},
-		{"ax": 1.0, "ay": 1.0, "l": -arm_len, "t": -thick, "r": 0.0, "b": 0.0},
-		{"ax": 1.0, "ay": 1.0, "l": -thick, "t": -arm_len, "r": 0.0, "b": 0.0},
-	]
-	for s in specs:
-		var cr := ColorRect.new()
-		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cr.color = col
-		cr.anchor_left = float(s["ax"])
-		cr.anchor_right = float(s["ax"])
-		cr.anchor_top = float(s["ay"])
-		cr.anchor_bottom = float(s["ay"])
-		cr.offset_left = float(s["l"])
-		cr.offset_right = float(s["r"])
-		cr.offset_top = float(s["t"])
-		cr.offset_bottom = float(s["b"])
-		holder.add_child(cr)
 
 
 func is_seated_in_car() -> bool:
@@ -1793,6 +1825,8 @@ func set_cutscene_mode(active: bool) -> void:
 			if not menu_open:
 				Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if _is_mobile_profile() else Input.MOUSE_MODE_CAPTURED)
 			if voice_hud: voice_hud.visible = false
+			set_action_progress(false, 0.0)
+			if crosshair_dot: crosshair_dot.visible = false
 			if crosshair_layer: crosshair_layer.visible = false
 			if flashlight_hud: flashlight_hud.visible = false
 			if mobile_controls and mobile_controls.has_method("_check_platform_visibility"):
@@ -1818,6 +1852,10 @@ func start_wake_up() -> void:
 	wake_state = WakeState.WAKING
 	wake_progress = 0.0
 	if is_multiplayer_authority():
+		if nek:
+			nek.rotation.y = 0.0
+		if eyes:
+			eyes.position = Vector3.ZERO
 		if camera_3d and is_instance_valid(camera_3d):
 			camera_3d.current = true
 		_ensure_wake_overlay()
@@ -1846,43 +1884,59 @@ func _clear_wake_overlay() -> void:
 	_wake_overlay_rect = null
 
 
+static func _wake_smootherstep(u: float) -> float:
+	var t := clampf(u, 0.0, 1.0)
+	return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+
+
 func _update_wake_fp_arms(p: float) -> void:
 	if not fp_rig or not is_instance_valid(fp_rig):
 		return
 	if has_flashlight:
-		if p < 0.52:
+		if p < 0.58:
 			fp_rig.visible = false
 			return
 		fp_rig.visible = true
-		var raise_u := clampf((p - 0.52) / 0.48, 0.0, 1.0)
-		var raise_s := raise_u * raise_u * (3.0 - 2.0 * raise_u)
-		fp_rig.position = Vector3(lerpf(0.05, 0.0, raise_s), lerpf(-0.34, 0.0, raise_s), lerpf(0.08, 0.0, raise_s))
-		fp_rig.rotation_degrees = Vector3(lerpf(-26.0, 0.0, raise_s), 0.0, lerpf(-6.0, 0.0, raise_s))
+		var raise_s := _wake_smootherstep((p - 0.58) / 0.42)
+		fp_rig.position = Vector3(lerpf(0.04, 0.0, raise_s), lerpf(-0.34, 0.0, raise_s), lerpf(0.06, 0.0, raise_s))
+		fp_rig.rotation_degrees = Vector3(lerpf(-24.0, 0.0, raise_s), 0.0, lerpf(-5.0, 0.0, raise_s))
 		return
-	fp_rig.visible = (p >= 0.14 and p < 0.98)
+	fp_rig.visible = (p >= 0.14 and p < 0.94)
 	fp_rig.position = Vector3.ZERO
 	fp_rig.rotation_degrees = Vector3.ZERO
 	if not fp_rig.visible:
 		return
-	# Arms push up from the cold floor during 0.14..0.68, then lower cleanly out of view
-	var reach := 0.0
-	if p < 0.50:
-		var u := clampf((p - 0.14) / 0.36, 0.0, 1.0)
-		reach = sin(u * PI * 0.5)
+	# Arms push up from the cold floor, brace onto knee in crouch, then lower cleanly out of view before AWAKE
+	var arm_y: float
+	var arm_z: float
+	var pitch_l: float
+	var pitch_r: float
+	if p < 0.48:
+		var s := _wake_smootherstep((p - 0.14) / 0.34)
+		arm_y = lerpf(-0.60, -0.24, s)
+		arm_z = lerpf(-0.18, -0.44, s)
+		pitch_l = lerpf(-30.0, 8.0, s)
+		pitch_r = lerpf(-26.0, 10.0, s)
+	elif p < 0.76:
+		var s := _wake_smootherstep((p - 0.48) / 0.28)
+		arm_y = lerpf(-0.24, -0.34, s)
+		arm_z = lerpf(-0.44, -0.32, s)
+		pitch_l = lerpf(8.0, 14.0, s)
+		pitch_r = lerpf(10.0, 16.0, s)
 	else:
-		var u := clampf((p - 0.50) / 0.48, 0.0, 1.0)
-		reach = 1.0 - (u * u)
-	var arm_y := lerpf(-0.46, -0.22, reach)
-	var arm_z := lerpf(-0.22, -0.44, reach)
-	var pitch_deg := lerpf(-28.0, 14.0, clampf(p, 0.0, 1.0))
+		var s := _wake_smootherstep((p - 0.76) / 0.18)
+		arm_y = lerpf(-0.34, -0.62, s)
+		arm_z = lerpf(-0.32, -0.18, s)
+		pitch_l = lerpf(14.0, 22.0, s)
+		pitch_r = lerpf(16.0, 22.0, s)
 	if fp_left_arm and is_instance_valid(fp_left_arm):
 		fp_left_arm.visible = true
 		fp_left_arm.position = Vector3(-0.22, arm_y, arm_z)
-		fp_left_arm.rotation_degrees = Vector3(pitch_deg, 12.0, -8.0)
+		fp_left_arm.rotation_degrees = Vector3(pitch_l, 12.0, -8.0)
 	if fp_right_arm and is_instance_valid(fp_right_arm):
 		fp_right_arm.visible = true
-		fp_right_arm.position = Vector3(0.22, arm_y, arm_z)
-		fp_right_arm.rotation_degrees = Vector3(pitch_deg, -12.0, 8.0)
+		fp_right_arm.position = Vector3(0.22, arm_y - 0.015, arm_z)
+		fp_right_arm.rotation_degrees = Vector3(pitch_r, -12.0, 8.0)
 
 
 func _update_wake_first_person() -> void:
@@ -1894,53 +1948,44 @@ func _update_wake_first_person() -> void:
 	# Groggy eyelid blink & fade-in
 	if _wake_overlay_rect and is_instance_valid(_wake_overlay_rect):
 		var alpha := 0.0
-		if p < 0.14:
-			alpha = lerpf(0.95, 0.28, clampf(p / 0.14, 0.0, 1.0))
-		elif p < 0.23:
-			var b := (p - 0.14) / 0.09
-			alpha = lerpf(0.28, 0.78, sin(b * PI))
-		elif p < 0.45:
-			alpha = lerpf(0.28, 0.0, clampf((p - 0.23) / 0.22, 0.0, 1.0))
+		if p < 0.13:
+			alpha = lerpf(0.95, 0.28, _wake_smootherstep(p / 0.13))
+		elif p < 0.22:
+			var b := (p - 0.13) / 0.09
+			alpha = lerpf(0.28, 0.76, sin(b * PI))
+		elif p < 0.42:
+			alpha = lerpf(0.28, 0.0, _wake_smootherstep((p - 0.22) / 0.20))
 		_wake_overlay_rect.color.a = alpha
 
-	if p <= 0.30:
-		# Phase 1: Stirring on the floor, groggy glance left-to-right
-		var u := clampf(p / 0.30, 0.0, 1.0)
-		var s := u * u * (3.0 - 2.0 * u)
-		if head:
-			head.position.x = sin(u * PI) * 0.025
-			head.position.y = lerpf(floor_head_y, floor_head_y + 0.10, s)
-			head.rotation.x = lerpf(deg_to_rad(14.0), deg_to_rad(4.0), s)
-			head.rotation.y = sin(u * PI) * deg_to_rad(-14.0)
-		if eyes:
-			eyes.rotation.z = lerpf(deg_to_rad(18.0), deg_to_rad(7.0), s)
-	elif p <= 0.68:
-		# Phase 2: Pushing up off the floor onto knees/hands
-		var u := clampf((p - 0.30) / 0.38, 0.0, 1.0)
-		var s := u * u * (3.0 - 2.0 * u)
-		if head:
-			head.position.x = sin(u * PI) * -0.03
-			head.position.y = lerpf(floor_head_y + 0.10, -0.52, s)
-			head.rotation.x = lerpf(deg_to_rad(4.0), deg_to_rad(-20.0), s)
-			head.rotation.y = sin(u * PI) * deg_to_rad(8.0)
-		if eyes:
-			eyes.rotation.z = lerpf(deg_to_rad(7.0), deg_to_rad(-6.0), s)
-	else:
-		# Phase 3: Standing up smoothly to full eye level and steadying balance
-		var u := clampf((p - 0.68) / 0.32, 0.0, 1.0)
-		var s := u * u * (3.0 - 2.0 * u)
-		if head:
-			head.position.x = lerpf(0.0, 0.0, s)
-			head.position.y = lerpf(-0.52, 0.0, s)
-			head.rotation.x = lerpf(deg_to_rad(-20.0), 0.0, s)
-			head.rotation.y = 0.0
-		if eyes:
-			eyes.rotation.z = lerpf(deg_to_rad(-6.0), 0.0, s)
-			head.position.y = lerpf(-0.58, 0.0, s) + sin(u * PI) * 0.03
-			head.rotation.x = lerpf(deg_to_rad(-24.0), 0.0, s)
-			head.rotation.y = lerpf(deg_to_rad(7.0) * (1.0 - s), 0.0, s)
-		if eyes:
-			eyes.rotation.z = lerpf(deg_to_rad(-8.0), 0.0, s) + sin(u * PI) * 0.025
+	# Continuous 5-keyframe C2-smooth wake-up curve (zero velocity/position jumps across phases)
+	const TIMES: Array[float] = [0.00, 0.24, 0.52, 0.76, 1.00]
+	var kx: Array[float] = [0.0, -0.045, 0.025, -0.012, 0.0]
+	var ky: Array[float] = [floor_head_y, floor_head_y + 0.18, -0.78, -0.42, 0.0]
+	var kpitch: Array[float] = [22.0, 5.0, -24.0, -12.0, 0.0]
+	var kyaw: Array[float] = [-12.0, 5.0, -3.0, 1.2, 0.0]
+	var kroll: Array[float] = [16.0, 8.0, -4.0, 1.8, 0.0]
+
+	var seg := 0
+	for i in range(TIMES.size() - 1):
+		if p >= TIMES[i]:
+			seg = i
+	var t0: float = TIMES[seg]
+	var t1: float = TIMES[seg + 1]
+	var s := _wake_smootherstep((p - t0) / maxf(t1 - t0, 0.0001))
+
+	var hx := lerpf(kx[seg], kx[seg + 1], s)
+	var hy := lerpf(ky[seg], ky[seg + 1], s)
+	var hpitch := deg_to_rad(lerpf(kpitch[seg], kpitch[seg + 1], s))
+	var hyaw := deg_to_rad(lerpf(kyaw[seg], kyaw[seg + 1], s))
+	var hroll := deg_to_rad(lerpf(kroll[seg], kroll[seg + 1], s))
+
+	if head:
+		head.position.x = hx
+		head.position.y = hy
+		head.rotation.x = hpitch
+		head.rotation.y = hyaw
+	if eyes:
+		eyes.rotation.z = hroll
 
 
 func _update_light_visibility() -> void:
@@ -2118,7 +2163,8 @@ func _input(event: InputEvent) -> void:
 		if Time.get_ticks_msec() - _tooltip_opened_msec < TOOLTIP_DISMISS_GRACE_MSEC:
 			if (event is InputEventMouseButton and event.pressed) \
 				or (event is InputEventScreenTouch and event.pressed) \
-				or (event is InputEventKey and event.pressed and not event.echo):
+				or (event is InputEventKey and event.pressed and not event.echo) \
+				or (event is InputEventJoypadButton and event.pressed):
 				get_viewport().set_input_as_handled()
 			return
 		var should_close := false
@@ -2126,8 +2172,26 @@ func _input(event: InputEvent) -> void:
 			should_close = (event is InputEventScreenTouch and event.pressed) \
 				or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
 		else:
-			should_close = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
-				or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER])
+			var is_mouse_click: bool = event is InputEventMouseButton and event.pressed and event.button_index not in [
+				MOUSE_BUTTON_WHEEL_UP,
+				MOUSE_BUTTON_WHEEL_DOWN,
+				MOUSE_BUTTON_WHEEL_LEFT,
+				MOUSE_BUTTON_WHEEL_RIGHT,
+			]
+			var is_any_key: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode not in [
+				KEY_UNKNOWN,
+				KEY_ESCAPE,
+				KEY_ALT,
+				KEY_META,
+				KEY_CAPSLOCK,
+				KEY_NUMLOCK,
+				KEY_SCROLLLOCK,
+				KEY_PRINT,
+				KEY_SYSREQ,
+				KEY_PAUSE,
+			]
+			var is_joy_btn: bool = event is InputEventJoypadButton and event.pressed
+			should_close = is_mouse_click or is_any_key or is_joy_btn
 		if should_close:
 			close_flashlight_tooltip()
 			get_viewport().set_input_as_handled()
@@ -2357,6 +2421,16 @@ func set_interact_available(available: bool, prompt_text: String = "USE") -> voi
 		mobile_controls.set_interact_visible(available, prompt_text)
 
 
+func set_action_progress(active: bool, progress: float = 0.0) -> void:
+	if not is_multiplayer_authority():
+		return
+	_action_progress_active = active
+	if _action_progress_ring and is_instance_valid(_action_progress_ring):
+		_action_progress_ring.visible = active
+		if active:
+			_action_progress_ring.progress = clampf(progress, 0.0, 1.0)
+
+
 func set_drop_available(available: bool) -> void:
 	external_drop_available = available
 	if mobile_controls and mobile_controls.has_method("set_drop_visible"):
@@ -2548,25 +2622,9 @@ func _physics_process(delta: float) -> void:
 	if wake_state == WakeState.WAKING:
 		_update_noise_hud(delta)
 		if is_multiplayer_authority():
-			wake_progress = minf(wake_progress + delta / WAKE_UP_DURATION, 1.0)
-			_update_wake_first_person()
 			velocity = Vector3.ZERO
 			move_and_slide()
 			_publish_sync_transforms()
-			if wake_progress >= 1.0:
-				wake_state = WakeState.AWAKE
-				wake_progress = 1.0
-				_clear_wake_overlay()
-				if head:
-					head.position.y = 0.0
-					head.rotation.x = 0.0
-					head.rotation.y = 0.0
-				if eyes:
-					eyes.rotation.z = 0.0
-				if fp_rig and is_instance_valid(fp_rig):
-					fp_rig.visible = true
-					fp_rig.position = Vector3.ZERO
-				_update_fp_item_model()
 		return
 
 	# Pontianak proximity / chase light flicker & Slendrina Pocong gaze lock
@@ -2595,6 +2653,9 @@ func _physics_process(delta: float) -> void:
 			if _is_mobile_profile() and mobile_controls:
 				mobile_controls.set_drop_visible(false)
 				mobile_controls.set_interact_visible(can_exit, "Exit Car")
+			set_action_progress(false, 0.0)
+			if crosshair_dot:
+				crosshair_dot.visible = crosshair_enabled and not is_in_cutscene
 			if crosshair_ring:
 				crosshair_ring.visible = can_exit and crosshair_enabled
 			if interact_prompt_label:
@@ -2855,14 +2916,17 @@ func _physics_process(delta: float) -> void:
 			mobile_controls.set_use_item_visible(show_use_item, "USE")
 		mobile_controls.set_interact_visible(can_interact_now, prompt_msg if not prompt_msg.is_empty() else "USE")
 
+	if crosshair_dot and is_multiplayer_authority():
+		crosshair_dot.visible = crosshair_enabled and not is_in_cutscene and not is_lockpicking
+
 	if crosshair_ring and is_multiplayer_authority():
 		var show_ring := false
-		if not is_in_cutscene and not is_lockpicking and crosshair_enabled:
+		if not is_in_cutscene and not is_lockpicking and not _action_progress_active and crosshair_enabled:
 			show_ring = can_interact_now
 		crosshair_ring.visible = show_ring
 
 	if interact_prompt_label and is_multiplayer_authority():
-		if not is_in_cutscene and not is_lockpicking and can_interact_now and not prompt_msg.is_empty():
+		if not is_in_cutscene and not is_lockpicking and not _action_progress_active and can_interact_now and not prompt_msg.is_empty():
 			interact_prompt_label.add_theme_font_size_override("font_size", 25 if is_touch_ui else 14)
 			interact_prompt_label.add_theme_constant_override("outline_size", 5 if is_touch_ui else 4)
 			interact_prompt_label.text = prompt_msg if is_touch_ui else ("[E] " + prompt_msg)
@@ -2976,6 +3040,7 @@ func _on_voice_audio_packet_ready(packet: PackedByteArray) -> void:
 
 func _on_voice_level_updated(current_db: float, rms: float, _speech_prob: float, is_transmitting: bool) -> void:
 	_update_voice_hud_status(is_transmitting, rms)
+	_cosmetic_voip_level = clampf(rms * 6.5, 0.0, 1.0) if is_transmitting else 0.0
 	if is_transmitting:
 		var net := get_node_or_null("/root/NetworkManager")
 		var enemy_hears_voice: bool = bool(net.host_settings.get("enemy_hears_voice", true)) if net else true
@@ -3048,6 +3113,7 @@ func receive_voice_audio_packet(packet: PackedByteArray) -> void:
 		else:
 			voice_indicator.visible = true
 			remote_talking_timer = 0.45
+			_cosmetic_voip_level = maxf(_cosmetic_voip_level, 0.78)
 	voice_speaker.receive_audio_packet(packet)
 
 
@@ -3331,6 +3397,9 @@ func _enter_dead_state() -> void:
 	if is_multiplayer_authority():
 		if mobile_controls:
 			mobile_controls.visible = false
+		set_action_progress(false, 0.0)
+		if crosshair_dot:
+			crosshair_dot.visible = false
 		if crosshair_layer:
 			crosshair_layer.visible = false
 		if flashlight_hud:
@@ -3880,13 +3949,14 @@ func drop_carried_item(force_drop: bool = false) -> bool:
 	if not has_carried_item():
 		return false
 	var dropped_id := carried_item_id
+	var is_silent_drop := crouching and not force_drop
 	var cur_scene := get_tree().current_scene
+	if cur_scene == null and get_parent() and get_parent().get_parent():
+		cur_scene = get_parent().get_parent()
 	if cur_scene and cur_scene.has_method("_handle_drop_item"):
-		cur_scene._handle_drop_item(self, dropped_id)
+		cur_scene._handle_drop_item(self, dropped_id, is_silent_drop)
 	carried_item_id = ""
 	sanity_pills_count = 0
-	noise_impulse = clampf(noise_impulse + 0.28, 0.0, 1.0)
-	noise_level = clampf(noise_level + 0.28, 0.0, 1.0)
 	_update_light_visibility()
 	_update_fp_item_model()
 	_update_flashlight_hud(0.0)
@@ -4037,8 +4107,11 @@ func _update_inventory_hud() -> void:
 			is_spectating = true
 			if crosshair_layer:
 				crosshair_layer.visible = true
+			if crosshair_dot:
+				crosshair_dot.visible = false
 			if crosshair_ring:
 				crosshair_ring.visible = false
+			set_action_progress(false, 0.0)
 			if interact_prompt_label:
 				interact_prompt_label.visible = false
 		else:
@@ -4969,6 +5042,9 @@ func _process_hiding_state(delta: float) -> void:
 			mobile_controls.set_interact_visible(show_exit, exit_txt)
 		if crosshair_ring:
 			crosshair_ring.visible = false
+		if crosshair_dot:
+			crosshair_dot.visible = false
+		set_action_progress(false, 0.0)
 		if interact_prompt_label:
 			if show_exit:
 				interact_prompt_label.anchor_left = 0.14 if is_touch_ui else 0.20
@@ -5095,3 +5171,97 @@ static func _get_or_build_heartbeat_wav() -> AudioStreamWAV:
 	wav.data = data
 	_cached_heartbeat_wav = wav
 	return wav
+
+
+func _update_cosmetic_reactivity(delta: float, move_speed: float) -> void:
+	if not retro_skeleton or not is_instance_valid(retro_skeleton) or not retro_skeleton.has_method("update_cosmetic_reactivity"):
+		return
+	var beam_hit := 0.0
+	var uv_hit := 0.0
+	var target_pos: Vector3 = global_position + Vector3(0.0, 0.85 if crouching else 1.22, 0.0)
+	var world_3d: World3D = get_world_3d()
+	var space := world_3d.direct_space_state if world_3d else null
+
+	for other in get_tree().get_nodes_in_group("players"):
+		if other == self or not (other is Node3D) or not is_instance_valid(other):
+			continue
+		if not bool(other.get("flashlight_is_on")) or not bool(other.get("flashlight_enabled_by_host")) or float(other.get("flashlight_energy")) <= 0.05:
+			continue
+		var other_mode: String = str(other.get("flashlight_mode"))
+		var hit_strength := 0.0
+		var src_pos := (other as Node3D).global_position + Vector3(0.0, 1.35, 0.0)
+		if other_mode == "lantern":
+			var l_node = other.get("lantern_light")
+			if l_node is OmniLight3D and is_instance_valid(l_node):
+				src_pos = (l_node as OmniLight3D).global_position
+				var l_range := (l_node as OmniLight3D).omni_range
+				var d := src_pos.distance_to(target_pos)
+				if d <= l_range:
+					hit_strength = clampf(1.0 - (d / maxf(l_range, 0.1)), 0.0, 1.0) * 0.65
+		else:
+			var spot = other.get("flashlight")
+			if spot is SpotLight3D and is_instance_valid(spot):
+				var sp := spot as SpotLight3D
+				src_pos = sp.global_position
+				var d := src_pos.distance_to(target_pos)
+				if d <= sp.spot_range and d > 0.05:
+					var fwd := -sp.global_basis.z
+					var to_target := (target_pos - src_pos).normalized()
+					var angle_deg := rad_to_deg(acos(clampf(fwd.dot(to_target), -1.0, 1.0)))
+					var cone := maxf(sp.spot_angle * 1.08, 1.0)
+					if angle_deg <= cone:
+						var dist_f := clampf(1.0 - (d / maxf(sp.spot_range, 0.1)), 0.0, 1.0)
+						var cone_f := clampf(1.0 - (angle_deg / cone) * 0.55, 0.15, 1.0)
+						hit_strength = dist_f * cone_f
+		if hit_strength > 0.01 and space:
+			var q := PhysicsRayQueryParameters3D.create(src_pos, target_pos)
+			q.collision_mask = 1
+			var excl: Array[RID] = [get_rid()]
+			if other is CollisionObject3D:
+				excl.append((other as CollisionObject3D).get_rid())
+			q.exclude = excl
+			if not space.intersect_ray(q).is_empty():
+				hit_strength = 0.0
+		if hit_strength > 0.01:
+			if other_mode == "uv":
+				uv_hit = maxf(uv_hit, hit_strength)
+			else:
+				beam_hit = maxf(beam_hit, hit_strength)
+
+	var ambient_charge := 0.0
+	if flashlight_mode == "lantern" and flashlight_is_on and flashlight_enabled_by_host and flashlight_energy > 0.05:
+		ambient_charge = maxf(ambient_charge, 0.28)
+	if global_position.y >= -0.5 and (global_position.z < -26.0 or absf(global_position.x) > 46.0):
+		ambient_charge = maxf(ambient_charge, 0.35)
+
+	var nearest_ghost_dist := INF
+	var chased_any := is_chased_by_pontianak
+	for grp in ["pontianak", "pocong"]:
+		for gn in get_tree().get_nodes_in_group(grp):
+			if not (gn is Node3D) or not is_instance_valid(gn):
+				continue
+			if gn.get("is_active") == false or not (gn as Node3D).visible:
+				continue
+			nearest_ghost_dist = minf(nearest_ghost_dist, global_position.distance_to((gn as Node3D).global_position))
+	var ghost_proximity := clampf(1.0 - (nearest_ghost_dist / 16.0), 0.0, 1.0)
+
+	if not is_multiplayer_authority():
+		if remote_talking_timer <= 0.05:
+			_cosmetic_voip_level = maxf(0.0, _cosmetic_voip_level - delta * 4.5)
+	var is_hiding_now := hide_mode != 0
+	var sanity_ratio := clampf(sanity / 100.0, 0.0, 1.0)
+
+	retro_skeleton.update_cosmetic_reactivity(
+		delta,
+		beam_hit,
+		uv_hit,
+		ambient_charge,
+		sanity_ratio,
+		ghost_proximity,
+		chased_any,
+		is_hiding_now,
+		life_state == LifeState.DOWNED,
+		move_speed,
+		crouching,
+		_cosmetic_voip_level
+	)

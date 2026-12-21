@@ -68,7 +68,11 @@ var _steering_wheel: Node3D = null
 var _car_wheels: Array[Node3D] = []
 var _headlight_l: SpotLight3D = null
 var _headlight_r: SpotLight3D = null
+var _taillight_l: SpotLight3D = null
+var _taillight_r: SpotLight3D = null
 var _headlight_bulb_mat: StandardMaterial3D = null
+var _taillight_mat: StandardMaterial3D = null
+var _fog_lens_mat: StandardMaterial3D = null
 var _warn_light_mat: StandardMaterial3D = null
 var _check_eng_mat: StandardMaterial3D = null
 var _batt_warn_mat: StandardMaterial3D = null
@@ -308,13 +312,13 @@ func _build_car() -> void:
 	var mat_engine := _make_mat(Color(0.12, 0.12, 0.13), 0.65, 0.45)
 	var mat_chrome := _make_mat(Color(0.76, 0.78, 0.82), 0.22, 0.90)
 	var mat_grille_dark := _make_mat(Color(0.025, 0.025, 0.03), 0.85, 0.12)
-	var mat_headlamp_glass := _make_mat(Color(0.82, 0.88, 0.94), 0.08, 0.15, Color.BLACK, 0.0, 0.24)
+	var mat_headlamp_glass := _make_mat(Color(0.82, 0.88, 0.94), 0.08, 0.15, Color.BLACK, 0.0, 0.14)
 	var mat_mirror_face := _make_mat(Color(0.58, 0.66, 0.74), 0.10, 0.92)
-	var mat_fog_lens := _make_mat(Color(0.84, 0.80, 0.68), 0.22, 0.10)
+	_fog_lens_mat = _make_mat(Color(0.96, 0.90, 0.72), 0.18, 0.05, Color(1.0, 0.88, 0.62), 2.0)
 	var mat_reverse_lens := _make_mat(Color(0.78, 0.80, 0.84), 0.24, 0.05)
 
-	_headlight_bulb_mat = _make_mat(Color(1.0, 0.93, 0.76), 0.2, 0.0, Color(1.0, 0.90, 0.68), 2.4)
-	var mat_taillight := _make_mat(Color(0.62, 0.06, 0.05), 0.3, 0.0, Color(0.55, 0.04, 0.04), 0.9)
+	_headlight_bulb_mat = _make_mat(Color(1.0, 0.96, 0.84), 0.15, 0.0, Color(1.0, 0.92, 0.72), 4.6)
+	_taillight_mat = _make_mat(Color(0.95, 0.08, 0.06), 0.20, 0.0, Color(1.0, 0.08, 0.05), 4.2)
 	_warn_light_mat = _make_mat(Color(0.32, 0.05, 0.05), 0.3, 0.0, Color.BLACK, 1.0)
 	_check_eng_mat = _make_mat(Color(0.30, 0.16, 0.03), 0.3, 0.0, Color.BLACK, 1.0)
 	_batt_warn_mat = _make_mat(Color(0.32, 0.04, 0.04), 0.3, 0.0, Color.BLACK, 1.0)
@@ -338,7 +342,7 @@ func _build_car() -> void:
 	_add_part(_car_root, Vector3(0.90, 0.014, 0.022), Vector3(0.0, 0.315, -2.112), mat_trim)
 	for fx in [-0.66, 0.66]:
 		_add_part(_car_root, Vector3(0.17, 0.085, 0.016), Vector3(fx, 0.30, -2.110), mat_trim)
-		_add_part(_car_root, Vector3(0.12, 0.055, 0.010), Vector3(fx, 0.30, -2.116), mat_fog_lens)
+		_add_part(_car_root, Vector3(0.12, 0.055, 0.010), Vector3(fx, 0.30, -2.116), _fog_lens_mat)
 	_add_part(_car_root, Vector3(0.44, 0.095, 0.014), Vector3(0.0, 0.365, -2.118), mat_trim)
 	var front_plate := Label3D.new()
 	front_plate.text = "WJA 4718"
@@ -541,28 +545,51 @@ func _build_car() -> void:
 		_add_part(_car_root, Vector3(0.29, 0.165, 0.014), Vector3(hx, 0.625, -2.004), mat_chrome)
 		_add_part(_car_root, Vector3(0.13, 0.12, 0.014), Vector3(hx + s_hx * 0.065, 0.625, -2.014), _headlight_bulb_mat)
 		_add_part(_car_root, Vector3(0.10, 0.10, 0.014), Vector3(hx - s_hx * 0.075, 0.625, -2.014), _headlight_bulb_mat)
-		_add_part(_car_root, Vector3(0.30, 0.175, 0.008), Vector3(hx, 0.625, -2.026), mat_headlamp_glass)
+		var hl_glass := _add_part(_car_root, Vector3(0.30, 0.175, 0.008), Vector3(hx, 0.625, -2.026), mat_headlamp_glass)
+		hl_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_headlight_l = SpotLight3D.new()
 	_headlight_l.position = Vector3(-0.58, 0.625, -2.08)
+	_headlight_l.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
 	_headlight_l.light_color = Color(1.0, 0.93, 0.78)
-	_headlight_l.light_energy = 5.5
-	_headlight_l.spot_range = 42.0
-	_headlight_l.spot_angle = 36.0
+	_headlight_l.light_energy = 7.5
+	_headlight_l.spot_range = 48.0
+	_headlight_l.spot_angle = 44.0
+	_headlight_l.spot_attenuation = 0.85
 	_car_root.add_child(_headlight_l)
 	_headlight_r = SpotLight3D.new()
 	_headlight_r.position = Vector3(0.58, 0.625, -2.08)
+	_headlight_r.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
 	_headlight_r.light_color = Color(1.0, 0.93, 0.78)
-	_headlight_r.light_energy = 5.5
-	_headlight_r.spot_range = 42.0
-	_headlight_r.spot_angle = 36.0
+	_headlight_r.light_energy = 7.5
+	_headlight_r.spot_range = 48.0
+	_headlight_r.spot_angle = 44.0
+	_headlight_r.spot_attenuation = 0.85
 	_car_root.add_child(_headlight_r)
 
-	# Taillight clusters (housing, red lens, white reverse lens)
+	# Taillight clusters (housing, red lens, white reverse lens) & rear red SpotLight3Ds
 	for tx in [-0.64, 0.64]:
 		var s_tx := signf(tx)
 		_add_part(_car_root, Vector3(0.42, 0.15, 0.03), Vector3(tx, 0.66, 2.045), mat_trim)
-		_add_part(_car_root, Vector3(0.25, 0.12, 0.018), Vector3(tx + s_tx * 0.04, 0.66, 2.060), mat_taillight)
+		_add_part(_car_root, Vector3(0.28, 0.13, 0.022), Vector3(tx + s_tx * 0.04, 0.66, 2.062), _taillight_mat)
 		_add_part(_car_root, Vector3(0.11, 0.11, 0.018), Vector3(tx - s_tx * 0.15, 0.66, 2.060), mat_reverse_lens)
+	_taillight_l = SpotLight3D.new()
+	_taillight_l.position = Vector3(-0.64, 0.66, 2.12)
+	_taillight_l.rotation_degrees = Vector3(-14.0, 180.0, 0.0)
+	_taillight_l.light_color = Color(1.0, 0.10, 0.06)
+	_taillight_l.light_energy = 3.2
+	_taillight_l.spot_range = 9.5
+	_taillight_l.spot_angle = 60.0
+	_taillight_l.shadow_enabled = false
+	_car_root.add_child(_taillight_l)
+	_taillight_r = SpotLight3D.new()
+	_taillight_r.position = Vector3(0.64, 0.66, 2.12)
+	_taillight_r.rotation_degrees = Vector3(-14.0, 180.0, 0.0)
+	_taillight_r.light_color = Color(1.0, 0.10, 0.06)
+	_taillight_r.light_energy = 3.2
+	_taillight_r.spot_range = 9.5
+	_taillight_r.spot_angle = 60.0
+	_taillight_r.shadow_enabled = false
+	_car_root.add_child(_taillight_r)
 
 	# 4 Amber Hazard Blinker Corners (wrap-around front fender corners + rear corners) & 4 Corner OmniLights
 	var haz_specs := [
@@ -1202,14 +1229,19 @@ func _update_act1_car_drive(t: float, delta: float) -> void:
 	if _temp_needle:
 		_temp_needle.rotation_degrees.z = lerpf(62.0, -62.0, temp_norm)
 
-	# Headlights steady -> violent electrical flicker on blowout -> dead
-	var hl_energy := 5.5
+	# Headlights & taillights steady -> flicker on blowout -> remain lit on battery low-beam once stopped
+	var hl_energy := 7.5
+	var tl_energy := 3.2
 	if t >= 6.2 and t < 7.6:
 		var f_wave := sin(t * 42.0) * cos(t * 27.0)
-		hl_energy = 0.15 if (f_wave > 0.05 or jerk_sum > 0.40) else 3.8
+		var dip := (f_wave > 0.05 or jerk_sum > 0.40)
+		hl_energy = 1.6 if dip else 6.2
+		tl_energy = 1.2 if dip else 3.2
 	elif t >= 7.6:
-		hl_energy = 0.0
+		hl_energy = 4.8
+		tl_energy = 3.2
 	_set_headlights(hl_energy)
+	_set_taillights(tl_energy)
 
 	# Dashboard red warning lamps & hazard blinkers once stopped; thick black smoke pours out after blowout
 	var warn_on := t >= 6.2 and fmod(t * 3.0, 1.0) < 0.62
@@ -1230,37 +1262,58 @@ func _update_act1_car_drive(t: float, delta: float) -> void:
 		else:
 			_engine_player.stop()
 
-	# Mutual turning animation (2.6s - 6.0s): seated players actively turn head & upper torso toward each other
-	var turn_env := smoothstep(2.6, 3.55, t) * (1.0 - smoothstep(5.05, 6.0, t))
+	# Pre-breakdown (t < 6.20s): everyone watches the road ahead.
+	# Engine blowout & jolts (6.20s - 8.05s): forward/downward reaction toward smoking hood & gauges.
+	# Post-breakdown (t >= 8.05s): staggered mutual look across the cabin after the engine blows up.
 	var target_yaws: Array[float] = [
-		deg_to_rad(70.0),                                   # Seat 0 (Driver) turns LEFT toward Seat 1
-		deg_to_rad(-72.0),                                  # Seat 1 (Front Pass) turns RIGHT toward Seat 0
-		deg_to_rad(60.0 if _squad_members.size() >= 4 else 32.0),  # Seat 2 (Rear Right) turns toward Seat 3 / front
-		deg_to_rad(-60.0),                                  # Seat 3 (Rear Left) turns RIGHT toward Seat 2
+		deg_to_rad(68.0),                                            # Seat 0 (Driver) turns LEFT toward Seat 1
+		deg_to_rad(-70.0),                                           # Seat 1 (Front Pass) turns RIGHT toward Seat 0
+		deg_to_rad(58.0 if _squad_members.size() >= 4 else 32.0),    # Seat 2 (Rear Right) turns toward Seat 3 / front
+		deg_to_rad(-58.0),                                           # Seat 3 (Rear Left) turns RIGHT toward Seat 2
 	]
 
-	var base_yaw := 0.0
+	var local_start_t := 8.05 + float(_local_seat_idx) * 0.14
+	var base_yaw := sin(t * 0.65 + float(_local_seat_idx) * 1.1) * deg_to_rad(2.2)
 	var base_pitch := -0.04
-	if t >= 2.6 and t < 6.0:
+	if t >= 6.20 and t < 8.05:
+		base_yaw = sin(t * 2.1) * deg_to_rad(5.0)
+		base_pitch = -0.06 - jerk_sum * deg_to_rad(6.0)
+	elif t >= 8.05:
 		if _squad_members.size() > 1:
-			base_yaw = turn_env * target_yaws[clampi(_local_seat_idx, 0, 3)]
-	elif t >= 6.0:
-		base_yaw = sin(t * 2.1) * deg_to_rad(6.0)
-		base_pitch -= jerk_sum * deg_to_rad(5.5)
+			var local_turn := smoothstep(local_start_t, local_start_t + 0.85, t)
+			base_yaw = local_turn * target_yaws[clampi(_local_seat_idx, 0, 3)]
+			base_pitch = lerpf(-0.06, -0.02, local_turn)
+		else:
+			var solo_glance := smoothstep(8.35, 9.25, t)
+			base_yaw = solo_glance * deg_to_rad(28.0)
+			base_pitch = lerpf(-0.10, -0.03, solo_glance)
 
 	var total_yaw := base_yaw + _user_yaw
 	var total_pitch := clampf(base_pitch + _user_pitch, deg_to_rad(-28.0), deg_to_rad(26.0))
 
-	# Update all seated squad skeletons so teammates visibly turn to look back at each other
+	# Update all seated squad skeletons so teammates visibly turn toward each other after the engine blows
 	for i in range(_car_actors.size()):
 		var actor := _car_actors[i]
 		if not is_instance_valid(actor):
 			continue
-		var peer_turn := turn_env * target_yaws[clampi(i, 0, 3)] if _squad_members.size() > 1 else 0.0
-		var yaw_i := total_yaw if i == _local_seat_idx else peer_turn
-		var pitch_i := total_pitch if i == _local_seat_idx else (-0.03 - jerk_sum * deg_to_rad(6.0))
+		var peer_yaw := sin(t * 0.65 + float(i) * 1.1) * deg_to_rad(2.5)
+		var peer_pitch := -0.04
+		if t >= 6.20 and t < 8.05:
+			peer_yaw = sin(t * 2.4 + float(i)) * deg_to_rad(5.0)
+			peer_pitch = -0.07 - jerk_sum * deg_to_rad(6.0)
+		elif t >= 8.05:
+			if _squad_members.size() > 1:
+				var seat_start := 8.05 + float(i) * 0.14
+				var seat_turn := smoothstep(seat_start, seat_start + 0.85, t)
+				peer_yaw = seat_turn * target_yaws[clampi(i, 0, 3)]
+				peer_pitch = -0.03
+			else:
+				peer_yaw = 0.0
+		var yaw_i := total_yaw if i == _local_seat_idx else peer_yaw
+		var pitch_i := total_pitch if i == _local_seat_idx else peer_pitch
 		actor.set_head_visible(i != _local_seat_idx)
-		actor.apply_seated_pose(i == 0, steer_rad, yaw_i, pitch_i, delta, t + float(i) * 0.7)
+		var anim_dt := 0.0 if t <= 0.05 else delta
+		actor.apply_seated_pose(i == 0, steer_rad, yaw_i, pitch_i, anim_dt, t + float(i) * 0.7)
 
 	# Place First-Person Camera cleanly at the local player's seat inside the moving car (with physical head-whip on jerks)
 	var eye_local := SEAT_EYE_LOCAL[clampi(_local_seat_idx, 0, 3)] + Vector3(sin(t * 36.0) * jerk_sum * 0.015, -jerk_sum * 0.025, -jerk_sum * 0.075)
@@ -1296,7 +1349,8 @@ func _update_act2_breakdown(t: float, delta: float) -> void:
 	_car_root.rotation_degrees = Vector3(0.0, -82.0, 0.0)
 	_car_hood_pivot.rotation.x = deg_to_rad(46.0)
 	_hood_prop_rod.visible = true
-	_set_headlights(0.0)
+	_set_headlights(4.8)
+	_set_taillights(3.2)
 	_set_warning_lamp(true)
 	_update_hazards(true, t)
 	_update_smoke_plume(true, 1.0, t)
@@ -1311,14 +1365,23 @@ func _update_act2_breakdown(t: float, delta: float) -> void:
 		_world_env_ref.fog_density = 0.0032
 	_set_distant_beacon(6.5)
 
-	# Squad standing around the smoking hood / road shoulder looking at the engine, then down the 100m path
+	# Squad gathers around the smoking open engine bay, then reacts in staggered head-first turns with footsteps toward the lit house
 	var stand_spots: Array[Vector3] = [
-		Vector3(10.35, 0.14, -123.35),  # Host by front right fender near open hood
-		Vector3(10.10, 0.14, -124.55),  # Front passenger on front-left of engine bay
-		Vector3(10.65, 0.14, -122.05),  # Rear right passenger clearly beside host on shoulder
-		Vector3(8.65, 0.14, -125.05),   # Rear left passenger observing beside front fender
+		Vector3(10.35, 0.14, -123.35),
+		Vector3(10.15, 0.14, -124.45),
+		Vector3(10.75, 0.14, -122.25),
+		Vector3(9.45, 0.14, -125.15),
 	]
+	var driveway_spots: Array[Vector3] = [
+		Vector3(10.95, 0.14, -122.35),
+		Vector3(10.65, 0.14, -123.60),
+		Vector3(11.35, 0.14, -121.35),
+		Vector3(10.20, 0.14, -124.65),
+	]
+	var react_times: Array[float] = [14.40, 14.95, 15.35, 15.70]
+	var engine_pt := Vector3(9.1, 0.95, -123.6)
 	var house_look_pt := Vector3(16.0, 2.5, -24.0)
+
 	for i in range(_walk_actors.size()):
 		var skel := _walk_actors[i]
 		if not is_instance_valid(skel):
@@ -1326,44 +1389,72 @@ func _update_act2_breakdown(t: float, delta: float) -> void:
 		skel.visible = true
 		if skel.has_method("set_head_visible"):
 			skel.set_head_visible(true)
-		var sp := stand_spots[clampi(i, 0, 3)]
-		skel.global_position = sp
-		# Look at open engine bay early (t < 15.0), then turn down the 100m driveway toward the distant house
-		var look_tgt: Vector3 = Vector3(9.1, 0.95, -123.6) if t < 15.0 else house_look_pt
-		var flat_dir := Vector3(look_tgt.x - sp.x, 0.0, look_tgt.z - sp.z).normalized()
-		if flat_dir.length_squared() > 0.001:
-			var tgt_yaw := atan2(-flat_dir.x, -flat_dir.z)
-			skel.rotation.y = lerp_angle(skel.rotation.y, tgt_yaw, clampf(delta * 6.0, 0.0, 1.0))
+
+		var ci := clampi(i, 0, 3)
+		var sp := stand_spots[ci]
+		var dp := driveway_spots[ci]
+		var car_dir := Vector3(engine_pt.x - sp.x, 0.0, engine_pt.z - sp.z).normalized()
+		var house_dir := Vector3(house_look_pt.x - dp.x, 0.0, house_look_pt.z - dp.z).normalized()
+		var car_yaw := atan2(-car_dir.x, -car_dir.z)
+		var house_yaw := atan2(-house_dir.x, -house_dir.z)
+		var yaw_delta := angle_difference(car_yaw, house_yaw)
+
+		var rt := t - react_times[ci]
+		var is_stepping := false
+		var look_yaw := 0.0
+		var chest_yaw := 0.0
+		var look_pitch := deg_to_rad(-18.0)
+		var point_w := 0.0
+
+		if rt <= 0.0:
+			skel.global_position = sp
+			skel.rotation.y = car_yaw
+			look_yaw = sin(t * 0.9 + float(i) * 1.4) * deg_to_rad(6.0)
+		else:
+			var head_lead_u := smoothstep(0.0, 0.55, rt)
+			var step_u := smoothstep(0.38, 1.55, rt)
+			skel.global_position = sp.lerp(dp, step_u)
+			skel.rotation.y = car_yaw + yaw_delta * step_u
+			var rem_angle := clampf(yaw_delta * (head_lead_u - step_u), deg_to_rad(-82.0), deg_to_rad(82.0))
+			chest_yaw = clampf(rem_angle * 0.28, deg_to_rad(-24.0), deg_to_rad(24.0))
+			look_yaw = rem_angle
+			look_pitch = lerpf(deg_to_rad(-18.0), deg_to_rad(3.0), head_lead_u)
+			is_stepping = rt >= 0.38 and rt <= 1.58
+			if i == 0:
+				point_w = smoothstep(0.55, 1.05, rt) * (1.0 - smoothstep(2.35, 2.95, rt))
+
 		if skel.has_method("update_pose"):
-			skel.update_pose(0.0, false, false, delta, false, "", false, 0.0, false, 0.0, 2, 1.0)
+			skel.update_pose(1.05 if is_stepping else 0.0, is_stepping, false, delta, false, "", false, 0.0, false, 0.0, 2, 1.0)
+		if skel.has_method("apply_cutscene_look_and_gesture"):
+			skel.apply_cutscene_look_and_gesture(look_yaw, look_pitch, chest_yaw, point_w, delta)
 		if i < _walk_lights.size() and is_instance_valid(_walk_lights[i]):
 			_walk_lights[i].visible = false
 
 	# Two-beat Act 2 framing:
-	# Beat 2A (11.5 - 15.2s): Front-3/4 shot facing the squad clearly as they inspect the smoking open hood
-	# Beat 2B (15.2 - 19.5s): Pan & dolly around as they notice the lit house down the 100m driveway
+	# Beat 2A (11.5 - 14.8s): Front-3/4 shot facing the squad clearly as they inspect the smoking open hood
+	# Beat 2B (14.8 - 19.5s): Sweep cleanly behind their North-side shoulders as they spot the lit house down the 100m driveway
 	var cam_pos: Vector3
 	var look_target: Vector3
 	var cam_fov: float
-	if t < ACT1_END + 3.7:
-		var u2a := clampf((t - ACT1_END) / 3.7, 0.0, 1.0)
+	if t < ACT1_END + 3.3:
+		var u2a := clampf((t - ACT1_END) / 3.3, 0.0, 1.0)
 		var s2a := u2a * u2a * (3.0 - 2.0 * u2a)
-		cam_pos = Vector3(lerpf(13.1, 13.3, s2a), lerpf(1.72, 1.78, s2a), lerpf(-126.3, -124.8, s2a))
-		look_target = Vector3(9.4, 1.18, -123.5)
+		cam_pos = Vector3(lerpf(13.1, 13.2, s2a), lerpf(1.72, 1.76, s2a), lerpf(-126.3, -125.2, s2a))
+		look_target = Vector3(9.5, 1.15, -123.6)
 		cam_fov = 52.0
 	else:
-		var u2b := clampf((t - (ACT1_END + 3.7)) / (ACT2_END - (ACT1_END + 3.7)), 0.0, 1.0)
+		var u2b := clampf((t - (ACT1_END + 3.3)) / (ACT2_END - (ACT1_END + 3.3)), 0.0, 1.0)
 		var s2b := u2b * u2b * (3.0 - 2.0 * u2b)
-		cam_pos = Vector3(lerpf(13.3, 11.8, s2b), lerpf(1.78, 2.15, s2b), lerpf(-124.8, -120.8, s2b))
-		look_target = Vector3(lerpf(9.4, 16.0, s2b), lerpf(1.18, 2.8, s2b), lerpf(-123.5, -24.0, s2b))
-		cam_fov = lerpf(52.0, 46.0, s2b)
+		cam_pos = Vector3(lerpf(13.2, 11.2, s2b), lerpf(1.76, 2.05, s2b), lerpf(-125.2, -126.4, s2b))
+		look_target = Vector3(lerpf(9.5, 16.0, s2b), lerpf(1.15, 2.8, s2b), lerpf(-123.6, -24.0, s2b))
+		cam_fov = lerpf(52.0, 45.0, s2b)
 	_cam.global_position = cam_pos
 	_cam.look_at(look_target, Vector3.UP)
 	_cam.fov = cam_fov
 	_fp_torch.light_energy = 0.0
 
 	if _caption_label:
-		if t < ACT1_END + 3.9:
+		if t < ACT1_END + 3.5:
 			_caption_label.text = "The engine is dead. No signal, no passing cars... nothing out here."
 		elif t < ACT2_END - 0.6:
 			_caption_label.text = "Wait. Down that side road... there is a house with its lights still on."
@@ -1375,6 +1466,8 @@ func _update_act3_walk_and_gate(t: float, delta: float) -> void:
 	if _seat_tag_label:
 		_seat_tag_label.text = "DRIVEWAY // FRONT GATE"
 	_car_root.visible = false
+	_set_headlights(0.0)
+	_set_taillights(0.0)
 	_set_pocong_visible(false)
 	_update_hazards(false, t)
 	_update_smoke_plume(false, 0.0, t)
@@ -1691,7 +1784,27 @@ func _set_headlights(energy: float) -> void:
 		_headlight_r.light_energy = energy
 		_headlight_r.visible = vis
 	if _headlight_bulb_mat:
-		_headlight_bulb_mat.emission_energy_multiplier = 2.4 if energy > 1.0 else (0.4 if energy > 0.1 else 0.0)
+		_headlight_bulb_mat.emission_enabled = vis
+		_headlight_bulb_mat.emission = Color(1.0, 0.92, 0.72) if vis else Color.BLACK
+		_headlight_bulb_mat.emission_energy_multiplier = 4.6 if energy > 2.5 else (1.8 if energy > 0.1 else 0.0)
+	if _fog_lens_mat:
+		_fog_lens_mat.emission_enabled = vis
+		_fog_lens_mat.emission = Color(1.0, 0.88, 0.62) if vis else Color.BLACK
+		_fog_lens_mat.emission_energy_multiplier = 2.0 if energy > 2.5 else (0.7 if energy > 0.1 else 0.0)
+
+
+func _set_taillights(energy: float) -> void:
+	var vis := energy > 0.01
+	if _taillight_l:
+		_taillight_l.light_energy = energy
+		_taillight_l.visible = vis
+	if _taillight_r:
+		_taillight_r.light_energy = energy
+		_taillight_r.visible = vis
+	if _taillight_mat:
+		_taillight_mat.emission_enabled = vis
+		_taillight_mat.emission = Color(1.0, 0.08, 0.05) if vis else Color.BLACK
+		_taillight_mat.emission_energy_multiplier = 4.2 if energy > 1.0 else (1.6 if energy > 0.1 else 0.0)
 
 
 func _set_warning_lamp(on: bool) -> void:

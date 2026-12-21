@@ -84,10 +84,10 @@ transform = Transform3D(0.073326595, 0, 0.99730796, 0, 1, 0, -0.99730796, 0, 0.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.2, 0.64, 17.618986)
 
 [node name="ShowerHead" parent="HouseFurniture/Room4_Bathroom" parent_id_path=PackedInt32Array(1567915510, 1403903484) index="2" unique_id=773399400]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -6.7744737, 0.64, 12.641333)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -6.71, 0.64, 12.641333)
 
 [node name="ShoeRack" parent="HouseFurniture/Room6_LivingRoom" parent_id_path=PackedInt32Array(1567915510, 1344312285) index="0" unique_id=729977899]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.514185, 0.64, -2.2)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.514185, 0.66, -2.2)
 
 [node name="TVConsole" parent="HouseFurniture/Room6_LivingRoom" parent_id_path=PackedInt32Array(1567915510, 1344312285) index="2" unique_id=1811140334]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.267722, 1.7367997, 8.074987)
@@ -126,7 +126,7 @@ transform = Transform3D(-0.99999964, 0, -0.0008228698, 0, 1, 0, 0.0008228698, 0,
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 19.739786, 0.64, 22.317)
 
 [node name="WashBasin" parent="HouseFurniture/Room14_SmallToilet" parent_id_path=PackedInt32Array(1567915510, 1527723738) index="1" unique_id=1697825101]
-transform = Transform3D(0.014214947, 0, 0.99989897, 0, 1, 0, -0.99989897, 0, 0.014214947, 18.21739, 0.64, 18.99388)
+transform = Transform3D(0.014214947, 0, 0.99989897, 0, 1, 0, -0.99989897, 0, 0.014214947, 18.25, 0.64, 18.99388)
 
 [node name="Refrigerator" parent="HouseFurniture/Room16_Kitchen" parent_id_path=PackedInt32Array(1567915510, 702051113) index="4" unique_id=42965190]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31.450798, 0.64, 14.813105)

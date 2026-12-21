@@ -446,40 +446,6 @@ func _style_bw_button(btn: Button, primary_inverted: bool = false) -> void:
 		btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
 
 
-func _add_corner_brackets(target: Control, arm_len: float = 16.0, thick: float = 2.0, col: Color = Color(0.96, 0.96, 0.96, 0.92)) -> void:
-	if not target or target.get_node_or_null("CornerBracketsOverlay") != null:
-		return
-	var holder := Control.new()
-	holder.name = "CornerBracketsOverlay"
-	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	target.add_child(holder)
-
-	var specs: Array = [
-		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": arm_len, "b": thick},
-		{"ax": 0.0, "ay": 0.0, "l": 0.0, "t": 0.0, "r": thick, "b": arm_len},
-		{"ax": 1.0, "ay": 0.0, "l": -arm_len, "t": 0.0, "r": 0.0, "b": thick},
-		{"ax": 1.0, "ay": 0.0, "l": -thick, "t": 0.0, "r": 0.0, "b": arm_len},
-		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -thick, "r": arm_len, "b": 0.0},
-		{"ax": 0.0, "ay": 1.0, "l": 0.0, "t": -arm_len, "r": thick, "b": 0.0},
-		{"ax": 1.0, "ay": 1.0, "l": -arm_len, "t": -thick, "r": 0.0, "b": 0.0},
-		{"ax": 1.0, "ay": 1.0, "l": -thick, "t": -arm_len, "r": 0.0, "b": 0.0},
-	]
-	for s in specs:
-		var cr := ColorRect.new()
-		cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cr.color = col
-		cr.anchor_left = float(s["ax"])
-		cr.anchor_right = float(s["ax"])
-		cr.anchor_top = float(s["ay"])
-		cr.anchor_bottom = float(s["ay"])
-		cr.offset_left = float(s["l"])
-		cr.offset_top = float(s["t"])
-		cr.offset_right = float(s["r"])
-		cr.offset_bottom = float(s["b"])
-		holder.add_child(cr)
-
-
 func _apply_bw_hud_modal_theme() -> void:
 	if not options_modal:
 		return
@@ -489,7 +455,6 @@ func _apply_bw_hud_modal_theme() -> void:
 	panel_sb.set_border_width_all(1)
 	panel_sb.set_corner_radius_all(0)
 	options_modal.add_theme_stylebox_override("panel", panel_sb)
-	_add_corner_brackets(options_modal, 16.0, 2.0, Color(0.96, 0.96, 0.96, 0.92))
 
 	var underline := options_modal.get_node_or_null("Underline") as ColorRect
 	if underline:
@@ -824,8 +789,6 @@ func _build_disconnect_confirm_modal() -> void:
 	_style_bw_button(_disconnect_confirm_btn, true)
 	_disconnect_confirm_btn.pressed.connect(_on_confirm_disconnect_pressed)
 	btn_row.add_child(_disconnect_confirm_btn)
-
-	_add_corner_brackets(_disconnect_confirm_panel, 16.0, 2.0, Color(0.96, 0.96, 0.96, 0.94))
 
 
 func open_disconnect_confirm_modal() -> void:

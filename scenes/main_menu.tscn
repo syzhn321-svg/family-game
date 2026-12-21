@@ -948,7 +948,7 @@ text = "Crosshair:"
 
 [node name="CrosshairCheck" type="CheckBox" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox/CrosshairBox" unique_id=314587344]
 layout_mode = 2
-button_pressed = true
+button_pressed = false
 text = "Show Center Dot"
 
 [node name="MobileSection" type="VBoxContainer" parent="CenterContainer/VBoxContainer/OptionsPanel/OptionsScroll/OptionsVBox" unique_id=987654350]

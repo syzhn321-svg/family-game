@@ -15,6 +15,7 @@ const INTRO_CUTSCENE_SCRIPT := preload("res://scripts/intro_cutscene.gd")
 const FLASHLIGHT_PICKUP_SCRIPT := preload("res://scripts/flashlight_pickup.gd")
 const SANITY_PILLS_PICKUP_SCRIPT := preload("res://scripts/sanity_pills_pickup.gd")
 const WORLD_ITEM_PICKUP_SCRIPT := preload("res://scripts/world_item_pickup.gd")
+const DROPPED_ITEM_PHYSICS_SCRIPT := preload("res://scripts/dropped_item_physics.gd")
 const RETRO_VHS_SHADER := preload("res://shaders/retro_vhs.gdshader")
 
 signal enemy_revealed_changed(revealed: bool, reason: String)
@@ -33,40 +34,49 @@ const CELLAR_PICKUP_POINTS: Array[Vector3] = [
 	Vector3(7.85, -3.20, 16.15),  # Inside Cell 4 beside CellDoor_4
 ]
 
-const SANITY_PILLS_POINTS: Array[Vector3] = [
-	Vector3(5.90, -3.20, 14.20),  # Basement Cellar central corridor
-	Vector3(-3.30, 0.64, 0.90),   # Room 2 Bathroom near wash basin
-	Vector3(-1.95, 1.19, -7.50),  # Room 1 Master Bedroom Nightstand
-	Vector3(23.20, 1.54, 5.20),   # Room 10 Dining Room Sideboard
-	Vector3(13.50, 1.40, 20.40),  # Room 12 Bedroom Study Desk
-	Vector3(38.10, 1.54, 17.50),  # Room 16 Kitchen Counter
+const SANITY_PILLS_COUNT: int = 6
+
+const INDOOR_TABLE_SPECS: Array[Dictionary] = [
+	{"root": "HouseFurniture", "path": "Room1_MasterBedroom/VanityTable", "offset": Vector3(0.34, 0.72, 0.06)},
+	{"root": "HouseFurniture", "path": "Room1_MasterBedroom/VanityTable", "offset": Vector3(-0.32, 0.72, 0.06)},
+	{"root": "HouseFurniture", "path": "Room5_11_BedroomSuite/StudyDesk", "offset": Vector3(0.38, 0.75, 0.04)},
+	{"root": "HouseFurniture", "path": "Room5_11_BedroomSuite/StudyDesk", "offset": Vector3(-0.32, 0.75, 0.04)},
+	{"root": "HouseFurniture", "path": "Room7_GuestLivingRoom/GuestCoffeeTable_7", "offset": Vector3(0.0, 0.42, 0.0)},
+	{"root": "HouseFurniture", "path": "Room8_GuestLivingRoom/GuestCoffeeTable_8", "offset": Vector3(0.0, 0.45, 0.0)},
+	{"root": "HouseFurniture", "path": "Room9_GuestLivingRoom/SofaSideTable_9", "offset": Vector3(0.0, 0.55, 0.0)},
+	{"root": "HouseFurniture", "path": "Room10_DiningRoom/CenterWallTabletop", "offset": Vector3(0.0, 0.90, -1.35)},
+	{"root": "HouseFurniture", "path": "Room10_DiningRoom/CenterWallTabletop", "offset": Vector3(0.0, 0.90, 1.35)},
+	{"root": "HouseFurniture", "path": "Room10_DiningRoom/CircularDiningTable", "offset": Vector3(0.0, 0.78, 0.0)},
+	{"root": "HouseFurniture", "path": "Room12_Bedroom/StudyDesk", "offset": Vector3(-0.38, 0.75, 0.04)},
+	{"root": "HouseFurniture", "path": "Room12_Bedroom/StudyDesk", "offset": Vector3(0.32, 0.75, 0.04)},
+	{"root": "HouseFurniture", "path": "Room15_Bedroom/Nightstand_15_Left", "offset": Vector3(0.0, 0.55, 0.0)},
+	{"root": "HouseFurniture", "path": "Room15_Bedroom/Nightstand_15_Right", "offset": Vector3(0.0, 0.55, 0.0)},
+	{"root": "HouseFurniture", "path": "Room16_Kitchen/KitchenCounter_Main", "offset": Vector3(0.0, 0.90, -2.05)},
+	{"root": "HouseFurniture", "path": "Room16_Kitchen/KitchenCounter_Main", "offset": Vector3(0.0, 0.90, 0.0)},
+	{"root": "InteriorMazeFurnishings", "path": "Room6_Furnishings/Rm6_HallConsole_North", "offset": Vector3(0.42, 0.86, 0.02)},
+	{"root": "InteriorMazeFurnishings", "path": "Room6_Furnishings/Rm6_LivingCoffeeTable", "offset": Vector3(0.0, 0.44, 0.0)},
+	{"root": "InteriorMazeFurnishings", "path": "Room6_Furnishings/Rm6_HallConsole_South", "offset": Vector3(0.0, 0.88, 0.02)},
+	{"root": "InteriorMazeFurnishings", "path": "Rooms789_GuestParlorFurnishings/Rm8_ParlorCredenza", "offset": Vector3(0.42, 0.90, 0.02)},
+	{"root": "InteriorMazeFurnishings", "path": "Rooms1016_DiningKitchenFurnishings/Rm10_SouthHallConsole", "offset": Vector3(0.55, 0.88, 0.02)},
+	{"root": "InteriorMazeFurnishings", "path": "Rooms1016_DiningKitchenFurnishings/Rm16_KitchenIsland", "offset": Vector3(0.0, 0.90, -0.45)},
+	{"root": "InteriorMazeFurnishings", "path": "Rooms1016_DiningKitchenFurnishings/Rm16_KitchenIsland", "offset": Vector3(0.0, 0.90, 0.45)},
+	{"root": "InteriorMazeFurnishings", "path": "Bedroom_Furnishings/Rm3_Dresser_South", "offset": Vector3(0.0, 0.95, 0.02)},
+	{"root": "InteriorMazeFurnishings", "path": "Bedroom_Furnishings/Rm15_Dresser_West", "offset": Vector3(0.38, 1.05, 0.02)},
 ]
 
-const HOUSE_ITEM_SPAWN_POINTS: Array[Vector3] = [
-	Vector3(-3.00, 0.02, -5.50),  # Room 1 Master Bedroom
-	Vector3(-4.50, 0.02, -8.80),  # Room 1 Master Bedroom NW
-	Vector3(-4.50, 0.02, 2.20),   # Room 2 Bathroom
-	Vector3(-5.20, 0.02, 8.20),   # Room 3 Bedroom
-	Vector3(-4.60, 0.02, 13.80),  # Room 4 Bathroom
-	Vector3(1.20, 0.02, 19.80),   # Room 5/11 Suite
-	Vector3(6.80, 0.02, -7.20),   # Room 6 Living Room NW
-	Vector3(10.50, 0.02, 2.50),   # Room 6 Living Room Center
-	Vector3(6.50, 0.02, 11.20),   # Central Hallway
-	Vector3(12.20, 0.02, 18.80),  # Room 12 Bedroom
-	Vector3(24.50, 0.02, 17.20),  # Room 15 Bedroom
-	Vector3(35.20, 0.02, 18.50),  # Room 16 Kitchen
-	Vector3(21.50, 0.02, -7.20),  # Room 7 Guest Living
-	Vector3(31.50, 0.02, -7.50),  # Room 8 Guest Living
-	Vector3(32.50, 0.02, -13.20), # Room 9 Guest Bay
-	Vector3(11.50, 5.02, 6.50),   # House Attic
+const GARAGE_TABLE_SPECS: Array[Dictionary] = [
+	{"root": "HouseFurniture", "path": "Exterior_RoofedGarage/GarageWorkbench", "offset": Vector3(0.0, 0.90, 0.35)},
 ]
 
-const YARD_ITEM_SPAWN_POINTS: Array[Vector3] = [
-	Vector3(47.25, 0.92, -14.50), # Roofed Garage Workbench
-	Vector3(46.20, 0.02, -6.20),  # Roofed Garage South Walkway
-	Vector3(33.20, 0.08, 28.50),  # Tall Animal Barn Stall 1
-	Vector3(41.60, 0.08, 29.80),  # Tall Animal Barn Stall 3
-	Vector3(14.50, 0.02, -15.50), # Front Porch
+const BARN_PEN_SPECS: Array[Dictionary] = [
+	{"root": "RaisedAnimalBarn", "path": "Cage_Left_1", "offset": Vector3(40.08, 2.32, 27.64)},
+	{"root": "RaisedAnimalBarn", "path": "Cage_Left_2", "offset": Vector3(42.28, 2.32, 27.64)},
+	{"root": "RaisedAnimalBarn", "path": "Cage_Left_3", "offset": Vector3(44.48, 2.32, 27.64)},
+	{"root": "RaisedAnimalBarn", "path": "Cage_Right_1", "offset": Vector3(40.08, 2.32, 31.46)},
+	{"root": "RaisedAnimalBarn", "path": "Cage_Right_2", "offset": Vector3(42.28, 2.32, 31.46)},
+	{"root": "RaisedAnimalBarn", "path": "Cage_Right_3", "offset": Vector3(44.48, 2.32, 31.46)},
+	{"root": "RaisedAnimalBarn", "path": "EndPen_Combined", "offset": Vector3(47.40, 2.32, 27.65)},
+	{"root": "RaisedAnimalBarn", "path": "EndPen_Combined", "offset": Vector3(47.40, 2.32, 31.45)},
 ]
 
 const ESCAPE_ITEM_LABELS := {
@@ -85,6 +95,7 @@ const ESCAPE_ITEM_LABELS := {
 	"petrol_can": "Petrol Can",
 	"air_gun": "Air Gun",
 	"car_key": "Car Key",
+	"well_crank": "Well Crank",
 }
 
 const FRONT_ESCAPE_Z: float = -121.0
@@ -117,6 +128,8 @@ var _is_exiting_scene: bool = false
 var _escape_item_entries: Array = []
 var _container_item_map: Dictionary = {}
 var _well_item_id: String = ""
+var _sanity_pills_entries: Array = []
+var _sanity_pills_container_ids: Array[String] = []
 var _escaped_peers: Dictionary = {}
 var _extraction_active: bool = false
 var _extraction_remaining: float = 0.0
@@ -131,7 +144,7 @@ var _victory_layer: CanvasLayer = null
 
 func _ready() -> void:
 	# Clean up any previous editor preview children if reopening/reloading
-	for old_name in ["HouseEnvironment", "HouseDoors", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot", "GarageCar", "StoneWellCrank"]:
+	for old_name in ["HouseEnvironment", "HouseDoors", "GarageBackShack", "UndergroundTunnel", "RaisedAnimalBarn", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot", "GarageCar", "StoneWellCrank"]:
 		var old_node := get_node_or_null(old_name)
 		if old_node and is_instance_valid(old_node):
 			old_node.queue_free()
@@ -151,7 +164,6 @@ func _ready() -> void:
 	_apply_host_environment_settings()
 	_setup_retro_filter()
 	_spawn_enemies()
-	_spawn_sanity_pills()
 	if players_container:
 		if not players_container.child_entered_tree.is_connected(_on_player_node_added):
 			players_container.child_entered_tree.connect(_on_player_node_added)
@@ -175,6 +187,7 @@ func _ready() -> void:
 	# If running in single-player / test mode without active multiplayer session
 	if is_offline:
 		_spawn_escape_items()
+		_spawn_sanity_pills()
 		_spawn_player(1)
 		return
 
@@ -190,6 +203,7 @@ func _ready() -> void:
 	# Only the host/server spawns players once peers have entered main.tscn
 	if multiplayer.is_server():
 		_spawn_escape_items()
+		_spawn_sanity_pills()
 		_clients_in_world = {1: true}
 		_world_players_spawned = false
 		if net:
@@ -555,6 +569,19 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 			active_items.append(entry)
 	if not active_items.is_empty() or not _container_item_map.is_empty() or not _well_item_id.is_empty():
 		_rpc_spawn_escape_items.rpc_id(peer_id, active_items, _container_item_map, _well_item_id)
+	var active_pills: Array = []
+	for entry in _sanity_pills_entries:
+		var p_name := str(entry.get("name", ""))
+		if not p_name.is_empty() and get_node_or_null(p_name) != null:
+			active_pills.append(entry)
+	var active_pill_cids: Array[String] = []
+	for cid in _sanity_pills_container_ids:
+		for sc in get_tree().get_nodes_in_group("searchable_containers"):
+			if is_instance_valid(sc) and str(sc.get("container_id")) == cid and str(sc.get("stored_item_id")) == "sanity_pills" and is_instance_valid(sc.get("_pickup_node")):
+				active_pill_cids.append(cid)
+				break
+	if not active_pills.is_empty() or not active_pill_cids.is_empty():
+		_rpc_spawn_sanity_pills.rpc_id(peer_id, active_pills, active_pill_cids)
 	var car_node := get_node_or_null("GarageCar")
 	if car_node and car_node.has_method("get_state_dict"):
 		_rpc_sync_garage_car.rpc_id(peer_id, car_node.get_state_dict())
@@ -564,6 +591,15 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 			hs_states[str(get_path_to(hs))] = hs.get_state_dict()
 	if not hs_states.is_empty():
 		_rpc_sync_hiding_spots.rpc_id(peer_id, hs_states)
+	var tunnel_states := _collect_tunnel_hatch_states()
+	if not tunnel_states.is_empty():
+		_rpc_sync_tunnel_hatches.rpc_id(peer_id, tunnel_states)
+	var well_node := get_node_or_null("StoneWellCrank")
+	if well_node and well_node.has_method("get_state_dict"):
+		_rpc_sync_stone_well.rpc_id(peer_id, well_node.get_state_dict())
+	var sc_states := _collect_searchable_container_states()
+	if not sc_states.is_empty():
+		_rpc_sync_searchable_containers.rpc_id(peer_id, sc_states)
 	_spawn_player(peer_id)
 
 
@@ -781,25 +817,117 @@ func _remove_player_flashlights_local(peer_id: int) -> void:
 				child.queue_free()
 
 
+func _resolve_table_spots(specs: Array[Dictionary]) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for spec in specs:
+		var root_node := get_node_or_null(str(spec.get("root", ""))) as Node3D
+		if root_node == null:
+			continue
+		var prop := root_node.get_node_or_null(str(spec.get("path", ""))) as Node3D
+		if prop == null:
+			continue
+		var offset: Vector3 = spec.get("offset", Vector3.ZERO)
+		out.append(prop.to_global(offset))
+	return out
+
+
 func _spawn_sanity_pills() -> void:
+	var candidate_slots: Array[Dictionary] = []
+	for sc in get_tree().get_nodes_in_group("searchable_containers"):
+		if not is_instance_valid(sc) or sc.get("container_id") == null:
+			continue
+		var cid := str(sc.get("container_id"))
+		if cid.is_empty():
+			continue
+		if _container_item_map.has(cid) and is_instance_valid(sc.get("_pickup_node")):
+			continue
+		candidate_slots.append({"type": "container", "cid": cid})
+
+	var existing_escape_pos: Array[Vector3] = []
+	for ch in get_children():
+		if str(ch.name).begins_with("EscapeItem_") and is_instance_valid(ch) and not ch.is_queued_for_deletion() and ch is Node3D:
+			existing_escape_pos.append((ch as Node3D).global_position)
+
+	var surface_pools: Array[Vector3] = []
+	for pos in _resolve_table_spots(INDOOR_TABLE_SPECS):
+		surface_pools.append(pos)
+	for pos in _resolve_table_spots(GARAGE_TABLE_SPECS):
+		surface_pools.append(pos)
+	for pos in _resolve_table_spots(BARN_PEN_SPECS):
+		surface_pools.append(pos)
+
+	for pos in surface_pools:
+		var occupied := false
+		for ep in existing_escape_pos:
+			if ep.distance_to(pos) < 0.45:
+				occupied = true
+				break
+		if not occupied:
+			candidate_slots.append({"type": "surface", "pos": pos})
+
+	candidate_slots.shuffle()
+
+	var pill_entries: Array = []
+	var pill_cids: Array[String] = []
+	var spawned := 0
+	for slot: Dictionary in candidate_slots:
+		if spawned >= SANITY_PILLS_COUNT:
+			break
+		if str(slot["type"]) == "container":
+			pill_cids.append(str(slot["cid"]))
+		else:
+			pill_entries.append({
+				"name": "SanityPills_%d" % pill_entries.size(),
+				"pos": slot["pos"],
+			})
+		spawned += 1
+
+	_sanity_pills_entries = pill_entries
+	_sanity_pills_container_ids = pill_cids
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and multiplayer.is_server():
+		_rpc_spawn_sanity_pills.rpc(pill_entries, pill_cids)
+	else:
+		_rpc_spawn_sanity_pills(pill_entries, pill_cids)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_spawn_sanity_pills(entries: Array, container_ids: Array = []) -> void:
+	var next_cids: Array[String] = []
+	for cid in container_ids:
+		next_cids.append(str(cid))
+	_sanity_pills_entries = entries.duplicate()
+	_sanity_pills_container_ids = next_cids
+
 	for child in get_children():
-		if str(child.name).begins_with("Dropped_sanity_pills_") and is_instance_valid(child):
+		if is_instance_valid(child) and (str(child.name).begins_with("Dropped_sanity_pills_") or str(child.name).begins_with("SanityPills_")):
+			remove_child(child)
 			child.queue_free()
-	for i in range(SANITY_PILLS_POINTS.size()):
-		var p_name := "SanityPills_%d" % i
-		var old_p := get_node_or_null(p_name)
-		if old_p and is_instance_valid(old_p):
-			old_p.queue_free()
+
+	for sc in get_tree().get_nodes_in_group("searchable_containers"):
+		if is_instance_valid(sc) and sc.has_method("set_stored_item"):
+			var cid := str(sc.get("container_id"))
+			if cid in _sanity_pills_container_ids:
+				sc.set_stored_item("sanity_pills", str(ESCAPE_ITEM_LABELS.get("sanity_pills", "Sanity Pills")))
+			elif str(sc.get("stored_item_id")) == "sanity_pills":
+				sc.set_stored_item("", "")
+
+	for entry in entries:
+		var p_name := str(entry.get("name", ""))
+		var pos: Vector3 = entry.get("pos", Vector3.ZERO)
+		if p_name.is_empty():
+			continue
 		var pills := SANITY_PILLS_PICKUP_SCRIPT.new()
 		pills.name = p_name
-		pills.position = SANITY_PILLS_POINTS[i]
+		pills.position = pos
 		add_child(pills)
 		pills.setup()
 
 
 func _spawn_escape_items() -> void:
-	var house_spots := HOUSE_ITEM_SPAWN_POINTS.duplicate()
-	house_spots.shuffle()
+	var indoor_tables := _resolve_table_spots(INDOOR_TABLE_SPECS)
+	var garage_tables := _resolve_table_spots(GARAGE_TABLE_SPECS)
+	var barn_pens := _resolve_table_spots(BARN_PEN_SPECS)
 
 	var inside_keys: Array[String] = [
 		"key_grille_living",
@@ -810,42 +938,48 @@ func _spawn_escape_items() -> void:
 	]
 	inside_keys.shuffle()
 
-	var indoor_cids: Array[String] = []
-	var all_cids: Array[String] = []
+	var indoor_slots: Array[Dictionary] = []
+	var has_garage_workbench := false
 	for sc in get_tree().get_nodes_in_group("searchable_containers"):
 		if is_instance_valid(sc) and sc.get("container_id") != null:
 			var cid := str(sc.get("container_id"))
 			if not cid.is_empty():
-				all_cids.append(cid)
-				if cid != "garage_workbench":
-					indoor_cids.append(cid)
-	indoor_cids.shuffle()
-	all_cids.shuffle()
+				if cid == "garage_workbench":
+					has_garage_workbench = true
+				else:
+					indoor_slots.append({"type": "container", "cid": cid, "is_large": bool(sc.get("is_large"))})
+	for pos in indoor_tables:
+		indoor_slots.append({"type": "surface", "pos": pos})
+	indoor_slots.shuffle()
 
 	var container_map: Dictionary = {}
 	var entries: Array = []
 
-	var key_start_idx := 0
-	if not indoor_cids.is_empty():
-		container_map[indoor_cids[0]] = inside_keys[0]
-		key_start_idx = 1
+	var key_slot_idx := 0
+	for key_id in inside_keys:
+		if key_slot_idx >= indoor_slots.size():
+			break
+		var slot: Dictionary = indoor_slots[key_slot_idx]
+		key_slot_idx += 1
+		if str(slot["type"]) == "container":
+			container_map[str(slot["cid"])] = key_id
+		else:
+			entries.append({
+				"id": key_id,
+				"name": "EscapeItem_%s" % key_id,
+				"pos": slot["pos"],
+			})
 
-	var house_idx := 0
-	for i in range(key_start_idx, inside_keys.size()):
-		var id := inside_keys[i]
-		entries.append({
-			"id": id,
-			"name": "EscapeItem_%s" % id,
-			"pos": house_spots[house_idx],
-		})
-		house_idx += 1
-
-	var mixed_spots: Array[Vector3] = []
-	for j in range(house_idx, house_spots.size()):
-		mixed_spots.append(house_spots[j])
-	for yp in YARD_ITEM_SPAWN_POINTS:
-		mixed_spots.append(yp)
-	mixed_spots.shuffle()
+	var outer_slots: Array[Dictionary] = []
+	for rem_i in range(key_slot_idx, indoor_slots.size()):
+		outer_slots.append(indoor_slots[rem_i])
+	if has_garage_workbench:
+		outer_slots.append({"type": "container", "cid": "garage_workbench", "is_large": false})
+	for gp in garage_tables:
+		outer_slots.append({"type": "surface", "pos": gp})
+	for bp in barn_pens:
+		outer_slots.append({"type": "surface", "pos": bp})
+	outer_slots.shuffle()
 
 	var outer_items: Array[String] = [
 		"bolt_cutter",
@@ -867,24 +1001,41 @@ func _spawn_escape_items() -> void:
 		well_id = outer_items[0]
 		outer_idx = 1
 
-	var outer_c_count := 0
-	for cid in all_cids:
-		if container_map.has(cid):
-			continue
-		if outer_idx < outer_items.size() and outer_c_count < 2:
-			container_map[cid] = outer_items[outer_idx]
-			outer_idx += 1
-			outer_c_count += 1
+	var remaining_outer: Array[String] = []
+	for oi in range(outer_idx, outer_items.size()):
+		remaining_outer.append(outer_items[oi])
+	if get_node_or_null("StoneWellCrank") != null:
+		remaining_outer.append("well_crank")
+	remaining_outer.shuffle()
 
-	var mix_k := 0
-	for k in range(outer_idx, outer_items.size()):
-		var id := outer_items[k]
-		entries.append({
-			"id": id,
-			"name": "EscapeItem_%s" % id,
-			"pos": mixed_spots[mix_k % mixed_spots.size()],
-		})
-		mix_k += 1
+	var bulky_items := ["bolt_cutter", "crowbar", "car_battery", "petrol_can"]
+	var used_outer_slots: Dictionary = {}
+	for item_id in remaining_outer:
+		var is_bulky := item_id in bulky_items
+		var chosen_idx := -1
+		for si in range(outer_slots.size()):
+			if used_outer_slots.has(si):
+				continue
+			var slot: Dictionary = outer_slots[si]
+			if str(slot["type"]) == "container":
+				var cid := str(slot["cid"])
+				if container_map.has(cid):
+					continue
+				if is_bulky and not bool(slot.get("is_large", false)):
+					continue
+			chosen_idx = si
+			break
+		if chosen_idx >= 0:
+			used_outer_slots[chosen_idx] = true
+			var chosen_slot: Dictionary = outer_slots[chosen_idx]
+			if str(chosen_slot["type"]) == "container":
+				container_map[str(chosen_slot["cid"])] = item_id
+			else:
+				entries.append({
+					"id": item_id,
+					"name": "EscapeItem_%s" % item_id,
+					"pos": chosen_slot["pos"],
+				})
 
 	_escape_item_entries = entries
 	_container_item_map = container_map
@@ -929,62 +1080,85 @@ func _rpc_spawn_escape_items(entries: Array, container_map: Dictionary = {}, wel
 		pickup.setup(item_id, str(ESCAPE_ITEM_LABELS.get(item_id, item_id)))
 
 
-func _handle_drop_item(player: Node3D, item_id: String = "") -> void:
+func _handle_drop_item(player: Node3D, item_id: String = "", is_silent: bool = false) -> void:
 	if player == null or not is_instance_valid(player) or item_id.is_empty():
 		return
 	_dropped_item_seq += 1
 	var pid := player.get_multiplayer_authority()
 	var unique_name := "Dropped_%s_%d_%d" % [item_id, pid, _dropped_item_seq]
 
-	var fwd := -player.global_transform.basis.z
-	fwd.y = 0.0
-	if fwd.length_squared() < 0.001:
-		fwd = Vector3(0.0, 0.0, -1.0)
-	fwd = fwd.normalized()
+	var look_fwd := -player.global_transform.basis.z
+	var cam := player.get("camera_3d") as Node3D
+	if cam == null or not is_instance_valid(cam):
+		cam = player.get("head") as Node3D
+	if cam and is_instance_valid(cam) and cam.is_inside_tree():
+		look_fwd = -cam.global_transform.basis.z
+	look_fwd.y = clampf(look_fwd.y, -0.35, 0.35)
+	if look_fwd.length_squared() < 0.001:
+		look_fwd = Vector3(0.0, 0.0, -1.0)
+	look_fwd = look_fwd.normalized()
 
-	var drop_origin := player.global_position + Vector3(0.0, 0.9, 0.0)
+	var horiz_fwd := Vector3(look_fwd.x, 0.0, look_fwd.z)
+	if horiz_fwd.length_squared() < 0.001:
+		horiz_fwd = -player.global_transform.basis.z
+		horiz_fwd.y = 0.0
+	if horiz_fwd.length_squared() < 0.001:
+		horiz_fwd = Vector3(0.0, 0.0, -1.0)
+	horiz_fwd = horiz_fwd.normalized()
+
+	var hand_y := 0.62 if is_silent else 1.18
+	var reach_dist := 0.38 if is_silent else 0.42
+	var hand_origin := player.global_position + Vector3(0.0, hand_y, 0.0)
+	var start_pos := hand_origin + horiz_fwd * reach_dist
 	var space := get_world_3d().direct_space_state
-	var horiz_query := PhysicsRayQueryParameters3D.create(drop_origin, drop_origin + fwd * 0.95, 1)
-	horiz_query.exclude = [player]
-	var h_hit := space.intersect_ray(horiz_query)
-	var drop_xz := drop_origin + fwd * 0.85
-	if not h_hit.is_empty():
-		var hit_pos: Vector3 = h_hit.get("position", drop_xz)
-		drop_xz = drop_origin.lerp(hit_pos, 0.72)
+	if space:
+		var horiz_query := PhysicsRayQueryParameters3D.create(hand_origin, hand_origin + horiz_fwd * (reach_dist + 0.16), 1)
+		horiz_query.exclude = [player]
+		var h_hit := space.intersect_ray(horiz_query)
+		if not h_hit.is_empty():
+			var hit_pos: Vector3 = h_hit.get("position", start_pos)
+			start_pos = hand_origin.lerp(hit_pos, 0.70)
 
-	var floor_query := PhysicsRayQueryParameters3D.create(drop_xz + Vector3(0.0, 0.2, 0.0), drop_xz + Vector3(0.0, -2.5, 0.0), 1)
-	floor_query.exclude = [player]
-	var f_hit := space.intersect_ray(floor_query)
-	var drop_pos := Vector3(drop_xz.x, player.global_position.y, drop_xz.z)
-	if not f_hit.is_empty():
-		drop_pos = f_hit.get("position", drop_pos)
+	var init_vel := (horiz_fwd * 0.75 + Vector3(0.0, -0.25, 0.0)) if is_silent else (look_fwd * 2.1 + Vector3(0.0, 0.65, 0.0))
 
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
-		_rpc_spawn_dropped_item.rpc(item_id, drop_pos, unique_name)
+		_rpc_spawn_dropped_item.rpc(item_id, start_pos, init_vel, unique_name, is_silent)
 	else:
-		_rpc_spawn_dropped_item(item_id, drop_pos, unique_name)
-
-	if is_instance_valid(pontianak_node) and pontianak_node.has_method("alert_to_noise"):
-		pontianak_node.alert_to_noise(drop_pos, 0.7)
+		_rpc_spawn_dropped_item(item_id, start_pos, init_vel, unique_name, is_silent)
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _rpc_spawn_dropped_item(item_id: String, world_pos: Vector3, unique_name: String) -> void:
+func _rpc_spawn_dropped_item(item_id: String, start_pos: Vector3, init_vel: Vector3, unique_name: String, is_silent: bool = false) -> void:
 	if get_node_or_null(unique_name) != null:
 		return
+	var pickup_node: Node3D = null
 	match item_id:
 		"sanity_pills":
 			var pills := SANITY_PILLS_PICKUP_SCRIPT.new()
 			pills.name = unique_name
-			pills.position = world_pos
+			pills.position = start_pos
 			add_child(pills)
 			pills.setup()
+			pickup_node = pills
 		_:
 			var item_pickup := WORLD_ITEM_PICKUP_SCRIPT.new()
 			item_pickup.name = unique_name
-			item_pickup.position = world_pos
+			item_pickup.position = start_pos
 			add_child(item_pickup)
 			item_pickup.setup(item_id, str(ESCAPE_ITEM_LABELS.get(item_id, item_id)))
+			pickup_node = item_pickup
+	if pickup_node and is_instance_valid(pickup_node):
+		DROPPED_ITEM_PHYSICS_SCRIPT.attach(pickup_node, item_id, init_vel, is_silent)
+
+
+func on_dropped_item_impact(impact_pos: Vector3, _item_id: String, is_silent: bool, noise_strength: float = 1.3) -> void:
+	if is_silent:
+		return
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and not multiplayer.is_server():
+		return
+	if is_instance_valid(pontianak_node) and pontianak_node.has_method("alert_to_noise"):
+		pontianak_node.alert_to_noise(impact_pos, noise_strength)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -1091,7 +1265,9 @@ func _rpc_start_next_day(next_day: int, max_days: int = 3, cell_map: Dictionary 
 	if is_instance_valid(pocong_node) and pocong_node.has_method("reset_to_roam"):
 		pocong_node.reset_to_roam()
 	_close_doors_for_new_day(self)
-	_spawn_sanity_pills()
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if is_offline or multiplayer.is_server():
+		_spawn_sanity_pills()
 	_day_transition_active = false
 
 
@@ -1306,6 +1482,55 @@ func _rpc_sync_hiding_spots(states: Dictionary) -> void:
 		var hs := get_node_or_null(NodePath(str(rel_path)))
 		if hs and hs.has_method("apply_state_dict") and states[rel_path] is Dictionary:
 			hs.apply_state_dict(states[rel_path] as Dictionary)
+
+
+func _collect_tunnel_hatch_states() -> Dictionary:
+	var out: Dictionary = {}
+	var tunnel := get_node_or_null("UndergroundTunnel")
+	if tunnel == null:
+		return out
+	for h_name in ["CellarTunnelEntrance", "ShackTunnelExit"]:
+		var hatch := tunnel.get_node_or_null(h_name)
+		if hatch and hatch.has_method("get_state_dict"):
+			out[h_name] = hatch.get_state_dict()
+	return out
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_sync_tunnel_hatches(states: Dictionary) -> void:
+	var tunnel := get_node_or_null("UndergroundTunnel")
+	if tunnel == null:
+		return
+	for h_name in states.keys():
+		var hatch := tunnel.get_node_or_null(str(h_name))
+		if hatch and hatch.has_method("apply_state_dict") and states[h_name] is Dictionary:
+			hatch.apply_state_dict(states[h_name] as Dictionary)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_sync_stone_well(state: Dictionary) -> void:
+	var well_node := get_node_or_null("StoneWellCrank")
+	if well_node and well_node.has_method("apply_state_dict"):
+		well_node.apply_state_dict(state)
+
+
+func _collect_searchable_container_states() -> Dictionary:
+	var out: Dictionary = {}
+	for sc in get_tree().get_nodes_in_group("searchable_containers"):
+		if is_instance_valid(sc) and sc.get("container_id") != null and sc.has_method("get_state_dict"):
+			var cid := str(sc.get("container_id"))
+			if not cid.is_empty():
+				out[cid] = sc.get_state_dict()
+	return out
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_sync_searchable_containers(states: Dictionary) -> void:
+	for sc in get_tree().get_nodes_in_group("searchable_containers"):
+		if is_instance_valid(sc) and sc.get("container_id") != null and sc.has_method("apply_state_dict"):
+			var cid := str(sc.get("container_id"))
+			if states.has(cid) and states[cid] is Dictionary:
+				sc.apply_state_dict(states[cid] as Dictionary)
 
 
 func on_car_smashed_front_gate(seated_peer_ids: Array[int]) -> void:

@@ -530,7 +530,7 @@ func _init_nav_graph() -> void:
 		10: Vector3(29.2, 0.2, 24.8),    # NW of barn corridor
 		11: Vector3(35.66, 0.2, 24.7),   # Ext_BackKitchen outside (north of barn)
 		12: Vector3(46.2, 0.2, 24.7),    # SE compound corner (east of barn)
-		13: Vector3(46.5, 0.2, 8.0),     # East yard corridor
+		13: Vector3(46.5, 0.2, 8.0),     # East backyard corridor (south of cement shack)
 		14: Vector3(46.2, 0.2, -6.06),   # East garage corridor (east of Evo X)
 		15: Vector3(41.5, 0.2, -6.06),   # Ext_EastSide outside (SW of Evo X)
 		16: Vector3(42.0, 0.2, -18.0),   # NE garage apron (north of Evo X)
@@ -544,8 +544,8 @@ func _init_nav_graph() -> void:
 		[0, 1], [0, 2], [0, 4], [0, 17],
 		[1, 2], [1, 4], [2, 3], [2, 17], [3, 17],
 		[4, 5], [5, 6], [6, 7], [7, 8], [8, 9],
-		[9, 10], [10, 11], [11, 12], [12, 13], [13, 14],
-		[13, 15], [14, 15], [14, 18], [18, 16], [16, 17],
+		[9, 10], [10, 11], [11, 12], [12, 13],
+		[14, 15], [14, 18], [15, 16], [18, 16], [16, 17],
 	]
 	for edge: Variant in ext_edges:
 		var e_arr := edge as Array

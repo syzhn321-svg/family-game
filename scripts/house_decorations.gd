@@ -20,7 +20,6 @@ extends Node3D
 ## 15: Bedroom (King-sized bed, wardrobe, bedside tables)
 ## 16: Kitchen (Double stainless steel sinks on right wall towards outside, actual back door)
 ## Front Yard / Car Porch: Roofed Garage beside Rooms 8 & 9 connected via Room 8 door
-## Back Yard / Compound: Traditional Stone Well on lower-left, Tall Farm Animal Barn on right side
 
 # Materials
 var mat_wood_dark: StandardMaterial3D
@@ -37,10 +36,7 @@ var mat_accordion_door: StandardMaterial3D
 var mat_porcelain: StandardMaterial3D
 var mat_chrome: StandardMaterial3D
 var mat_counter: StandardMaterial3D
-var mat_stone_well: StandardMaterial3D
-var mat_water: StandardMaterial3D
 var mat_corrugated_roof: StandardMaterial3D
-var mat_straw: StandardMaterial3D
 var mat_metal_dark: StandardMaterial3D
 var mat_lamp_warm: StandardMaterial3D
 var mat_concrete: StandardMaterial3D
@@ -77,8 +73,6 @@ func build(main_node: Node3D, home_node: Node3D) -> void:
 
 	# --- Exterior Structures (Ground height Y = 0.0m) ---
 	_build_roofed_garage(dec_root)
-	_build_traditional_stone_well(dec_root)
-	_build_tall_animal_barn(dec_root)
 
 	# In Godot Editor, assign ownership to edited_scene_root so every room and furniture
 	# is selectable and movable with 3D gizmos in the viewport and visible in Scene Tree dock
@@ -157,22 +151,10 @@ func _init_materials() -> void:
 	mat_counter.albedo_color = Color(0.28, 0.29, 0.30)
 	mat_counter.roughness = 0.35
 
-	mat_stone_well = StandardMaterial3D.new()
-	mat_stone_well.albedo_color = Color(0.42, 0.40, 0.38)
-	mat_stone_well.roughness = 0.95
-
-	mat_water = StandardMaterial3D.new()
-	mat_water.albedo_color = Color(0.08, 0.18, 0.22, 0.88)
-	mat_water.roughness = 0.10
-
 	mat_corrugated_roof = StandardMaterial3D.new()
 	mat_corrugated_roof.albedo_color = Color(0.38, 0.39, 0.41)
 	mat_corrugated_roof.metallic = 0.40
 	mat_corrugated_roof.roughness = 0.65
-
-	mat_straw = StandardMaterial3D.new()
-	mat_straw.albedo_color = Color(0.68, 0.58, 0.32)
-	mat_straw.roughness = 0.98
 
 	mat_metal_dark = StandardMaterial3D.new()
 	mat_metal_dark.albedo_color = Color(0.14, 0.15, 0.16)
@@ -489,143 +471,6 @@ func _build_roofed_garage(parent: Node3D) -> void:
 	# 4. Garage accessories (workbench, tyre stacks, shelving)
 	_create_furniture_prop(g, "GarageWorkbench", Vector3(47.3, 0.0, -14.5), Vector3(0.7, 0.9, 2.2), mat_wood_rustic)
 	_create_furniture_prop(g, "GarageStorageShelves", Vector3(47.4, 0.0, -6.5), Vector3(0.5, 1.8, 1.8), mat_metal_dark)
-
-
-# ==============================================================================
-# EXTERIOR 2: TRADITIONAL STONE WELL (Back Yard lower-left side)
-# ==============================================================================
-func _build_traditional_stone_well(parent: Node3D) -> void:
-	var w := Node3D.new()
-	w.name = "Exterior_TraditionalStoneWell"
-	w.set_meta("_edit_group_", true)
-	parent.add_child(w)
-
-	var center := Vector3(-8.0, 0.0, 28.5)
-
-	# 1. Cobblestone base platform
-	_create_box(w, Vector3(3.2, 0.10, 3.2), mat_concrete, center + Vector3(0.0, 0.05, 0.0), true)
-
-	# 2. Cylindrical stone masonry well wall
-	var well_ring := StaticBody3D.new()
-	well_ring.position = center
-	w.add_child(well_ring)
-
-	var ring_mesh := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.95
-	cyl.bottom_radius = 1.05
-	cyl.height = 0.85
-	cyl.material = mat_stone_well
-	ring_mesh.mesh = cyl
-	ring_mesh.position = Vector3(0.0, 0.425, 0.0)
-	well_ring.add_child(ring_mesh)
-
-	var col_shape := CollisionShape3D.new()
-	var c_shape := CylinderShape3D.new()
-	c_shape.radius = 1.0
-	c_shape.height = 0.85
-	col_shape.shape = c_shape
-	col_shape.position = Vector3(0.0, 0.425, 0.0)
-	well_ring.add_child(col_shape)
-
-	# Dark reflective water surface inside the well
-	var water_mi := MeshInstance3D.new()
-	var w_cyl := CylinderMesh.new()
-	w_cyl.top_radius = 0.78
-	w_cyl.bottom_radius = 0.78
-	w_cyl.height = 0.02
-	w_cyl.material = mat_water
-	water_mi.mesh = w_cyl
-	water_mi.position = center + Vector3(0.0, 0.15, 0.0)
-	w.add_child(water_mi)
-
-	# 3. Two sturdy timber upright support posts
-	_create_box(w, Vector3(0.16, 2.4, 0.16), mat_wood_rustic, center + Vector3(-0.95, 1.2, 0.0), true)
-	_create_box(w, Vector3(0.16, 2.4, 0.16), mat_wood_rustic, center + Vector3(0.95, 1.2, 0.0), true)
-
-	# Wooden crossbeam axle & winch drum
-	_create_box(w, Vector3(2.1, 0.14, 0.14), mat_wood_rustic, center + Vector3(0.0, 2.25, 0.0))
-	_create_box(w, Vector3(0.6, 0.22, 0.22), mat_wood_rustic, center + Vector3(0.0, 1.85, 0.0))
-
-	# Metal hand crank handle on side
-	_create_box(w, Vector3(0.04, 0.35, 0.04), mat_metal_dark, center + Vector3(1.1, 1.85, 0.15))
-
-	# Pitched timber shingle gable roof
-	var roof_l := _create_box(w, Vector3(2.3, 0.08, 1.15), mat_wood_rustic, center + Vector3(0.0, 2.58, -0.42))
-	roof_l.rotation_degrees.x = 32.0
-	var roof_r := _create_box(w, Vector3(2.3, 0.08, 1.15), mat_wood_rustic, center + Vector3(0.0, 2.58, 0.42))
-	roof_r.rotation_degrees.x = -32.0
-
-	# Weathered wooden bucket dangling on rope
-	_create_box(w, Vector3(0.32, 0.35, 0.32), mat_wood_rustic, center + Vector3(0.2, 0.75, 0.0))
-	_create_box(w, Vector3(0.03, 1.05, 0.03), mat_straw, center + Vector3(0.2, 1.35, 0.0))
-
-
-# ==============================================================================
-# EXTERIOR 3: TALL FARM ANIMAL BARN (Back Yard right side)
-# ==============================================================================
-func _build_tall_animal_barn(parent: Node3D) -> void:
-	var b := Node3D.new()
-	b.name = "Exterior_TallAnimalBarn"
-	b.set_meta("_edit_group_", true)
-	parent.add_child(b)
-
-	# Dimensions: 13.0m wide (X: 31.0m to 44.0m), 6.5m deep (Z: 26.0m to 32.5m), 4.8m tall
-	var mid_x := (31.0 + 44.0) * 0.5   # 37.5m
-	var mid_z := (26.0 + 32.5) * 0.5   # 29.25m
-	var bw := 44.0 - 31.0              # 13.0m
-	var bd := 32.5 - 26.0              # 6.5m
-	var bh := 4.8                      # 4.8m tall barn!
-
-	# Dirt / packed gravel barn floor
-	_create_box(b, Vector3(bw + 1.0, 0.08, bd + 1.0), mat_concrete, Vector3(mid_x, 0.04, mid_z), true)
-
-	# Heavy timber corner and intermediate posts
-	var post_coords := [
-		Vector3(31.2, 0.0, 26.2), Vector3(37.5, 0.0, 26.2), Vector3(43.8, 0.0, 26.2),
-		Vector3(31.2, 0.0, 32.3), Vector3(37.5, 0.0, 32.3), Vector3(43.8, 0.0, 32.3),
-	]
-	for ppos in post_coords:
-		_create_box(b, Vector3(0.32, bh, 0.32), mat_wood_rustic, ppos + Vector3(0.0, bh * 0.5, 0.0), true)
-
-	# Upper horizontal perimeter timber tie-beams
-	_create_box(b, Vector3(bw, 0.22, 0.22), mat_wood_rustic, Vector3(mid_x, bh - 0.11, 26.2))
-	_create_box(b, Vector3(bw, 0.22, 0.22), mat_wood_rustic, Vector3(mid_x, bh - 0.11, 32.3))
-	_create_box(b, Vector3(0.22, 0.22, bd), mat_wood_rustic, Vector3(31.2, bh - 0.11, mid_z))
-	_create_box(b, Vector3(0.22, 0.22, bd), mat_wood_rustic, Vector3(43.8, bh - 0.11, mid_z))
-
-	# Pitched Corrugated Barn Roof (peaking at Y = 5.6m)
-	var roof_l := _create_box(b, Vector3(bw + 1.2, 0.10, bd * 0.58), mat_corrugated_roof, Vector3(mid_x, bh + 0.45, mid_z - bd * 0.24))
-	roof_l.rotation_degrees.x = 18.0
-	var roof_r := _create_box(b, Vector3(bw + 1.2, 0.10, bd * 0.58), mat_corrugated_roof, Vector3(mid_x, bh + 0.45, mid_z + bd * 0.24))
-	roof_r.rotation_degrees.x = -18.0
-
-	# Enclosed back wall (Z = 32.3m) with wooden planks
-	_create_box(b, Vector3(bw - 0.6, bh * 0.8, 0.08), mat_wood_rustic, Vector3(mid_x, bh * 0.4, 32.2), true)
-
-	# 3 Divided Farm Animal Stalls / Pens with wooden railing fences
-	var stall_dividers := [35.3, 39.5]
-	for sx in stall_dividers:
-		_create_box(b, Vector3(0.12, 1.3, bd * 0.85), mat_wood_rustic, Vector3(sx, 0.65, mid_z + 0.3), true)
-
-	# Front pen railings with swinging gates
-	_create_box(b, Vector3(3.8, 1.2, 0.10), mat_wood_rustic, Vector3(33.2, 0.6, 27.2), true)
-	_create_box(b, Vector3(3.8, 1.2, 0.10), mat_wood_rustic, Vector3(37.4, 0.6, 27.2), true)
-	_create_box(b, Vector3(3.8, 1.2, 0.10), mat_wood_rustic, Vector3(41.6, 0.6, 27.2), true)
-
-	# Long wooden animal feeding troughs filled with hay/straw
-	var tr1 := _create_feeding_trough(b, Vector3(33.2, 0.0, 31.0))
-	tr1.name = "FeedingTrough_1"
-	var tr2 := _create_feeding_trough(b, Vector3(37.4, 0.0, 31.0))
-	tr2.name = "FeedingTrough_2"
-	var tr3 := _create_feeding_trough(b, Vector3(41.6, 0.0, 31.0))
-	tr3.name = "FeedingTrough_3"
-
-	# Stacked hay bales
-	_create_furniture_prop(b, "HayBales", Vector3(42.5, 0.0, 28.5), Vector3(0.9, 1.1, 1.4), mat_straw)
-
-	# Rustic hanging barn lantern casting warm light
-	_create_hanging_lantern(b, Vector3(mid_x, bh - 0.6, mid_z))
 
 
 # ==============================================================================
@@ -1069,46 +914,6 @@ func _create_table_lamp(parent: Node3D, pos: Vector3) -> Node3D:
 	lamp.add_child(omni)
 
 	return lamp
-
-
-func _create_hanging_lantern(parent: Node3D, pos: Vector3) -> Node3D:
-	var l := Node3D.new()
-	l.name = "HangingLantern"
-	l.position = pos
-	l.set_meta("_edit_group_", true)
-	parent.add_child(l)
-
-	_create_box(l, Vector3(0.24, 0.34, 0.24), mat_metal_dark, Vector3(0.0, 0.0, 0.0))
-	_create_box(l, Vector3(0.18, 0.22, 0.18), mat_lamp_warm, Vector3(0.0, 0.0, 0.0))
-
-	var lt := OmniLight3D.new()
-	lt.name = "LanternLight"
-	lt.light_color = Color(1.0, 0.82, 0.55)
-	lt.light_energy = 1.6
-	lt.omni_range = 14.0
-	lt.shadow_enabled = not (OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios"))
-	lt.distance_fade_enabled = true
-	lt.distance_fade_begin = 22.0
-	lt.distance_fade_shadow = 16.0
-	lt.distance_fade_length = 6.0
-	l.add_child(lt)
-
-	return l
-
-
-func _create_feeding_trough(parent: Node3D, pos: Vector3) -> Node3D:
-	var trough := Node3D.new()
-	trough.name = "FeedingTrough"
-	trough.position = pos
-	trough.set_meta("_edit_group_", true)
-	parent.add_child(trough)
-
-	# Long wooden box trough
-	_create_box(trough, Vector3(3.2, 0.45, 0.65), mat_wood_rustic, Vector3(0.0, 0.225, 0.0), true)
-	# Manger hay fill
-	_create_box(trough, Vector3(3.0, 0.12, 0.55), mat_straw, Vector3(0.0, 0.40, 0.0))
-
-	return trough
 
 
 func _create_interior_door_frame(parent: Node3D, pos: Vector3, width: float, height: float, rot_y: float) -> Node3D:

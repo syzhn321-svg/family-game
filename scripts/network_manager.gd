@@ -91,7 +91,7 @@ const SETTINGS_FILE_PATH: String = "user://settings.cfg"
 func save_local_settings() -> void:
 	var cfg: ConfigFile = ConfigFile.new()
 	cfg.set_value("gameplay", "voice_mode", local_settings.get("voice_mode", "open_mic"))
-	cfg.set_value("gameplay", "crosshair_enabled", local_settings.get("crosshair_enabled", true))
+	cfg.set_value("gameplay", "crosshair_enabled", local_settings.get("crosshair_enabled", false))
 	cfg.set_value("gameplay", "touch_controls", local_settings.get("touch_controls", "auto"))
 	cfg.set_value("gameplay", "touch_size", local_settings.get("touch_size", "Normal"))
 	cfg.set_value("gameplay", "render_scale_preset", local_settings.get("render_scale_preset", "Normal"))

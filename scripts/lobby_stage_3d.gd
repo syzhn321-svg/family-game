@@ -25,10 +25,29 @@ var _slot_skels: Array[Node3D] = [null, null, null, null]
 var _slot_held_modes: Array[String] = ["", "", "", ""]
 var _slot_sigs: Array[String] = ["", "", "", ""]
 var _slot_labels: Array[Label3D] = [null, null, null, null]
+var _is_mobile_framing: bool = false
 
 
 func _ready() -> void:
 	_build_environment_and_porch()
+
+
+func set_mobile_framing(is_mobile: bool) -> void:
+	_is_mobile_framing = is_mobile
+	_apply_camera_framing()
+
+
+func _apply_camera_framing() -> void:
+	if _cam == null or not is_instance_valid(_cam):
+		return
+	if _is_mobile_framing:
+		_cam.fov = 45.0
+		_cam.position = Vector3(0.0, 1.25, 7.15)
+		_cam.look_at(Vector3(0.0, -0.05, 0.0), Vector3.UP)
+	else:
+		_cam.fov = 46.0
+		_cam.position = Vector3(0.0, 1.34, 5.75)
+		_cam.look_at(Vector3(0.0, 0.68, 0.0), Vector3.UP)
 
 
 func _build_environment_and_porch() -> void:
@@ -46,11 +65,9 @@ func _build_environment_and_porch() -> void:
 	add_child(we)
 
 	_cam = Camera3D.new()
-	_cam.fov = 46.0
-	_cam.position = Vector3(0.0, 1.34, 5.45)
 	_cam.current = true
 	add_child(_cam)
-	_cam.look_at(Vector3(0.0, 0.80, 0.0), Vector3.UP)
+	_apply_camera_framing()
 
 	var moon := DirectionalLight3D.new()
 	moon.light_color = Color(0.45, 0.56, 0.82)
@@ -191,8 +208,8 @@ func sync_players(players_dict: Dictionary, my_id: int, is_story: bool, raw_f_mo
 				lbl.outline_render_priority = 19
 				lbl.font_size = 34
 				lbl.outline_size = 8
-				lbl.pixel_size = 0.0024
-				lbl.position = Vector3(0.0, 2.15, 0.0)
+				lbl.pixel_size = 0.0022
+				lbl.position = Vector3(0.0, 1.96, 0.0)
 				_slot_roots[slot_i].add_child(lbl)
 				_slot_labels[slot_i] = lbl
 

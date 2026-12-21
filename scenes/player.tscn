@@ -420,6 +420,7 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="CrosshairDot" type="ColorRect" parent="CrosshairLayer/CenterContainer" unique_id=377283255]
+visible = false
 custom_minimum_size = Vector2(4, 4)
 layout_mode = 2
 mouse_filter = 2
