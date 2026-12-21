@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_RELEASE_TAG: "4.7.2-stable"
+  GODOT_MCP_RUNTIME: "0"
+
+jobs:
+  godot-verify:
+    name: Godot Scripts & Scenes Verify
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot binary
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: C:\godot-ci\4.7.2-stable
+          key: godot-win64-${{ env.GODOT_RELEASE_TAG }}
+
+      - name: Download Godot headless binary
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installDir = "C:\godot-ci\$env:GODOT_RELEASE_TAG"
+          $zipPath = "$env:TEMP\godot-$env:GODOT_RELEASE_TAG-win64.zip"
+          $url = "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_RELEASE_TAG/Godot_v$($env:GODOT_RELEASE_TAG)_win64.exe.zip"
+          New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $zipPath -UseBasicParsing
+          Expand-Archive -Path $zipPath -DestinationPath $installDir -Force
+          Remove-Item $zipPath -Force
+
+      - name: Cache Godot imported assets
+        uses: actions/cache@v4
+        with:
+          path: .godot/imported
+          key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'scenes/**', 'shaders/**', 'project.godot') }}
+          restore-keys: |
+            godot-imported-${{ env.GODOT_VERSION }}-
+
+      - name: Import project resources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $godot = "C:\godot-ci\$env:GODOT_RELEASE_TAG\Godot_v$($env:GODOT_RELEASE_TAG)_win64_console.exe"
+          & $godot --headless --path . --import
+          if ($LASTEXITCODE -ne 0) {
+            throw "Godot import failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Run headless CI verification script
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $godot = "C:\godot-ci\$env:GODOT_RELEASE_TAG\Godot_v$($env:GODOT_RELEASE_TAG)_win64_console.exe"
+          & $godot --headless --path . --script res://tests/ci_verify.gd
+          if ($LASTEXITCODE -ne 0) {
+            throw "CI verification failed with exit code $LASTEXITCODE"
+          }
+
+  launcher-verify:
+    name: PC Launcher Build & Self-Test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build FamilyLauncher.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          powershell -ExecutionPolicy Bypass -File launcher\build_launcher.ps1 -OutPath builds\FamilyLauncher.exe
+          if ($LASTEXITCODE -ne 0) {
+            throw "Launcher build failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Run launcher self-test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $proc = Start-Process -FilePath "builds\FamilyLauncher.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) {
+            throw "FamilyLauncher.exe --self-test failed with exit code $($proc.ExitCode)"
+          }
+          Write-Host "FamilyLauncher.exe --self-test passed."
