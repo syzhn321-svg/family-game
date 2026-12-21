@@ -22,11 +22,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Cache Godot binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\godot-ci\4.7.2-stable
           key: godot-win64-${{ env.GODOT_RELEASE_TAG }}
@@ -46,7 +46,7 @@ jobs:
           Remove-Item $zipPath -Force
 
       - name: Cache Godot imported assets
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot/imported
           key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'scenes/**', 'shaders/**', 'project.godot') }}
@@ -78,7 +78,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build FamilyLauncher.exe
         shell: pwsh

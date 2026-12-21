@@ -34,7 +34,7 @@ jobs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve release tag
         id: meta
@@ -65,7 +65,7 @@ jobs:
 
       - name: Cache Godot binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\godot-ci\4.7.2-stable
           key: godot-win64-${{ env.GODOT_RELEASE_TAG }}
@@ -84,7 +84,7 @@ jobs:
           Remove-Item $zipPath -Force
 
       - name: Cache Godot imported assets
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot/imported
           key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'scenes/**', 'shaders/**', 'project.godot') }}
@@ -124,11 +124,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Cache Godot binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\godot-ci\4.7.2-stable
           key: godot-win64-${{ env.GODOT_RELEASE_TAG }}
@@ -148,7 +148,7 @@ jobs:
 
       - name: Cache Godot export templates
         id: cache-templates
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~\AppData\Roaming\Godot\export_templates\4.7.2.stable
           key: godot-templates-${{ env.GODOT_RELEASE_TAG }}
@@ -177,7 +177,7 @@ jobs:
           Remove-Item $extractDir -Recurse -Force
 
       - name: Cache Godot imported assets
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot/imported
           key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'scenes/**', 'shaders/**', 'project.godot') }}
@@ -247,7 +247,7 @@ jobs:
           }
 
       - name: Upload Windows build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-build
           path: builds/Family-Windows-${{ needs.verify.outputs.release_tag }}.zip
@@ -259,11 +259,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Cache Godot binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\godot-ci\4.7.2-stable
           key: godot-win64-${{ env.GODOT_RELEASE_TAG }}
@@ -283,7 +283,7 @@ jobs:
 
       - name: Cache Godot export templates
         id: cache-templates
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~\AppData\Roaming\Godot\export_templates\4.7.2.stable
           key: godot-templates-${{ env.GODOT_RELEASE_TAG }}
@@ -311,7 +311,7 @@ jobs:
           Remove-Item $extractDir -Recurse -Force
 
       - name: Cache Godot imported assets
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot/imported
           key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'scenes/**', 'shaders/**', 'project.godot') }}
@@ -434,7 +434,7 @@ jobs:
           }
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-build
           path: builds/family-${{ needs.verify.outputs.release_tag }}.apk
@@ -446,7 +446,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build FamilyLauncher.exe
         shell: pwsh
@@ -467,7 +467,7 @@ jobs:
           }
 
       - name: Upload raw FamilyLauncher.exe artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: launcher-build
           path: builds/FamilyLauncher.exe
@@ -475,12 +475,12 @@ jobs:
 
   publish-release:
     name: Publish Draft GitHub Release
-    needs: [build-windows, build-android, build-launcher]
+    needs: [verify, build-windows, build-android, build-launcher]
     if: github.ref_type == 'tag' || inputs.create_draft_release == true
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release_assets
           merge-multiple: true
@@ -510,6 +510,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -z "$TAG" ]]; then
+            echo "ERROR: release_tag is empty." >&2
+            exit 1
+          fi
           PRERELEASE_FLAG=""
           if [[ "$TAG" == *-* ]]; then
             PRERELEASE_FLAG="--prerelease"
@@ -531,6 +535,7 @@ jobs:
           EOF
             gh release create "$TAG" release_assets/* \
               --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
               --title "$TAG" \
               --notes-file release_notes.md \
               --draft \
