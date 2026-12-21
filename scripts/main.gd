@@ -62,6 +62,9 @@ const INDOOR_TABLE_SPECS: Array[Dictionary] = [
 	{"root": "InteriorMazeFurnishings", "path": "Rooms1016_DiningKitchenFurnishings/Rm16_KitchenIsland", "offset": Vector3(0.0, 0.90, 0.45)},
 	{"root": "InteriorMazeFurnishings", "path": "Bedroom_Furnishings/Rm3_Dresser_South", "offset": Vector3(0.0, 0.95, 0.02)},
 	{"root": "InteriorMazeFurnishings", "path": "Bedroom_Furnishings/Rm15_Dresser_West", "offset": Vector3(0.38, 1.05, 0.02)},
+	{"root": "HouseAttic", "path": "AtticFurnishings/AtticTable_Center", "offset": Vector3(0.0, 0.78, 0.0)},
+	{"root": "HouseAttic", "path": "AtticFurnishings/AtticWorkbench_East", "offset": Vector3(0.0, 0.88, 0.0)},
+	{"root": "HouseAttic", "path": "AtticFurnishings/AtticCrateStack_West", "offset": Vector3(0.0, 0.86, 0.0)},
 ]
 
 const GARAGE_TABLE_SPECS: Array[Dictionary] = [
@@ -594,6 +597,9 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 	var tunnel_states := _collect_tunnel_hatch_states()
 	if not tunnel_states.is_empty():
 		_rpc_sync_tunnel_hatches.rpc_id(peer_id, tunnel_states)
+	var attic_hatch_states := _collect_attic_hatch_states()
+	if not attic_hatch_states.is_empty():
+		_rpc_sync_attic_hatches.rpc_id(peer_id, attic_hatch_states)
 	var well_node := get_node_or_null("StoneWellCrank")
 	if well_node and well_node.has_method("get_state_dict"):
 		_rpc_sync_stone_well.rpc_id(peer_id, well_node.get_state_dict())
@@ -1505,6 +1511,25 @@ func _rpc_sync_tunnel_hatches(states: Dictionary) -> void:
 		var hatch := tunnel.get_node_or_null(str(h_name))
 		if hatch and hatch.has_method("apply_state_dict") and states[h_name] is Dictionary:
 			hatch.apply_state_dict(states[h_name] as Dictionary)
+
+
+func _collect_attic_hatch_states() -> Dictionary:
+	var out: Dictionary = {}
+	for hatch in get_tree().get_nodes_in_group("attic_escape_hatches"):
+		if is_instance_valid(hatch) and hatch.has_method("get_state_dict"):
+			var hid := str(hatch.get("hatch_id"))
+			if not hid.is_empty():
+				out[hid] = hatch.get_state_dict()
+	return out
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_sync_attic_hatches(states: Dictionary) -> void:
+	for hatch in get_tree().get_nodes_in_group("attic_escape_hatches"):
+		if is_instance_valid(hatch) and hatch.has_method("apply_state_dict"):
+			var hid := str(hatch.get("hatch_id"))
+			if states.has(hid) and states[hid] is Dictionary:
+				hatch.apply_state_dict(states[hid] as Dictionary)
 
 
 @rpc("authority", "call_remote", "reliable")

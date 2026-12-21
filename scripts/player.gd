@@ -2357,6 +2357,9 @@ func _perform_interact() -> void:
 		if is_fully_under_bed() and hiding_spot.has_method("request_exit"):
 			hiding_spot.request_exit(self)
 		return
+	if _inside_wardrobe_spot != null and is_instance_valid(_inside_wardrobe_spot) and _inside_wardrobe_spot.has_method("toggle_wardrobe_doors"):
+		_inside_wardrobe_spot.toggle_wardrobe_doors(self)
+		return
 	var downed_mate := _find_nearby_downed_teammate()
 	if downed_mate:
 		if carried_item_id != "sanity_pills":
@@ -2372,14 +2375,10 @@ func _perform_interact() -> void:
 		else:
 			downed_mate.request_revive()
 		return
-	var handled_interact := false
 	if interact_ray_cast and interact_ray_cast.is_colliding():
 		var col = interact_ray_cast.get_collider()
 		if col and col.has_method("interact"):
 			col.interact(self)
-			handled_interact = true
-	if not handled_interact and _inside_wardrobe_spot != null and is_instance_valid(_inside_wardrobe_spot) and _inside_wardrobe_spot.has_method("toggle_wardrobe_doors"):
-		_inside_wardrobe_spot.toggle_wardrobe_doors(self)
 
 
 func _trigger_drop() -> void:
@@ -2864,6 +2863,10 @@ func _physics_process(delta: float) -> void:
 	# --- Mobile Touch HUD & Crosshair Prompt Synchronizations ---
 	var can_interact_now := external_interact_available
 	var prompt_msg := external_interact_text if external_interact_available else ""
+	if not can_interact_now and life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE \
+		and _inside_wardrobe_spot != null and is_instance_valid(_inside_wardrobe_spot):
+		can_interact_now = true
+		prompt_msg = "Close Wardrobe" if bool(_inside_wardrobe_spot.get("wardrobe_doors_open")) else "Open Wardrobe"
 	if not can_interact_now and life_state == LifeState.ALIVE and wake_state == WakeState.AWAKE:
 		var near_downed := _find_nearby_downed_teammate()
 		if near_downed:
@@ -2895,10 +2898,6 @@ func _physics_process(delta: float) -> void:
 						prompt_msg = str(col.get_interact_prompt_for(self))
 					elif col.has_method("get_interact_prompt"):
 						prompt_msg = str(col.get_interact_prompt())
-
-	if not can_interact_now and _inside_wardrobe_spot != null and is_instance_valid(_inside_wardrobe_spot):
-		can_interact_now = true
-		prompt_msg = "Close Wardrobe" if bool(_inside_wardrobe_spot.get("wardrobe_doors_open")) else "Open Wardrobe"
 
 	var is_touch_ui: bool = _is_mobile_profile()
 	if _hotbar_feedback_timer > 0.0:

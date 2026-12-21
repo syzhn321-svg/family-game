@@ -14,6 +14,8 @@ const FLOOR_TILE_1FT_SCALE: float = 1.0 / (4.0 * 0.3048) # 4x4 grid of exact 1-f
 const HOUSE_DECORATIONS_SCRIPT := preload("res://scripts/house_decorations.gd")
 const CELLAR_DOOR_SCRIPT := preload("res://scripts/cellar_door.gd")
 const ATTIC_DOOR_SCRIPT := preload("res://scripts/attic_door.gd")
+const ATTIC_ESCAPE_HATCH_SCRIPT := preload("res://scripts/attic_escape_hatch.gd")
+const ATTIC_FURNISHINGS_SCRIPT := preload("res://scripts/attic_furnishings.gd")
 const HOUSE_DOOR_SCRIPT := preload("res://scripts/house_door.gd")
 const TUNNEL_HATCH_SCRIPT := preload("res://scripts/tunnel_hatch.gd")
 const COMPOUND_GATE_SCRIPT := preload("res://scripts/compound_gate.gd")
@@ -1502,14 +1504,22 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	attic.name = "HouseAttic"
 	parent.add_child(attic)
 
-	# 1. Ground-floor Ceiling / Attic Wooden Floor (Y = 4.90, top surface at Y = 5.02)
-	# Covers the house (-11..41, -13..25) around the Dining Room Attic Stairwell Opening (X: 24.6..30.5, Z: 6.2..9.2)
+	# 1. Ground-floor Ceiling / Attic Wooden Floor (Y = 4.78..5.02, top surface at Y = 5.02)
+	# Covers the house (-11..41, -13..25) using 9 exact non-overlapping slabs leaving ONLY two openings:
+	#   (a) Attic Escape Hatch shaft: X = 7.40..8.80, Z = 9.40..10.80
+	#   (b) Stairwell L-shaft: Flight 2 (X = 24.80..28.80, Z = 7.70..9.20) + Mid-Landing (X = 28.80..30.50, Z = 6.20..9.20)
+	# The area directly above Flight 1 (X = 24.80..28.80, Z = 6.20..7.70) is now solid attic floor.
 	var attic_y := 5.02
 	var ceil_slabs := [
-		[Vector2(-11.0, 24.6), Vector2(-13.0, 25.0)],  # West of stairwell
-		[Vector2(30.5,  41.0), Vector2(-13.0, 25.0)],  # East of stairwell
-		[Vector2(24.6,  30.5), Vector2(-13.0, 6.2)],   # North of stairwell
-		[Vector2(24.6,  30.5), Vector2(9.2,   25.0)],  # South of stairwell
+		[Vector2(-11.00, 7.40),  Vector2(-13.00, 25.00)],  # West of Escape Hatch
+		[Vector2(7.40,   8.80),  Vector2(-13.00, 9.40)],   # North of Escape Hatch
+		[Vector2(7.40,   8.80),  Vector2(10.80,  25.00)],  # South of Escape Hatch
+		[Vector2(8.80,   24.80), Vector2(-13.00, 25.00)],  # Between Escape Hatch & Flight 2
+		[Vector2(24.80,  28.80), Vector2(-13.00, 7.70)],   # North of Flight 2 (seals over Flight 1!)
+		[Vector2(24.80,  28.80), Vector2(9.20,   25.00)],  # South of Flight 2
+		[Vector2(28.80,  30.50), Vector2(-13.00, 6.20)],   # North of Mid-Landing
+		[Vector2(28.80,  30.50), Vector2(9.20,   25.00)],  # South of Mid-Landing
+		[Vector2(30.50,  41.00), Vector2(-13.00, 25.00)],  # East of stairwell
 	]
 	for cs in ceil_slabs:
 		var x0: float = cs[0].x
@@ -1542,6 +1552,14 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	soffit_2.rotation.z = -soffit_ang
 	attic.add_child(soffit_2)
 
+	# 4. Sloped wooden handrails mounted along the center partition wall on both flights
+	var rail_1 := _create_box(Vector3(soffit_len - 0.18, 0.055, 0.065), mat_wood_trim, Vector3(26.80, 2.135, 7.54))
+	rail_1.rotation.z = soffit_ang
+	attic.add_child(rail_1)
+	var rail_2 := _create_box(Vector3(soffit_len - 0.18, 0.055, 0.065), mat_wood_trim, Vector3(26.80, 4.645, 7.86))
+	rail_2.rotation.z = -soffit_ang
+	attic.add_child(rail_2)
+
 	# 2b. Full-height Enclosed Attic Stairwell Walls (Y=0.0..4.78, meeting ceiling slab bottom)
 	# Hides the switchback staircase from the Dining Room behind a proper one-way attic entrance & door.
 	var sw_h := attic_y - 0.24  # 4.78m
@@ -1569,7 +1587,7 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	attic_door.name = "AtticDoor"
 	attic_door.position = Vector3(24.58, 0.0, 6.33)
 	attic.add_child(attic_door)
-	attic_door.setup(1.18, 2.22, -1.0, mat_wood_trim, mat_wood, attic_brass)
+	attic_door.setup(1.18, 2.22, -1.0, mat_wood_trim, mat_wood, attic_brass, "Attic Door")
 
 	# Warm stairwell sconce light inside the enclosed alcove so stairs are visible when opened
 	var stair_light := OmniLight3D.new()
@@ -1578,6 +1596,7 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	stair_light.light_energy = 0.42
 	stair_light.omni_range = 7.5
 	stair_light.omni_attenuation = 1.5
+	stair_light.shadow_enabled = false
 	stair_light.position = Vector3(29.5, 4.2, 7.7)
 	attic.add_child(stair_light)
 
@@ -1591,28 +1610,64 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	# Attic ceiling / underside of roof
 	_add_solid_box(attic, Vector3(32.4, 0.25, 21.4), mat_wood, Vector3(17.0, attic_y + attic_h + 0.125, 7.5))
 
-	# Guard railings around the Attic Stairwell Opening at Y=5.02 (non-overlapping corners)
-	_add_solid_box(attic, Vector3(5.84, 0.90, 0.12), mat_wood_trim, Vector3(27.52, attic_y + 0.45, 6.20))
-	_add_solid_box(attic, Vector3(5.84, 0.90, 0.12), mat_wood_trim, Vector3(27.52, attic_y + 0.45, 9.20))
-	_add_solid_box(attic, Vector3(0.12, 0.90, 3.12), mat_wood_trim, Vector3(30.50, attic_y + 0.45, 7.70))
+	# 3b. Full-height Enclosed Upper Stairwell Bulkhead (Y=5.02..7.62)
+	# Prevents jumping into the stair shaft from anywhere in the attic; access is solely via AtticUpperDoor.
+	_add_solid_box(attic, Vector3(6.74, attic_h, 0.16), mat_wall, Vector3(27.25, attic_cy, 9.26))   # South wall
+	_add_solid_box(attic, Vector3(0.16, attic_h, 2.96), mat_wall, Vector3(30.54, attic_cy, 7.70))   # East wall
+	_add_solid_box(attic, Vector3(1.82, attic_h, 0.16), mat_wall, Vector3(29.71, attic_cy, 6.14))   # North-East landing wall
+	_add_solid_box(attic, Vector3(0.16, attic_h, 1.38), mat_wall, Vector3(28.80, attic_cy, 6.91))   # Step-in corner wall
+	_add_solid_box(attic, Vector3(5.16, attic_h, 0.16), mat_wall, Vector3(26.30, attic_cy, 7.68))   # North Flight-2 wall
 
-	# Timber attic rafters & dusty storage crates (seated cleanly below ceiling underside)
-	for rx in [4.5, 9.0, 13.5, 18.0, 22.5, 27.0, 31.0]:
-		var beam := _create_box(Vector3(0.22, 0.26, 20.68), mat_wood_trim, Vector3(float(rx), attic_y + attic_h - 0.14, 7.5))
-		attic.add_child(beam)
-	_add_solid_box(attic, Vector3(1.1, 0.95, 1.1), mat_wood_trim, Vector3(3.2, attic_y + 0.475, 2.5))
-	_add_solid_box(attic, Vector3(0.9, 0.75, 1.4), mat_wood_trim, Vector3(20.0, attic_y + 0.375, 14.5))
-	_add_solid_box(attic, Vector3(1.3, 1.10, 0.9), mat_wood_trim, Vector3(16.0, attic_y + 0.55, 1.5))
+	# Upper West doorway wall (X=23.80) framing a 1.18m x 2.22m doorway at Z=7.86..9.04
+	_add_solid_box(attic, Vector3(0.16, attic_h, 0.26), mat_wall, Vector3(23.80, attic_cy, 7.73))
+	_add_solid_box(attic, Vector3(0.16, attic_h, 0.30), mat_wall, Vector3(23.80, attic_cy, 9.19))
+	_add_solid_box(attic, Vector3(0.16, attic_h - 2.22, 1.18), mat_wall, Vector3(23.80, attic_y + 2.22 + (attic_h - 2.22) * 0.5, 8.45))
 
-	# Dim eerie Attic bulb
-	var attic_light := OmniLight3D.new()
-	attic_light.name = "AtticBulbLight"
-	attic_light.light_color = Color(0.90, 0.72, 0.48)
-	attic_light.light_energy = 0.45
-	attic_light.omni_range = 10.0
-	attic_light.omni_attenuation = 1.6
-	attic_light.position = Vector3(21.0, attic_y + 2.25, 7.7)
-	attic.add_child(attic_light)
+	# Dark wood doorframe trim around Upper Attic Stair Door (non-overlapping corners)
+	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(23.80, attic_y + 1.1075, 7.83))
+	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(23.80, attic_y + 1.1075, 9.07))
+	_add_solid_box(attic, Vector3(0.20, 0.08, 1.30), mat_wood_trim, Vector3(23.80, attic_y + 2.26, 8.45))
+
+	# Interactable hinged wooden Upper Attic Stair Door (swings -X out into the attic)
+	var upper_door := ATTIC_DOOR_SCRIPT.new()
+	upper_door.name = "AtticUpperDoor"
+	upper_door.position = Vector3(23.80, attic_y, 7.86)
+	attic.add_child(upper_door)
+	upper_door.setup(1.18, 2.22, -1.0, mat_wood_trim, mat_wood, attic_brass, "Attic Stair Door")
+
+	# Dim warm sconce inside the upper landing bulkhead
+	var upper_sconce := OmniLight3D.new()
+	upper_sconce.name = "AtticUpperLandingLight"
+	upper_sconce.light_color = Color(0.95, 0.78, 0.52)
+	upper_sconce.light_energy = 0.38
+	upper_sconce.omni_range = 6.5
+	upper_sconce.omni_attenuation = 1.6
+	upper_sconce.shadow_enabled = false
+	upper_sconce.position = Vector3(24.5, attic_y + 2.20, 8.45)
+	attic.add_child(upper_sconce)
+
+	# 3c. Secondary Emergency Escape Hatch (West Escape Wing -> Room 6 Central Hallway)
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color(0.16, 0.16, 0.18)
+	iron_mat.metallic = 0.72
+	iron_mat.roughness = 0.52
+	var escape_hatch := ATTIC_ESCAPE_HATCH_SCRIPT.new()
+	escape_hatch.name = "AtticEscapeHatch"
+	escape_hatch.position = Vector3(8.10, attic_y, 10.10)
+	attic.add_child(escape_hatch)
+	escape_hatch.setup("attic_escape_hatch", "Attic Escape Hatch", mat_wood, mat_wood_trim, iron_mat, attic_brass)
+
+	# Thin visual-only weathered burlap landing rug directly under Escape Hatch on Room 6 floor
+	var rug_mat := StandardMaterial3D.new()
+	rug_mat.albedo_color = Color(0.32, 0.25, 0.18)
+	rug_mat.roughness = 0.96
+	var landing_rug := _create_box(Vector3(1.75, 0.010, 1.75), rug_mat, Vector3(8.10, 0.015, 10.10))
+	landing_rug.name = "AtticHatchLandingRug"
+	attic.add_child(landing_rug)
+
+	# 3d. Detailed Attic Furnishings (trusses, partitions, 4 searchable containers, 2 wardrobes, clutter & lighting)
+	var attic_furn := ATTIC_FURNISHINGS_SCRIPT.new()
+	attic_furn.build(attic, mat_wood, mat_wood_trim, mat_wall)
 
 
 func _build_foliage(parent: Node3D) -> void:

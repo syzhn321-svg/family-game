@@ -18,8 +18,8 @@ class ContainerInteractZone extends Area3D:
 	var container_owner: SearchableContainer = null
 	var door_side: int = 0  # 0 = single drawer/fridge, -1 = left cabinet door, +1 = right cabinet door
 
-	func can_interact_with(_actor: Node) -> bool:
-		return container_owner != null
+	func can_interact_with(actor: Node) -> bool:
+		return container_owner != null and container_owner.can_actor_interact(actor)
 
 	func get_interact_prompt() -> String:
 		if container_owner:
@@ -40,6 +40,7 @@ var is_left_open: bool = false
 var is_right_open: bool = false
 var stored_item_id: String = ""
 var stored_item_label: String = ""
+var parent_wardrobe_spot: Node = null
 
 var _open_t: float = 0.0
 var _open_left_t: float = 0.0
@@ -91,6 +92,7 @@ func setup_container(cfg: Dictionary) -> void:
 	container_label = str(cfg.get("label", "Drawer"))
 	kind = int(cfg.get("kind", ContainerKind.DRAWER))
 	is_large = bool(cfg.get("is_large", kind != ContainerKind.DRAWER))
+	parent_wardrobe_spot = cfg.get("parent_wardrobe_spot", null) as Node
 
 	add_to_group("searchable_containers")
 
@@ -250,7 +252,32 @@ func apply_state_dict(state: Dictionary) -> void:
 	_sync_pickup_visibility()
 
 
-func interact_from(_actor: Node = null, side: int = 0) -> void:
+func can_actor_interact(actor: Node) -> bool:
+	if parent_wardrobe_spot != null and is_instance_valid(parent_wardrobe_spot):
+		if not bool(parent_wardrobe_spot.get("wardrobe_doors_open")):
+			return false
+		if actor is Node3D and parent_wardrobe_spot.has_method("is_world_point_inside_wardrobe"):
+			if bool(parent_wardrobe_spot.is_world_point_inside_wardrobe((actor as Node3D).global_position)):
+				return false
+	return true
+
+
+func set_interact_zones_monitorable(enabled: bool) -> void:
+	for z in _interact_zones:
+		if z and is_instance_valid(z):
+			z.monitorable = enabled
+	if _pickup_node and is_instance_valid(_pickup_node) and _pickup_node is Area3D:
+		(_pickup_node as Area3D).monitorable = enabled and ((is_left_open or is_right_open) if kind == ContainerKind.DOUBLE_CABINET else is_open)
+
+
+func force_close_local() -> void:
+	if is_open or is_left_open or is_right_open:
+		_apply_open_state(false, false)
+
+
+func interact_from(actor: Node = null, side: int = 0) -> void:
+	if not can_actor_interact(actor):
+		return
 	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	if kind == ContainerKind.DOUBLE_CABINET and side != 0:
 		var cur_side := is_left_open if side < 0 else is_right_open

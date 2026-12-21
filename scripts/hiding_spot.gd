@@ -37,6 +37,7 @@ static var _cached_creak_open: AudioStreamWAV = null
 static var _cached_creak_close: AudioStreamWAV = null
 static var _cached_slam_open: AudioStreamWAV = null
 static var _cached_rustle: AudioStreamWAV = null
+const SEARCHABLE_CONTAINER_SCRIPT := preload("res://scripts/searchable_container.gd")
 
 var spot_kind: int = SpotKind.WARDROBE
 var spot_label: String = "Wardrobe"
@@ -44,9 +45,11 @@ var occupant_peer_id: int = -1
 var wardrobe_doors_open: bool = false
 
 var _front_sign: float = 0.0
-var _prop_size: Vector3 = Vector3(0.86, 2.1, 1.5)
+var _prop_size: Vector3 = Vector3(0.74, 2.1, 1.5)
 var _cab_back_x: float = -0.30
-var _cab_front_x: float = 0.56
+var _cab_front_x: float = 0.44
+var _bay_z_min: float = -0.36
+var _bay_z_max: float = 0.36
 var _door_pivot_l: Node3D = null
 var _door_pivot_r: Node3D = null
 var _door_target_angle: float = 0.0
@@ -55,6 +58,7 @@ var _door_speed: float = 8.5
 var _front_door_blocker_col: CollisionShape3D = null
 var _interact_zone: HideInteractZone = null
 var _active_exit_pos: Vector3 = Vector3.ZERO
+var _shelf_drawer: SearchableContainer = null
 
 var _sfx_player: AudioStreamPlayer3D = null
 
@@ -152,6 +156,9 @@ func _upgrade_wardrobe_visuals() -> void:
 	if parent_3d == null:
 		return
 
+	if _shelf_drawer and is_instance_valid(_shelf_drawer):
+		_shelf_drawer.remove_from_group("searchable_containers")
+		_shelf_drawer = null
 	var old_root := get_node_or_null("WardrobeCabinetRoot")
 	if old_root and is_instance_valid(old_root):
 		old_root.queue_free()
@@ -206,8 +213,9 @@ func _upgrade_wardrobe_visuals() -> void:
 	var f_sign: float = _get_effective_front_sign()
 	var t: float = 0.032
 
-	# Deepen cabinet toward open room side (minimum 0.86m) while keeping back flush to wall
-	var target_depth: float = maxf(orig_depth, 0.86)
+	# Size interior depth to 0.74m (0.688m clear inside behind doors) so 1 player fits cleanly
+	# while 2 players (r=0.24m, diameter 0.48m) physically cannot fit together inside.
+	var target_depth: float = maxf(orig_depth, 0.74)
 	_cab_back_x = -f_sign * (orig_depth * 0.5)
 	_cab_front_x = _cab_back_x + f_sign * target_depth
 	var mid_x: float = (_cab_back_x + _cab_front_x) * 0.5
@@ -233,7 +241,7 @@ func _upgrade_wardrobe_visuals() -> void:
 	_make_box(root, Vector3(target_depth, t, w_width), ext_mat, roof_pos)
 	_make_box(root, Vector3(side_span_len, 0.012, w_width - t * 2.0), int_mat, Vector3(side_span_mid, 0.006, 0.0))
 
-	# Hollow walkable physics shell (Back, Left, Right, Top)
+	# Hollow walkable physics shell (Back, Left, Right, Top + optional built-in shelf half)
 	var shell_body := StaticBody3D.new()
 	shell_body.name = "WardrobeShellBody"
 	shell_body.collision_layer = 1
@@ -257,29 +265,127 @@ func _upgrade_wardrobe_visuals() -> void:
 	)
 	_front_door_blocker_col.disabled = wardrobe_doors_open
 
-	# Interior hanging rail & garments pushed toward edges (clear center view out slats)
+	var inner_half_z := (w_width * 0.5) - t
+	var inner_w := w_width - t * 2.0
 	var rail_x := _cab_back_x + f_sign * 0.16
 	var rail_y := w_height - 0.22
-	var rail := MeshInstance3D.new()
-	var rail_cm := CylinderMesh.new()
-	rail_cm.top_radius = 0.012
-	rail_cm.bottom_radius = 0.012
-	rail_cm.height = maxf(0.2, w_width - t * 2.0)
-	rail_cm.material = brass_mat
-	rail.mesh = rail_cm
-	rail.position = Vector3(rail_x, rail_y, 0.0)
-	rail.rotation_degrees.x = 90.0
-	rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(rail)
 
-	var cloth_z_off := (w_width * 0.5) - t - 0.11
-	if cloth_z_off > 0.24:
-		_make_box(root, Vector3(0.14, 0.72, 0.14), cloth_mat_a, Vector3(rail_x, rail_y - 0.38, -cloth_z_off))
-		_make_box(root, Vector3(0.14, 0.66, 0.14), cloth_mat_b, Vector3(rail_x, rail_y - 0.35, cloth_z_off))
+	if inner_w > 0.90:
+		# Classic double-door Malaysian almari baju:
+		#   +Z half = exact 1-person hanging bay (0.72m wide x 0.688m deep; 2 r=0.24m players cannot fit)
+		#   -Z half = solid built-in wooden shelf & linen drawer unit
+		_bay_z_max = inner_half_z
+		_bay_z_min = inner_half_z - 0.72
+
+		var div_t := 0.032
+		var div_z := _bay_z_min - div_t * 0.5
+		var shelf_d := maxf(0.18, side_span_len - 0.03)
+		var shelf_cx := cab_front_start + f_sign * (shelf_d * 0.5)
+		var shelf_z0 := -inner_half_z
+		var shelf_z1 := div_z - div_t * 0.5
+		var shelf_w := maxf(0.12, shelf_z1 - shelf_z0)
+		var shelf_cz := (shelf_z0 + shelf_z1) * 0.5
+
+		# Full-height vertical divider panel separating hanging bay & shelf compartment
+		_make_box(root, Vector3(shelf_d, body_h - 0.012, div_t), ext_mat, Vector3(shelf_cx, 0.012 + (body_h - 0.012) * 0.5, div_z))
+
+		# Real searchable bottom built-in linen drawer (hidden/disabled when doors are closed or player is inside)
+		var drawer_h := 0.36
+		var grp_part := str(parent_3d.get_parent().name) if parent_3d.get_parent() else "house"
+		var raw_cid := "ward_drawer_%s_%s" % [grp_part.to_lower(), str(parent_3d.name).to_lower()]
+		var clean_cid := raw_cid.replace(" ", "_").replace("-", "_")
+		_shelf_drawer = SEARCHABLE_CONTAINER_SCRIPT.new()
+		_shelf_drawer.name = "WardrobeDrawer"
+		root.add_child(_shelf_drawer)
+		_shelf_drawer.setup_container({
+			"id": clean_cid,
+			"label": "Wardrobe Drawer",
+			"kind": SearchableContainer.ContainerKind.DRAWER,
+			"front_dir": Vector3(f_sign, 0.0, 0.0),
+			"is_large": false,
+			"replace_parent_mesh": false,
+			"bay_center": Vector3(shelf_cx, 0.012 + 0.19, shelf_cz),
+			"bay_size": Vector3(maxf(0.28, shelf_w - 0.02), drawer_h, maxf(0.24, shelf_d - 0.02)),
+			"wood_mat": ext_mat,
+			"trim_mat": slat_mat,
+			"parent_wardrobe_spot": self,
+		})
+		_shelf_drawer.set_interact_zones_monitorable(wardrobe_doors_open)
+
+		# 4 horizontal wooden shelves + folded linen stacks / storage box
+		var linen_cream := StandardMaterial3D.new()
+		linen_cream.albedo_color = Color(0.62, 0.58, 0.50)
+		linen_cream.roughness = 0.94
+		var box_brown := StandardMaterial3D.new()
+		box_brown.albedo_color = Color(0.42, 0.32, 0.21)
+		box_brown.roughness = 0.92
+
+		for s_idx: int in range(4):
+			var sy: float = [0.44, 0.88, 1.32, 1.74][s_idx]
+			_make_box(root, Vector3(shelf_d - 0.01, 0.026, shelf_w), int_mat, Vector3(shelf_cx, sy, shelf_cz))
+			var stack_base_y := sy + 0.013
+			if s_idx == 0:
+				_make_box(root, Vector3(0.32, 0.075, shelf_w * 0.42), cloth_mat_a, Vector3(shelf_cx, stack_base_y + 0.0375, shelf_cz - shelf_w * 0.20))
+				_make_box(root, Vector3(0.30, 0.068, shelf_w * 0.38), linen_cream, Vector3(shelf_cx, stack_base_y + 0.075 + 0.034, shelf_cz - shelf_w * 0.20))
+				_make_box(root, Vector3(0.30, 0.085, shelf_w * 0.34), cloth_mat_b, Vector3(shelf_cx, stack_base_y + 0.0425, shelf_cz + shelf_w * 0.24))
+			elif s_idx == 1:
+				_make_box(root, Vector3(0.34, 0.072, shelf_w * 0.44), linen_cream, Vector3(shelf_cx, stack_base_y + 0.036, shelf_cz + shelf_w * 0.16))
+				_make_box(root, Vector3(0.31, 0.072, shelf_w * 0.40), cloth_mat_a, Vector3(shelf_cx, stack_base_y + 0.072 + 0.036, shelf_cz + shelf_w * 0.16))
+				_make_box(root, Vector3(0.28, 0.065, shelf_w * 0.34), cloth_mat_b, Vector3(shelf_cx, stack_base_y + 0.144 + 0.0325, shelf_cz + shelf_w * 0.16))
+			elif s_idx == 2:
+				_make_box(root, Vector3(0.36, 0.24, shelf_w * 0.52), box_brown, Vector3(shelf_cx, stack_base_y + 0.12, shelf_cz - shelf_w * 0.12))
+			else:
+				_make_box(root, Vector3(0.38, 0.16, shelf_w * 0.64), linen_cream, Vector3(shelf_cx, stack_base_y + 0.08, shelf_cz))
+
+		# Split shelf-bay colliders so lower drawer bay (Y=0..0.42) stays raycastable while still blocking entry:
+		#   1. Full-height solid vertical divider between hanging bay & shelf/drawer bay
+		#   2. Solid upper shelf block (Y=0.42..body_h) across the entire -Z shelf compartment
+		var solid_x_len := maxf(0.10, side_span_len - 0.02)
+		var solid_x_mid := cab_front_start + f_sign * (solid_x_len * 0.5)
+		_add_box_collider(shell_body, Vector3(solid_x_len, body_h, div_t), Vector3(solid_x_mid, body_h * 0.5, div_z))
+		var upper_h := maxf(0.20, body_h - 0.42)
+		_add_box_collider(shell_body, Vector3(solid_x_len, upper_h, shelf_w), Vector3(solid_x_mid, 0.42 + upper_h * 0.5, shelf_cz))
+
+		# Brass hanging rail across ONLY the 1-person hanging bay (+Z half)
+		var bay_w := _bay_z_max - _bay_z_min
+		var bay_cz := (_bay_z_min + _bay_z_max) * 0.5
+		var rail := MeshInstance3D.new()
+		var rail_cm := CylinderMesh.new()
+		rail_cm.top_radius = 0.012
+		rail_cm.bottom_radius = 0.012
+		rail_cm.height = maxf(0.2, bay_w - 0.02)
+		rail_cm.material = brass_mat
+		rail.mesh = rail_cm
+		rail.position = Vector3(rail_x, rail_y, bay_cz)
+		rail.rotation_degrees.x = 90.0
+		rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(rail)
+
+		# Single hanging garment tucked neatly against outer +Z wall (keeps slat peek line clear)
+		_make_box(root, Vector3(0.14, 0.72, 0.14), cloth_mat_b, Vector3(rail_x, rail_y - 0.38, _bay_z_max - 0.09))
+	else:
+		# Fallback for narrow wardrobes
+		_bay_z_min = -inner_half_z
+		_bay_z_max = inner_half_z
+		var rail := MeshInstance3D.new()
+		var rail_cm := CylinderMesh.new()
+		rail_cm.top_radius = 0.012
+		rail_cm.bottom_radius = 0.012
+		rail_cm.height = maxf(0.2, inner_w)
+		rail_cm.material = brass_mat
+		rail.mesh = rail_cm
+		rail.position = Vector3(rail_x, rail_y, 0.0)
+		rail.rotation_degrees.x = 90.0
+		rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(rail)
+
+		var cloth_z_off := inner_half_z - 0.11
+		if cloth_z_off > 0.24:
+			_make_box(root, Vector3(0.14, 0.72, 0.14), cloth_mat_a, Vector3(rail_x, rail_y - 0.38, -cloth_z_off))
+			_make_box(root, Vector3(0.14, 0.66, 0.14), cloth_mat_b, Vector3(rail_x, rail_y - 0.35, cloth_z_off))
 
 	# Hinged Louvered Front Doors
 	var door_x := _cab_front_x - f_sign * 0.018
-	var inner_half_z := (w_width * 0.5) - t
 	var door_w := inner_half_z - 0.005
 	var door_h := w_height - 2.0 * t
 
@@ -296,10 +402,12 @@ func _upgrade_wardrobe_visuals() -> void:
 	_build_louvered_door_leaf(_door_pivot_r, -1.0, door_w, door_h, f_sign, ext_mat, slat_mat, brass_mat)
 
 	if _interact_zone and is_instance_valid(_interact_zone):
-		_interact_zone.position = Vector3(_cab_front_x, w_height * 0.5, 0.0)
+		var z_bot := 0.48 if _shelf_drawer != null else 0.0
+		var z_h := maxf(0.5, w_height - z_bot)
+		_interact_zone.position = Vector3(_cab_front_x, z_bot + z_h * 0.5, 0.0)
 		for ch in _interact_zone.get_children():
 			if ch is CollisionShape3D and (ch as CollisionShape3D).shape is BoxShape3D:
-				((ch as CollisionShape3D).shape as BoxShape3D).size = Vector3(0.32, w_height, w_width)
+				((ch as CollisionShape3D).shape as BoxShape3D).size = Vector3(0.32, z_h, w_width)
 
 	_apply_door_pivots()
 
@@ -437,7 +545,7 @@ func is_world_point_inside_wardrobe(world_pos: Vector3) -> bool:
 	var lp := to_local(world_pos)
 	var min_x := minf(_cab_back_x, _cab_front_x) - 0.04
 	var max_x := maxf(_cab_back_x, _cab_front_x) + 0.04
-	return lp.x >= min_x and lp.x <= max_x and absf(lp.z) <= (_prop_size.z * 0.5 + 0.04) and lp.y >= -0.35 and lp.y <= _prop_size.y
+	return lp.x >= min_x and lp.x <= max_x and lp.z >= (_bay_z_min - 0.04) and lp.z <= (_bay_z_max + 0.04) and lp.y >= -0.35 and lp.y <= _prop_size.y
 
 
 func can_interact(actor: Node) -> bool:
@@ -463,7 +571,8 @@ func get_front_stand_world_pos() -> Vector3:
 	if spot_kind == SpotKind.WARDROBE:
 		var p3d := get_parent() as Node3D
 		if p3d != null:
-			var stand := p3d.to_global(Vector3(_cab_front_x + _get_effective_front_sign() * 0.58, 0.0, 0.0))
+			var bay_cz := (_bay_z_min + _bay_z_max) * 0.5
+			var stand := p3d.to_global(Vector3(_cab_front_x + _get_effective_front_sign() * 0.58, 0.0, bay_cz))
 			stand.y = global_position.y
 			return stand
 	if _active_exit_pos != Vector3.ZERO:
@@ -574,6 +683,14 @@ func _apply_wardrobe_doors(open: bool, forced_by_enemy: bool) -> void:
 
 	if _front_door_blocker_col and is_instance_valid(_front_door_blocker_col):
 		_front_door_blocker_col.disabled = open
+	_sync_wardrobe_drawer_state()
+
+
+func _sync_wardrobe_drawer_state() -> void:
+	if _shelf_drawer and is_instance_valid(_shelf_drawer):
+		_shelf_drawer.set_interact_zones_monitorable(wardrobe_doors_open)
+		if not wardrobe_doors_open:
+			_shelf_drawer.force_close_local()
 
 
 func _nudge_threshold_players() -> void:
@@ -588,7 +705,7 @@ func _nudge_threshold_players() -> void:
 			continue
 		var p3d := p as Node3D
 		var lp := to_local(p3d.global_position)
-		if absf(lp.x - _cab_front_x) < 0.24 and absf(lp.z) <= _prop_size.z * 0.5 + 0.05:
+		if absf(lp.x - _cab_front_x) < 0.24 and lp.z >= (_bay_z_min - 0.06) and lp.z <= (_bay_z_max + 0.06):
 			var signed_dist := (lp.x - _cab_front_x) * f_sign
 			var target_local_x := mid_x if signed_dist <= 0.0 else (_cab_front_x + f_sign * 0.34)
 			var nudged := to_global(Vector3(target_local_x, lp.y, lp.z))
@@ -743,6 +860,7 @@ func clear_occupant(peer_id: int) -> void:
 			_apply_door_pivots()
 			if _front_door_blocker_col and is_instance_valid(_front_door_blocker_col):
 				_front_door_blocker_col.disabled = false
+			_sync_wardrobe_drawer_state()
 		return
 	if occupant_peer_id == peer_id:
 		occupant_peer_id = -1
@@ -765,6 +883,7 @@ func apply_state_dict(d: Dictionary) -> void:
 		_apply_door_pivots()
 		if _front_door_blocker_col and is_instance_valid(_front_door_blocker_col):
 			_front_door_blocker_col.disabled = wardrobe_doors_open
+		_sync_wardrobe_drawer_state()
 	else:
 		occupant_peer_id = int(d.get("occupant", -1))
 		var ep: Variant = d.get("exit_pos", Vector3.ZERO)
@@ -778,6 +897,7 @@ func close_for_new_day() -> void:
 	_apply_door_pivots()
 	if _front_door_blocker_col and is_instance_valid(_front_door_blocker_col):
 		_front_door_blocker_col.disabled = false
+	_sync_wardrobe_drawer_state()
 	occupant_peer_id = -1
 	_active_exit_pos = Vector3.ZERO
 

@@ -6,7 +6,8 @@ extends StaticBody3D
 
 var door_width: float = 1.18
 var door_height: float = 2.22
-var swing_dir: float = -1.0  # -1.0 swings local +Z leaf outward toward -X (Dining Room)
+var swing_dir: float = -1.0  # -1.0 swings local +Z leaf outward toward -X
+var door_label: String = "Attic Door"
 var is_open: bool = false
 
 var _col_shape: CollisionShape3D = null
@@ -15,10 +16,11 @@ var _sfx_player: AudioStreamPlayer3D = null
 var _sfx_creak: AudioStreamWAV = null
 
 
-func setup(width: float, height: float, swing_sign: float, wood_mat: Material, trim_mat: Material, brass_mat: Material) -> void:
+func setup(width: float, height: float, swing_sign: float, wood_mat: Material, trim_mat: Material, brass_mat: Material, p_label: String = "Attic Door") -> void:
 	door_width = width
 	door_height = height
 	swing_dir = swing_sign
+	door_label = p_label if not p_label.is_empty() else "Attic Door"
 	add_to_group("interactable")
 	set_meta("interactable", true)
 	collision_layer = 1
@@ -58,7 +60,7 @@ func setup(width: float, height: float, swing_sign: float, wood_mat: Material, t
 
 
 func get_interact_prompt() -> String:
-	return "Close Attic Door" if is_open else "Open Attic Door"
+	return "Close %s" % door_label if is_open else "Open %s" % door_label
 
 
 func interact(actor: Node = null) -> void:
