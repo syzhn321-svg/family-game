@@ -479,13 +479,30 @@ jobs:
     if: github.ref_type == 'tag' || inputs.create_draft_release == true
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
           path: release_assets
           merge-multiple: true
 
-      - name: Write SHA-256 summary
+      - name: Generate spoiler-free release notes
+        env:
+          TAG: ${{ needs.verify.outputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAG" ]]; then
+            echo "ERROR: release_tag is empty." >&2
+            exit 1
+          fi
+          python3 .github/scripts/generate_release_notes.py --tag "$TAG" --out release_notes.md
+
+      - name: Write SHA-256 and notes summary
         shell: bash
         run: |
           set -euo pipefail
@@ -501,6 +518,10 @@ jobs:
               hash="$(sha256sum "$f" | awk '{print $1}')"
               echo "| \`$name\` | $size | \`$hash\` |"
             done
+            echo ""
+            echo "## Draft Release Notes Preview"
+            echo ""
+            cat release_notes.md
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create or update Draft GitHub Release
@@ -522,21 +543,15 @@ jobs:
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Release $TAG already exists; uploading assets with --clobber."
             gh release upload "$TAG" release_assets/* --repo "${{ github.repository }}" --clobber
+            IS_DRAFT="$(gh release view "$TAG" --repo "${{ github.repository }}" --json isDraft --jq '.isDraft')"
+            if [[ "$IS_DRAFT" == "true" ]]; then
+              gh release edit "$TAG" --repo "${{ github.repository }}" --title "Family $TAG" --notes-file release_notes.md
+            fi
           else
-            cat <<EOF > release_notes.md
-          ## ${TAG}
-
-          Automated draft build for **Family**. Please review and update these notes with generic, spoiler-free highlights before publishing.
-
-          ### Included Files
-          - \`Family-Windows-${TAG}.zip\`: Windows PC game package (extract or install via launcher)
-          - \`family-${TAG}.apk\`: Android arm64 APK
-          - \`FamilyLauncher.exe\`: Standalone Windows PC launcher and updater
-          EOF
             gh release create "$TAG" release_assets/* \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "$TAG" \
+              --title "Family $TAG" \
               --notes-file release_notes.md \
               --draft \
               $PRERELEASE_FLAG
