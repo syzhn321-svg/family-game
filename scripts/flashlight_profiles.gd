@@ -152,9 +152,10 @@ static func get_tooltip_info(mode: String, is_touch: bool) -> Dictionary:
 				"desc": "%s to toggle light.\n%s to wind and recharge (makes loud noise, steadies haunt flicker)." % [light_action, hold_sec],
 			}
 		"lantern":
+			var lantern_sec := "Hold LIGHT to aim placement (keep holding to quick-place, or tap LIGHT to confirm)." if is_touch else "Right-Click to aim placement (hold to quick-place, or click to confirm)."
 			return {
 				"title": "KEROSENE LANTERN",
-				"desc": "%s for a 360 degree sanity ward with infinite fuel.\n%s to place it on the floor as a lit camp light. Easier to spot from afar." % [light_action, tap_sec],
+				"desc": "%s for a 360 degree sanity ward with infinite fuel.\n%s" % [light_action, lantern_sec],
 			}
 		"uv":
 			return {

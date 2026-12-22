@@ -1786,6 +1786,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_TAB or event.keycode == KEY_Q:
 			if not _is_mobile_profile():
+				cancel_lantern_placement_preview()
 				if active_slot == HotbarSlot.FLASHLIGHT:
 					select_slot(HotbarSlot.ITEM)
 				elif has_flashlight and flashlight_enabled_by_host and flashlight_mode != "disabled":
@@ -1813,7 +1814,11 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton and event.pressed and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			if _use_carried_self_item():
+			if is_lantern_placement_preview_active():
+				confirm_lantern_placement()
+				get_viewport().set_input_as_handled()
+				return
+			elif _use_carried_self_item():
 				get_viewport().set_input_as_handled()
 				return
 			elif not _is_mobile_profile() and active_slot == HotbarSlot.FLASHLIGHT and flashlight_enabled_by_host and has_flashlight:
@@ -1823,7 +1828,10 @@ func _input(event: InputEvent) -> void:
 
 	# Flashlight / Lantern Toggle (F)
 	if event.is_action_pressed("flashlight") and flashlight_enabled_by_host:
-		_toggle_flashlight(false)
+		if is_lantern_placement_preview_active():
+			cancel_lantern_placement_preview()
+		else:
+			_toggle_flashlight(false)
 
 	# Offline / Solo quick role switch testing (F5: Battery, F6: Crank, F7: Lantern, F8: UV)
 	var net := get_node_or_null("/root/NetworkManager")
@@ -1849,6 +1857,41 @@ func _on_secondary_light_pressed() -> void:
 	_flash().handle_secondary_pressed()
 
 
+func is_lantern_placement_preview_active() -> bool:
+	return _flash().is_lantern_placement_preview_active()
+
+
+func cancel_lantern_placement_preview() -> void:
+	_flash().cancel_lantern_placement_preview()
+
+
+func confirm_lantern_placement() -> bool:
+	return _flash().confirm_lantern_placement()
+
+
+func on_lantern_placed_state_changed(placed_lid: String) -> void:
+	if not placed_lid.is_empty():
+		cancel_lantern_placement_preview()
+		_placed_lantern_id = placed_lid
+		flashlight_is_on = false
+		has_flashlight = false
+		active_slot = HotbarSlot.ITEM
+	else:
+		_placed_lantern_id = ""
+		has_flashlight = true
+		active_slot = HotbarSlot.FLASHLIGHT
+		flashlight_is_on = true
+		_lantern_ignite_timer = 0.0
+	_update_light_visibility()
+	_update_fp_item_model()
+	_update_flashlight_hud(0.0)
+	_update_inventory_hud()
+	if mobile_controls and is_instance_valid(mobile_controls) and mobile_controls.has_method("_check_platform_visibility"):
+		mobile_controls._check_platform_visibility()
+	if is_multiplayer_authority():
+		_sync_inventory_rpc()
+
+
 func refill_flashlight_battery(amount: float) -> bool:
 	return _flash().refill_battery(amount)
 
@@ -1862,6 +1905,9 @@ func get_uv_reveal_strength_at(world_pos: Vector3) -> float:
 
 
 func _on_mobile_flashlight_pressed() -> void:
+	if is_lantern_placement_preview_active():
+		confirm_lantern_placement()
+		return
 	_toggle_flashlight(true)
 
 
@@ -2108,12 +2154,14 @@ func _physics_process(delta: float) -> void:
 	
 	var is_paused: bool = is_lockpicking or is_tooltip_open or (mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open())
 
-	# Hand-crank flashlight 3-stage progression + Battery High-Beam Overdrive hold
+	# Hand-crank flashlight 3-stage progression + Battery High-Beam Overdrive hold + Lantern preview
 	if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED or is_paused or _is_mobile_profile():
 		_rmb_secondary_held = false
 	var wants_to_crank: bool = false
+	var sec_held_any: bool = false
 	if is_multiplayer_authority() and not is_paused and is_flashlight_slot_active():
 		var sec_held: bool = Input.is_action_pressed("crank_flashlight") or _rmb_secondary_held or touch_crank_held
+		sec_held_any = sec_held
 		is_high_beam = sec_held and flashlight_enabled_by_host and flashlight_mode == "battery" and flashlight_is_on and flashlight_battery > 1.0
 		wants_to_crank = sec_held \
 			and flashlight_enabled_by_host \
@@ -2145,6 +2193,9 @@ func _physics_process(delta: float) -> void:
 			crank_reach_blend = move_toward(crank_reach_blend, 0.0, delta * 4.0)
 	elif is_multiplayer_authority():
 		is_high_beam = false
+
+	if is_multiplayer_authority():
+		_flash().update_lantern_placement_preview(delta, sec_held_any and not is_paused)
 
 	_process_voice_chat(delta)
 	_maybe_sync_vitals(delta)
@@ -2780,8 +2831,12 @@ func reset_for_new_day(spawn_pos: Vector3) -> void:
 	_uv_sweep_cooldown = 0.0
 	_high_beam_flinch_accum = 0.0
 	if not _placed_lantern_id.is_empty():
+		cancel_lantern_placement_preview()
 		has_flashlight = true
 		_placed_lantern_id = ""
+		_update_fp_item_model()
+		if mobile_controls and is_instance_valid(mobile_controls) and mobile_controls.has_method("_check_platform_visibility"):
+			mobile_controls._check_platform_visibility()
 	noise_level = 0.0
 	touch_move_vector = Vector2.ZERO
 	touch_crouch_active = false
@@ -2863,6 +2918,7 @@ func select_slot(slot: int) -> void:
 		return
 	active_slot = target_slot
 	if active_slot != HotbarSlot.FLASHLIGHT:
+		cancel_lantern_placement_preview()
 		is_cranking = false
 		crank_hold_timer = 0.0
 		crank_reach_blend = 0.0

@@ -7,8 +7,20 @@ extends RefCounted
 const ITEM_MODELS_SCRIPT := preload("res://scripts/item_models.gd")
 const PROFILES := preload("res://scripts/flashlight_profiles.gd")
 
+const LANTERN_QUICK_PLACE_HOLD: float = 0.65
+const LANTERN_PREVIEW_MAX_RANGE: float = 2.6
+
 var p: CharacterBody3D = null
 var _haunt_flicker_phase: float = 0.0
+
+var _lantern_preview_active: bool = false
+var _lantern_preview_valid: bool = false
+var _lantern_preview_pos: Vector3 = Vector3.ZERO
+var _lantern_preview_node: Node3D = null
+var _lantern_preview_mat_valid: StandardMaterial3D = null
+var _lantern_preview_mat_invalid: StandardMaterial3D = null
+var _lantern_quick_hold_armed: bool = false
+var _lantern_quick_hold_time: float = 0.0
 
 
 func _init(p_player: CharacterBody3D) -> void:
@@ -16,6 +28,9 @@ func _init(p_player: CharacterBody3D) -> void:
 
 
 func cleanup() -> void:
+	cancel_lantern_placement_preview()
+	_lantern_preview_mat_valid = null
+	_lantern_preview_mat_invalid = null
 	p = null
 
 
@@ -191,7 +206,10 @@ func handle_secondary_pressed() -> void:
 		return
 	match p.flashlight_mode:
 		"lantern":
-			place_lantern_in_world()
+			if _lantern_preview_active:
+				confirm_lantern_placement()
+			else:
+				begin_lantern_placement_preview()
 		"uv":
 			trigger_uv_sweep()
 		"battery":
@@ -222,21 +240,209 @@ func trigger_uv_sweep() -> void:
 	p.show_hotbar_feedback("UV Overcharge Pulse", 1.4)
 
 
+func is_lantern_placement_preview_active() -> bool:
+	return _lantern_preview_active
+
+
+func begin_lantern_placement_preview() -> void:
+	if p == null or p.flashlight_mode != "lantern" or not p.has_flashlight:
+		return
+	if p.is_seated_in_car() or p.is_under_bed_hiding():
+		p.show_hotbar_feedback("Cannot place lantern here")
+		return
+	_lantern_preview_active = true
+	_lantern_quick_hold_armed = true
+	_lantern_quick_hold_time = 0.0
+	_ensure_lantern_preview_node()
+	_refresh_lantern_preview_transform()
+	p.show_hotbar_feedback("Hold to quick-place, or Tap/Click to confirm" if p._is_mobile_profile() else "Hold to quick-place, or Click to confirm", 2.0)
+
+
+func cancel_lantern_placement_preview() -> void:
+	var was_armed := _lantern_quick_hold_armed
+	_lantern_preview_active = false
+	_lantern_preview_valid = false
+	_lantern_quick_hold_armed = false
+	_lantern_quick_hold_time = 0.0
+	if was_armed and p != null and is_instance_valid(p) and p.has_method("set_action_progress"):
+		p.set_action_progress(false, 0.0)
+	if _lantern_preview_node and is_instance_valid(_lantern_preview_node):
+		if _lantern_preview_node.get_parent():
+			_lantern_preview_node.get_parent().remove_child(_lantern_preview_node)
+		_lantern_preview_node.queue_free()
+	_lantern_preview_node = null
+
+
+func confirm_lantern_placement() -> bool:
+	if not _lantern_preview_active or p == null or not is_instance_valid(p):
+		return false
+	var target := _compute_lantern_placement_target()
+	if not bool(target.get("valid", false)):
+		p.show_hotbar_feedback("Cannot place lantern here", 1.4)
+		return false
+	var place_pos: Vector3 = target.get("pos", _lantern_preview_pos)
+	cancel_lantern_placement_preview()
+	var scene := p.get_tree().current_scene
+	if scene and scene.has_method("request_place_lantern"):
+		scene.request_place_lantern(place_pos, p)
+		p._play_click_sfx()
+		return true
+	return false
+
+
+func update_lantern_placement_preview(delta: float, sec_held: bool) -> void:
+	if not _lantern_preview_active:
+		return
+	if p == null or not is_instance_valid(p) or p.flashlight_mode != "lantern" or not p.has_flashlight \
+		or not p.is_flashlight_slot_active() or int(p.get("life_state")) != 0 \
+		or p.is_seated_in_car() or p.is_under_bed_hiding():
+		cancel_lantern_placement_preview()
+		return
+
+	_ensure_lantern_preview_node()
+	_refresh_lantern_preview_transform()
+
+	if _lantern_quick_hold_armed:
+		if sec_held:
+			_lantern_quick_hold_time += delta
+			var prog := clampf(_lantern_quick_hold_time / LANTERN_QUICK_PLACE_HOLD, 0.0, 1.0)
+			if p.has_method("set_action_progress"):
+				p.set_action_progress(true, prog)
+			if _lantern_quick_hold_time >= LANTERN_QUICK_PLACE_HOLD:
+				if p.has_method("set_action_progress"):
+					p.set_action_progress(false, 0.0)
+				_lantern_quick_hold_armed = false
+				_lantern_quick_hold_time = 0.0
+				confirm_lantern_placement()
+		else:
+			_lantern_quick_hold_armed = false
+			_lantern_quick_hold_time = 0.0
+			if p.has_method("set_action_progress"):
+				p.set_action_progress(false, 0.0)
+
+
+func _ensure_lantern_preview_node() -> void:
+	if p == null or not is_instance_valid(p) or not p.is_inside_tree():
+		return
+	if _lantern_preview_mat_valid == null:
+		_lantern_preview_mat_valid = StandardMaterial3D.new()
+		_lantern_preview_mat_valid.albedo_color = Color(0.22, 0.95, 0.45, 0.42)
+		_lantern_preview_mat_valid.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_lantern_preview_mat_valid.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_lantern_preview_mat_valid.no_depth_test = false
+		_lantern_preview_mat_valid.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if _lantern_preview_mat_invalid == null:
+		_lantern_preview_mat_invalid = StandardMaterial3D.new()
+		_lantern_preview_mat_invalid.albedo_color = Color(0.95, 0.28, 0.24, 0.42)
+		_lantern_preview_mat_invalid.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_lantern_preview_mat_invalid.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_lantern_preview_mat_invalid.no_depth_test = false
+		_lantern_preview_mat_invalid.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	if _lantern_preview_node == null or not is_instance_valid(_lantern_preview_node):
+		var model := ITEM_MODELS_SCRIPT.create_item("lantern", false, false)
+		if model == null:
+			model = Node3D.new()
+		model.name = "LanternPlacementPreview"
+		var host: Node = p.get_tree().current_scene if p.get_tree().current_scene else p.get_parent()
+		if host:
+			host.add_child(model)
+		_lantern_preview_node = model
+		_apply_preview_material(_lantern_preview_mat_valid)
+
+
+func _apply_preview_material(mat: StandardMaterial3D) -> void:
+	if _lantern_preview_node == null or not is_instance_valid(_lantern_preview_node):
+		return
+	var stack: Array[Node] = [_lantern_preview_node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			(cur as MeshInstance3D).material_override = mat
+			(cur as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for ch in cur.get_children():
+			stack.append(ch)
+
+
+func _refresh_lantern_preview_transform() -> void:
+	var target := _compute_lantern_placement_target()
+	_lantern_preview_valid = bool(target.get("valid", false))
+	_lantern_preview_pos = target.get("pos", _lantern_preview_pos)
+	if _lantern_preview_node and is_instance_valid(_lantern_preview_node):
+		_lantern_preview_node.global_position = _lantern_preview_pos + Vector3(0.0, 0.16, 0.0)
+		_lantern_preview_node.rotation = Vector3(0.0, p.rotation.y, 0.0)
+		_apply_preview_material(_lantern_preview_mat_valid if _lantern_preview_valid else _lantern_preview_mat_invalid)
+
+
+func _compute_lantern_placement_target() -> Dictionary:
+	if p == null or not is_instance_valid(p):
+		return {"valid": false, "pos": Vector3.ZERO}
+	var fallback_pos: Vector3 = p.global_position + (-p.global_transform.basis.z * 0.95)
+	var world_3d := p.get_world_3d()
+	if world_3d == null or world_3d.direct_space_state == null:
+		return {"valid": true, "pos": fallback_pos}
+	var space := world_3d.direct_space_state
+	var excl: Array[RID] = [p.get_rid()]
+	var cam: Node3D = p.camera_3d if p.camera_3d else p
+	var origin: Vector3 = cam.global_position
+	var fwd: Vector3 = -cam.global_basis.z.normalized()
+	var end_pt: Vector3 = origin + fwd * LANTERN_PREVIEW_MAX_RANGE
+
+	var q_fwd := PhysicsRayQueryParameters3D.create(origin, end_pt, 1)
+	q_fwd.exclude = excl
+	var hit := space.intersect_ray(q_fwd)
+	if not hit.is_empty():
+		var nrm: Vector3 = hit.get("normal", Vector3.UP)
+		var hpos: Vector3 = hit.get("position", fallback_pos)
+		if nrm.y >= 0.72 and hpos.distance_to(p.global_position) <= 2.9:
+			return {"valid": true, "pos": hpos}
+		# Wall / steep surface: pull back along normal and drop down to floor/table
+		var drop_start := hpos + nrm * 0.32 + Vector3(0.0, 0.12, 0.0)
+		var q_down := PhysicsRayQueryParameters3D.create(drop_start, drop_start + Vector3(0.0, -2.0, 0.0), 1)
+		q_down.exclude = excl
+		var dhit := space.intersect_ray(q_down)
+		if not dhit.is_empty():
+			var dnrm: Vector3 = dhit.get("normal", Vector3.ZERO)
+			var dpos: Vector3 = dhit.get("position", hpos)
+			var hdist := Vector2(dpos.x - p.global_position.x, dpos.z - p.global_position.z).length()
+			if dnrm.y >= 0.72 and hdist <= LANTERN_PREVIEW_MAX_RANGE:
+				return {"valid": true, "pos": dpos}
+		return {"valid": false, "pos": hpos + nrm * 0.25}
+
+	# No forward hit: check chest forward ray so we never drop through walls, then raycast down
+	var chest := p.global_position + Vector3(0.0, 1.1, 0.0)
+	var flat_fwd := Vector3(-p.global_transform.basis.z.x, 0.0, -p.global_transform.basis.z.z).normalized()
+	if flat_fwd.length_squared() < 0.01:
+		flat_fwd = Vector3.FORWARD
+	var chest_end := chest + flat_fwd * 1.25
+	var q_chest := PhysicsRayQueryParameters3D.create(chest, chest_end, 1)
+	q_chest.exclude = excl
+	var chit := space.intersect_ray(q_chest)
+	var drop_origin := chest_end
+	if not chit.is_empty():
+		var cnrm: Vector3 = chit.get("normal", Vector3.UP)
+		drop_origin = (chit.get("position", chest_end) as Vector3) + cnrm * 0.28
+	var q_floor := PhysicsRayQueryParameters3D.create(drop_origin, drop_origin + Vector3(0.0, -2.6, 0.0), 1)
+	q_floor.exclude = excl
+	var fhit := space.intersect_ray(q_floor)
+	if not fhit.is_empty():
+		var fnrm: Vector3 = fhit.get("normal", Vector3.ZERO)
+		var fpos: Vector3 = fhit.get("position", fallback_pos)
+		return {"valid": fnrm.y >= 0.72, "pos": fpos}
+	return {"valid": false, "pos": fallback_pos}
+
+
 func place_lantern_in_world() -> void:
 	if p == null or p.flashlight_mode != "lantern" or not p.has_flashlight:
 		return
 	if p.is_seated_in_car() or p.is_under_bed_hiding():
 		p.show_hotbar_feedback("Cannot place lantern here")
 		return
-	var place_pos: Vector3 = p.global_position + (-p.global_transform.basis.z * 0.85)
-	place_pos.y = p.global_position.y
-	var world_3d := p.get_world_3d()
-	if world_3d and world_3d.direct_space_state:
-		var q := PhysicsRayQueryParameters3D.create(place_pos + Vector3(0.0, 1.1, 0.0), place_pos + Vector3(0.0, -1.6, 0.0), 1)
-		q.exclude = [p.get_rid()]
-		var hit := world_3d.direct_space_state.intersect_ray(q)
-		if not hit.is_empty():
-			place_pos = hit.get("position", place_pos)
+	var target := _compute_lantern_placement_target()
+	if not bool(target.get("valid", false)):
+		p.show_hotbar_feedback("Cannot place lantern here", 1.4)
+		return
+	var place_pos: Vector3 = target.get("pos", p.global_position)
 	var scene := p.get_tree().current_scene
 	if scene and scene.has_method("request_place_lantern"):
 		scene.request_place_lantern(place_pos, p)

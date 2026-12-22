@@ -665,6 +665,8 @@ func open_options_modal() -> void:
 	move_vector = Vector2.ZERO
 	move_vector_changed.emit(Vector2.ZERO)
 	_reset_joystick_visuals()
+	if player_ref and is_instance_valid(player_ref) and player_ref.has_method("cancel_lantern_placement_preview"):
+		player_ref.cancel_lantern_placement_preview()
 	_cancel_flashlight_hold()
 	options_modal.visible = true
 	_apply_mobile_modal_typography()
@@ -1046,7 +1048,7 @@ func _process(delta: float) -> void:
 			if player_ref != null and bool(player_ref.get("has_flashlight")) and int(player_ref.get("active_slot")) != 0 and player_ref.has_method("select_slot"):
 				player_ref.select_slot(0)
 			crank_pressed.emit()
-			if str(prof.get("secondary_mode", "none")) == "hold":
+			if str(prof.get("secondary_mode", "none")) == "hold" or f_mode == "lantern":
 				crank_held.emit(true)
 			if flashlight_button:
 				flashlight_button.modulate = Color(0.82, 0.55, 1.0, 1.0) if f_mode == "uv" else Color(1.0, 0.88, 0.42, 1.0)

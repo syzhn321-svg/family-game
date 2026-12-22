@@ -12,6 +12,11 @@ var owner_peer_id: int = 1
 var is_lit: bool = true
 
 var _omni_light: OmniLight3D = null
+var _flicker_t: float = 0.0
+var _haunt_phase: float = 0.0
+var _base_energy: float = 2.0
+var _base_color: Color = Color(1.0, 0.82, 0.52)
+var _haunt_mult: float = 1.0
 
 
 func setup(p_id: String, p_owner: int) -> void:
@@ -54,6 +59,49 @@ func setup(p_id: String, p_owner: int) -> void:
 	var is_mob := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
 	_omni_light.shadow_enabled = not is_mob
 	add_child(_omni_light)
+
+
+func _process(delta: float) -> void:
+	if not is_lit or _omni_light == null or not is_instance_valid(_omni_light):
+		return
+	_flicker_t += delta
+	var organic: float = 1.0 + 0.065 * sin(_flicker_t * 6.3) + 0.035 * sin(_flicker_t * 14.7)
+
+	var nearest_dist := INF
+	var any_chasing := false
+	if is_inside_tree():
+		for node in get_tree().get_nodes_in_group("pontianak"):
+			if not (node is Node3D) or not is_instance_valid(node):
+				continue
+			if node.get("is_active") == false:
+				continue
+			var d: float = global_position.distance_to((node as Node3D).global_position)
+			if d < nearest_dist:
+				nearest_dist = d
+			if bool(node.get("is_chasing")) and d <= 20.0:
+				any_chasing = true
+
+	const HAUNT_RADIUS: float = 16.0
+	var target_mult := 1.0
+	var tint_blend := 0.0
+	if any_chasing:
+		var prox := clampf(1.0 - (nearest_dist / 20.0), 0.30, 1.0)
+		_haunt_phase += delta * lerpf(9.5, 16.0, prox) * TAU
+		var wave := 0.5 + 0.5 * sin(_haunt_phase)
+		var stutter := 0.16 if fmod(_haunt_phase * 0.37, 1.0) > 0.70 else 1.0
+		target_mult = clampf(lerpf(0.18, 0.82, wave) * stutter, 0.14, 0.90)
+		tint_blend = clampf(0.45 + 0.35 * (1.0 - wave), 0.0, 0.80)
+	elif nearest_dist <= HAUNT_RADIUS:
+		var prox := clampf(1.0 - (nearest_dist / HAUNT_RADIUS), 0.0, 1.0)
+		_haunt_phase += delta * lerpf(2.4, 5.8, prox) * TAU
+		var pulse := 0.5 + 0.5 * sin(_haunt_phase)
+		var dip := 0.38 if (prox > 0.35 and fmod(_haunt_phase * 0.23, 1.0) > 0.82) else 1.0
+		target_mult = clampf(lerpf(lerpf(0.86, 0.30, prox), lerpf(0.98, 0.76, prox), pulse) * dip, 0.20, 1.0)
+		tint_blend = prox * 0.45
+
+	_haunt_mult = lerpf(_haunt_mult, target_mult, clampf(delta * 14.0, 0.0, 1.0))
+	_omni_light.light_energy = _base_energy * organic * _haunt_mult
+	_omni_light.light_color = _base_color.lerp(Color(0.82, 0.54, 0.38), tint_blend)
 
 
 func get_interact_prompt() -> String:

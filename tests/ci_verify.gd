@@ -822,21 +822,67 @@ func _check_flashlight_roles() -> void:
 		ponti.set("_flinch_cooldown", 0.0)
 		ponti.set("is_active", was_active)
 
-	# 4. Lantern sanity ward + place/pickup round-trip
+	# 4. Lantern sanity ward + two-phase preview + icon hide + flicker + place/pickup round-trip
 	player.set("flashlight_mode", "lantern")
 	player.set("flashlight_is_on", true)
+	player.set("has_flashlight", true)
+	player.set("active_slot", 0)
 	if not bool(player.call("is_in_lantern_sanity_ward")):
 		_failures.append("Lit lantern holder should be inside sanity ward")
+
+	# Two-phase preview begin/cancel
+	player.call("_on_secondary_light_pressed")
+	if not bool(player.call("is_lantern_placement_preview_active")):
+		_failures.append("Lantern secondary press did not enter two-phase placement preview")
+	player.call("cancel_lantern_placement_preview")
+	if bool(player.call("is_lantern_placement_preview_active")):
+		_failures.append("Lantern cancel_lantern_placement_preview did not clear preview state")
+	if _main_inst.get_node_or_null("LanternPlacementPreview") != null:
+		_failures.append("LanternPlacementPreview node leaked after cancel")
+
+	# Sanity Ward visual feedback rises while in ward (outside intro cutscene)
+	var par_ctrl = player.call("_paranoia")
+	if par_ctrl != null:
+		var was_cut := bool(player.get("is_in_cutscene"))
+		player.set("is_in_cutscene", false)
+		par_ctrl.set("_ward_visual_alpha", 0.0)
+		par_ctrl.call("update_sanity_ward_visual", 0.25)
+		player.set("is_in_cutscene", was_cut)
+		if float(par_ctrl.get("_ward_visual_alpha")) <= 0.05:
+			_failures.append("Sanity Ward visual alpha did not increase while in lit lantern ward")
+
+	# Place / pickup round-trip hides & restores flashlight icon + switches slot
+	var p_mc := player.get("mobile_controls") as Node
+	var p_fbtn := p_mc.get("flashlight_button") as Control if p_mc else null
 	_main_inst.call("request_place_lantern", player.global_position + Vector3(0.8, 0.0, 0.0), player)
 	var placed_lid := str(player.get("_placed_lantern_id"))
-	if placed_lid.is_empty() or bool(player.get("has_flashlight")) or _main_inst.get_node_or_null(placed_lid) == null:
-		_failures.append("Lantern placement failed (lid='%s', has_light=%s)" % [placed_lid, str(player.get("has_flashlight"))])
+	var placed_node := _main_inst.get_node_or_null(placed_lid) as Node3D if not placed_lid.is_empty() else null
+	if placed_lid.is_empty() or bool(player.get("has_flashlight")) or int(player.get("active_slot")) != 1 or placed_node == null:
+		_failures.append("Lantern placement failed (lid='%s', has_light=%s, slot=%d)" % [placed_lid, str(player.get("has_flashlight")), int(player.get("active_slot"))])
 	else:
+		if p_fbtn != null and p_fbtn.visible:
+			_failures.append("Mobile flashlight_button stayed visible after placing lantern")
 		if not bool(player.call("is_in_lantern_sanity_ward")):
 			_failures.append("Placed lit lantern did not provide sanity ward")
+		# Pontianak proximity flicker test on PlacedLantern
+		if ponti != null:
+			var orig_p_act := bool(ponti.get("is_active"))
+			var orig_p_pos: Vector3 = (ponti as Node3D).global_position
+			ponti.set("is_active", true)
+			(ponti as Node3D).global_position = placed_node.global_position + Vector3(4.0, 0.0, 0.0)
+			for _i in range(6):
+				placed_node.call("_process", 0.08)
+			if not bool(placed_node.get("is_lit")):
+				_failures.append("PlacedLantern turned off instead of staying permanently lit")
+			if float(placed_node.get("_haunt_mult")) >= 0.99:
+				_failures.append("PlacedLantern did not flicker/dim near active Pontianak (mult=%.2f)" % float(placed_node.get("_haunt_mult")))
+			(ponti as Node3D).global_position = orig_p_pos
+			ponti.set("is_active", orig_p_act)
 		_main_inst.call("request_pickup_placed_lantern", placed_lid, player)
-		if not bool(player.get("has_flashlight")) or not str(player.get("_placed_lantern_id")).is_empty():
-			_failures.append("Picking up placed lantern failed to restore owner's lantern")
+		if not bool(player.get("has_flashlight")) or int(player.get("active_slot")) != 0 or not str(player.get("_placed_lantern_id")).is_empty():
+			_failures.append("Picking up placed lantern failed to restore owner's lantern and slot 0")
+	if par_ctrl != null:
+		par_ctrl.set("_ward_visual_alpha", 0.0)
 
 	# 5. UV sweep & reveal cone
 	player.set("flashlight_mode", "uv")

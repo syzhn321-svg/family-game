@@ -21,6 +21,12 @@ var _sanity_overlay_rect: ColorRect = null
 var _sanity_overlay_mat: ShaderMaterial = null
 var _sanity_dread_player: AudioStreamPlayer = null
 
+var _ward_overlay_layer: CanvasLayer = null
+var _ward_overlay_rect: ColorRect = null
+var _ward_overlay_mat: ShaderMaterial = null
+var _ward_label: Label = null
+var _ward_visual_alpha: float = 0.0
+
 
 func _init(p_player: CharacterBody3D) -> void:
 	p = p_player
@@ -37,6 +43,12 @@ func cleanup() -> void:
 	if _scream_player_3d and is_instance_valid(_scream_player_3d):
 		_scream_player_3d.stop()
 	_scream_player_3d = null
+	if _ward_overlay_layer and is_instance_valid(_ward_overlay_layer):
+		_ward_overlay_layer.queue_free()
+	_ward_overlay_layer = null
+	_ward_overlay_rect = null
+	_ward_overlay_mat = null
+	_ward_label = null
 	_sanity_overlay_layer = null
 	_sanity_overlay_rect = null
 	_sanity_overlay_mat = null
@@ -432,10 +444,90 @@ void fragment() {
 	p.add_child(_sanity_overlay_layer)
 
 
+func ensure_sanity_ward_overlay() -> void:
+	if p == null or (_ward_overlay_layer and is_instance_valid(_ward_overlay_layer)):
+		return
+	var shader_code := """shader_type canvas_item;
+uniform float ward_strength : hint_range(0.0, 1.0) = 0.0;
+uniform float pulse_time = 0.0;
+
+void fragment() {
+	vec2 centered = UV - vec2(0.5);
+	vec2 ellip = vec2(centered.x * 1.12, centered.y * 1.02);
+	float dist = length(ellip);
+	float breathe = 0.85 + 0.15 * sin(pulse_time * 2.2);
+	float rim = smoothstep(0.46, 0.78, dist);
+	float alpha = rim * ward_strength * 0.16 * breathe;
+	COLOR = vec4(1.0, 0.72, 0.34, alpha);
+}
+"""
+	var sh := Shader.new()
+	sh.code = shader_code
+	_ward_overlay_mat = ShaderMaterial.new()
+	_ward_overlay_mat.shader = sh
+
+	_ward_overlay_layer = CanvasLayer.new()
+	_ward_overlay_layer.name = "SanityWardOverlay"
+	_ward_overlay_layer.layer = 17
+
+	_ward_overlay_rect = ColorRect.new()
+	_ward_overlay_rect.name = "SanityWardVignette"
+	_ward_overlay_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ward_overlay_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ward_overlay_rect.material = _ward_overlay_mat
+	_ward_overlay_rect.visible = false
+	_ward_overlay_layer.add_child(_ward_overlay_rect)
+
+	_ward_label = Label.new()
+	_ward_label.name = "SanityWardLabel"
+	_ward_label.text = "SANITY WARD"
+	_ward_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ward_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ward_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_ward_label.offset_left = -120.0
+	_ward_label.offset_right = 120.0
+	_ward_label.offset_top = 22.0
+	_ward_label.offset_bottom = 50.0
+	_ward_label.add_theme_font_size_override("font_size", 18 if p._is_mobile_profile() else 13)
+	_ward_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.58, 0.92))
+	_ward_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.88))
+	_ward_label.add_theme_constant_override("outline_size", 4)
+	_ward_label.visible = false
+	_ward_overlay_layer.add_child(_ward_label)
+
+	p.add_child(_ward_overlay_layer)
+
+
+func update_sanity_ward_visual(delta: float) -> void:
+	if p == null or not p.is_multiplayer_authority():
+		return
+	var in_ward := false
+	if p.life_state == p.LifeState.ALIVE and not p.is_in_cutscene:
+		in_ward = p.is_in_lantern_sanity_ward()
+	var target_a := 1.0 if in_ward else 0.0
+	_ward_visual_alpha = move_toward(_ward_visual_alpha, target_a, delta * (3.2 if in_ward else 2.2))
+	if _ward_visual_alpha <= 0.005:
+		if _ward_overlay_rect and is_instance_valid(_ward_overlay_rect):
+			_ward_overlay_rect.visible = false
+		if _ward_label and is_instance_valid(_ward_label):
+			_ward_label.visible = false
+		return
+	ensure_sanity_ward_overlay()
+	if _ward_overlay_rect and is_instance_valid(_ward_overlay_rect):
+		_ward_overlay_rect.visible = true
+	if _ward_overlay_mat:
+		_ward_overlay_mat.set_shader_parameter("ward_strength", _ward_visual_alpha)
+		_ward_overlay_mat.set_shader_parameter("pulse_time", p._sanity_anim_t)
+	if _ward_label and is_instance_valid(_ward_label):
+		_ward_label.visible = true
+		_ward_label.modulate.a = _ward_visual_alpha
+
+
 func update_sanity_overlay(delta: float) -> void:
 	if p == null or not p.is_multiplayer_authority():
 		return
 	p._sanity_anim_t += delta
+	update_sanity_ward_visual(delta)
 	var view_sanity: float = p.MAX_SANITY
 	var view_stare := 0.0
 	if p.life_state == p.LifeState.ALIVE:

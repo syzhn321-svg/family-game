@@ -1053,9 +1053,12 @@ func _rpc_place_lantern(lid: String, owner_pid: int, world_pos: Vector3) -> void
 
 	for pl in get_tree().get_nodes_in_group("players"):
 		if is_instance_valid(pl) and pl.get_multiplayer_authority() == owner_pid:
-			pl.set("_placed_lantern_id", lid)
-			pl.set("flashlight_is_on", false)
-			pl.set("has_flashlight", false)
+			if pl.has_method("on_lantern_placed_state_changed"):
+				pl.on_lantern_placed_state_changed(lid)
+			else:
+				pl.set("_placed_lantern_id", lid)
+				pl.set("flashlight_is_on", false)
+				pl.set("has_flashlight", false)
 			break
 
 
@@ -1095,10 +1098,13 @@ func _rpc_pickup_placed_lantern(lid: String, owner_pid: int) -> void:
 
 	for pl in get_tree().get_nodes_in_group("players"):
 		if is_instance_valid(pl) and pl.get_multiplayer_authority() == owner_pid:
-			pl.set("_placed_lantern_id", "")
-			pl.set("has_flashlight", true)
-			pl.set("active_slot", 0)
-			pl.set("flashlight_is_on", true)
+			if pl.has_method("on_lantern_placed_state_changed"):
+				pl.on_lantern_placed_state_changed("")
+			else:
+				pl.set("_placed_lantern_id", "")
+				pl.set("has_flashlight", true)
+				pl.set("active_slot", 0)
+				pl.set("flashlight_is_on", true)
 			break
 
 
