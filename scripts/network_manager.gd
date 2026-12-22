@@ -82,6 +82,8 @@ var local_settings: Dictionary = {
 	"signaling_url": "wss://family-server-srkg.onrender.com",
 	"mic_threshold": -36.0,         # VAD activation threshold in dB (-60.0 to 0.0)
 	"mic_sensitivity": 1.0,         # Speech volume boost factor (0.4 to 2.5)
+	"mic_auto_sensitivity": true,   # Adaptive noise floor tracking
+	"mic_input_device": "Default",  # PC input device name
 	"mic_calibrated": false,        # First-launch calibration flag
 	"skip_startup_mic_calib": false # Option to never show startup calibration slide again
 }
@@ -98,6 +100,8 @@ func save_local_settings() -> void:
 	cfg.set_value("gameplay", "vhs_preset", local_settings.get("vhs_preset", "Normal"))
 	cfg.set_value("gameplay", "mic_threshold", float(local_settings.get("mic_threshold", -36.0)))
 	cfg.set_value("gameplay", "mic_sensitivity", float(local_settings.get("mic_sensitivity", 1.0)))
+	cfg.set_value("gameplay", "mic_auto_sensitivity", bool(local_settings.get("mic_auto_sensitivity", true)))
+	cfg.set_value("gameplay", "mic_input_device", str(local_settings.get("mic_input_device", "Default")))
 	cfg.set_value("gameplay", "mic_calibrated", bool(local_settings.get("mic_calibrated", false)))
 	cfg.set_value("gameplay", "skip_startup_mic_calib", bool(local_settings.get("skip_startup_mic_calib", false)))
 	cfg.set_value("display", "display_mode", clampi(int(local_settings.get("display_mode", 0)), 0, 2))
@@ -123,6 +127,8 @@ func load_local_settings() -> void:
 			raw_t = 20.0 * (log(raw_t) / log(10.0))
 		local_settings["mic_threshold"] = clampf(raw_t, -60.0, 0.0)
 		local_settings["mic_sensitivity"] = float(cfg.get_value("gameplay", "mic_sensitivity", 1.0))
+		local_settings["mic_auto_sensitivity"] = bool(cfg.get_value("gameplay", "mic_auto_sensitivity", true))
+		local_settings["mic_input_device"] = str(cfg.get_value("gameplay", "mic_input_device", "Default"))
 		local_settings["mic_calibrated"] = bool(cfg.get_value("gameplay", "mic_calibrated", false))
 		local_settings["skip_startup_mic_calib"] = bool(cfg.get_value("gameplay", "skip_startup_mic_calib", false))
 		local_settings["display_mode"] = clampi(int(cfg.get_value("display", "display_mode", 0)), 0, 2)
@@ -207,9 +213,25 @@ var broadcast_timer: float = 0.0
 var server_broadcast_name: String = "Family House"
 
 
+func apply_audio_input_device() -> void:
+	if is_mobile_os():
+		return
+	var wanted := str(local_settings.get("mic_input_device", "Default")).strip_edges()
+	if wanted.is_empty():
+		wanted = "Default"
+	var devices: PackedStringArray = AudioServer.get_input_device_list()
+	if devices.is_empty():
+		return
+	if wanted in devices:
+		AudioServer.input_device = wanted
+	elif "Default" in devices:
+		AudioServer.input_device = "Default"
+
+
 func _ready() -> void:
 	Engine.max_fps = 60
 	load_local_settings()
+	apply_audio_input_device()
 	apply_desktop_display_settings()
 	if OS.get_name() == "Android":
 		OS.request_permissions()

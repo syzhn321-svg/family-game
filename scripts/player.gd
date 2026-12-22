@@ -321,6 +321,7 @@ var _wake_overlay_rect: ColorRect = null
 
 var mic_threshold: float = -36.0
 var mic_sensitivity: float = 1.0
+var mic_auto_sensitivity: bool = true
 var remote_talking_timer: float = 0.0
 
 # --- Identity & Host Sync ---
@@ -494,6 +495,7 @@ func _ready() -> void:
 			else:
 				mic_threshold = raw_t
 			mic_sensitivity = float(net.local_settings.get("mic_sensitivity", 1.0))
+			mic_auto_sensitivity = bool(net.local_settings.get("mic_auto_sensitivity", true))
 
 	if not flashlight_enabled_by_host:
 		if torch_body:
@@ -2471,11 +2473,12 @@ func toggle_mic_mute() -> void:
 	_update_voice_hud_status(false, 0.0)
 
 
-func set_mic_settings(p_threshold_db: float, p_sensitivity: float) -> void:
+func set_mic_settings(p_threshold_db: float, p_sensitivity: float, p_auto_sensitivity: bool = true) -> void:
 	mic_threshold = p_threshold_db
 	mic_sensitivity = clampf(p_sensitivity, 0.25, 4.0)
+	mic_auto_sensitivity = p_auto_sensitivity
 	if voice_transmitter:
-		voice_transmitter.configure_mic_settings(mic_threshold, mic_sensitivity)
+		voice_transmitter.configure_mic_settings(mic_threshold, mic_sensitivity, mic_auto_sensitivity)
 
 
 func _execute_crank_tick() -> void:
@@ -2948,7 +2951,7 @@ func _setup_voice_capture() -> void:
 
 	voice_transmitter.preview_only = false
 	voice_transmitter.is_muted = is_mic_muted
-	voice_transmitter.configure_mic_settings(mic_threshold, mic_sensitivity)
+	voice_transmitter.configure_mic_settings(mic_threshold, mic_sensitivity, mic_auto_sensitivity)
 	match voice_mode:
 		VoiceMode.PUSH_TO_TALK:
 			voice_transmitter.voice_mode = VoipTransmitter.VoiceMode.PUSH_TO_TALK

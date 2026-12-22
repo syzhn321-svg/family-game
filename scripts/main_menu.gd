@@ -171,6 +171,8 @@ var pending_update_tag: String = ""
 const VOIP_TRANSMITTER_SCRIPT := preload("res://scripts/voip_transmitter.gd")
 const RETRO_SKELETON_SCRIPT := preload("res://scripts/retro_skeleton.gd")
 var calib_voip_transmitter: VoipTransmitter = null
+var auto_mic_sens_check: CheckButton = null
+var mic_device_option: OptionButton = null
 var calib_last_db: float = -80.0
 var calib_last_speech_prob: float = 0.0
 var calib_has_audio_signal: bool = false
@@ -547,6 +549,7 @@ func _setup_default_values() -> void:
 			voice_mode_option.select(0)
 
 		crosshair_check.button_pressed = bool(net.local_settings.get("crosshair_enabled", false))
+		_setup_audio_pro_options()
 		_setup_visual_preset_options(
 			net.get_render_scale_preset() if net.has_method("get_render_scale_preset") else "Normal",
 			net.get_vhs_preset() if net.has_method("get_vhs_preset") else "Normal"
@@ -1599,13 +1602,13 @@ func _select_options_tab(tab_key: String) -> void:
 
 	var tab_groups := {
 		"GENERAL": ["IdentityLabel", "IdentityBox", "GameplayLabel", "CrosshairBox", "InfoLabel", "UpdateBox"],
-		"AUDIO": ["AudioLabel", "VoiceBox", "MicBox"],
+		"AUDIO": ["AudioLabel", "VoiceBox", "AutoMicSensBox", "MicDeviceBox", "MicBox"],
 		"VISUALS": ["RenderScaleBox", "VhsPresetBox", "WindowsSection"],
 		"CONTROLS": ["MobileSection"],
 	}
 	var active_nodes: Array = tab_groups.get(tab_key, [])
 	for child in opts_vbox.get_children():
-		if child.name == "WindowsSection":
+		if child.name == "WindowsSection" or child.name == "MicDeviceBox":
 			child.visible = (child.name in active_nodes) and (not is_mobile)
 		elif child.name == "MobileSection":
 			child.visible = (child.name in active_nodes) and is_mobile
@@ -1954,6 +1957,102 @@ func _on_crosshair_toggled(button_pressed: bool) -> void:
 	if net:
 		net.local_settings["crosshair_enabled"] = button_pressed
 		net.save_local_settings()
+	_mark_options_dirty()
+
+
+func _setup_audio_pro_options() -> void:
+	if not voice_mode_option:
+		return
+	var v_box := voice_mode_option.get_parent()
+	if not v_box:
+		return
+	var opts_vbox := v_box.get_parent()
+	if not opts_vbox:
+		return
+
+	var net := get_node_or_null("/root/NetworkManager")
+	var is_mobile := _is_mobile_platform()
+
+	if auto_mic_sens_check == null or not is_instance_valid(auto_mic_sens_check):
+		var auto_box := HBoxContainer.new()
+		auto_box.name = "AutoMicSensBox"
+		auto_box.add_theme_constant_override("separation", 10)
+
+		var lbl := Label.new()
+		lbl.custom_minimum_size = Vector2(140, 0)
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.text = "Auto Sensitivity:"
+		auto_box.add_child(lbl)
+
+		auto_mic_sens_check = CheckButton.new()
+		auto_mic_sens_check.name = "AutoMicSensCheck"
+		auto_mic_sens_check.text = "Auto Input Sensitivity"
+		auto_mic_sens_check.button_pressed = bool(net.local_settings.get("mic_auto_sensitivity", true)) if net else true
+		auto_mic_sens_check.toggled.connect(_on_auto_mic_sens_toggled)
+		auto_box.add_child(auto_mic_sens_check)
+
+		opts_vbox.add_child(auto_box)
+		opts_vbox.move_child(auto_box, v_box.get_index() + 1)
+
+	if mic_device_option == null or not is_instance_valid(mic_device_option):
+		var dev_box := HBoxContainer.new()
+		dev_box.name = "MicDeviceBox"
+		dev_box.add_theme_constant_override("separation", 10)
+		dev_box.visible = not is_mobile
+
+		var lbl_d := Label.new()
+		lbl_d.custom_minimum_size = Vector2(140, 0)
+		lbl_d.add_theme_font_size_override("font_size", 13)
+		lbl_d.text = "Input Device:"
+		dev_box.add_child(lbl_d)
+
+		mic_device_option = OptionButton.new()
+		mic_device_option.name = "MicDeviceOption"
+		mic_device_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var saved_dev := str(net.local_settings.get("mic_input_device", "Default")) if net else "Default"
+		var devices: PackedStringArray = AudioServer.get_input_device_list()
+		if devices.is_empty():
+			mic_device_option.add_item("Default", 0)
+			mic_device_option.select(0)
+		else:
+			var sel_idx := 0
+			for i in range(devices.size()):
+				var d_name := str(devices[i])
+				mic_device_option.add_item(d_name, i)
+				if d_name == saved_dev:
+					sel_idx = i
+			mic_device_option.select(sel_idx)
+		mic_device_option.item_selected.connect(_on_mic_device_selected)
+		dev_box.add_child(mic_device_option)
+
+		opts_vbox.add_child(dev_box)
+		opts_vbox.move_child(dev_box, v_box.get_index() + 2)
+
+
+func _on_auto_mic_sens_toggled(pressed: bool) -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	if net:
+		net.local_settings["mic_auto_sensitivity"] = pressed
+		net.save_local_settings()
+	if is_instance_valid(calib_voip_transmitter):
+		var thresh_db: float = calib_threshold_slider.value if calib_threshold_slider else -36.0
+		var sens: float = calib_sens_slider.value if calib_sens_slider else 1.0
+		calib_voip_transmitter.configure_mic_settings(thresh_db, sens, pressed)
+	_mark_options_dirty()
+
+
+func _on_mic_device_selected(index: int) -> void:
+	if not mic_device_option:
+		return
+	var dev_name := mic_device_option.get_item_text(index)
+	var net := get_node_or_null("/root/NetworkManager")
+	if net:
+		net.local_settings["mic_input_device"] = dev_name
+		net.save_local_settings()
+		if net.has_method("apply_audio_input_device"):
+			net.apply_audio_input_device()
+	if is_instance_valid(calib_voip_transmitter):
+		calib_voip_transmitter.switch_input_device(dev_name)
 	_mark_options_dirty()
 
 
@@ -3330,7 +3429,9 @@ func _setup_calib_microphone() -> void:
 
 	var thresh_db: float = calib_threshold_slider.value if calib_threshold_slider else -36.0
 	var sens: float = calib_sens_slider.value if calib_sens_slider else 1.0
-	calib_voip_transmitter.configure_mic_settings(thresh_db, sens)
+	var net := get_node_or_null("/root/NetworkManager")
+	var auto_sens: bool = bool(net.local_settings.get("mic_auto_sensitivity", true)) if (net and net.get("local_settings") != null) else true
+	calib_voip_transmitter.configure_mic_settings(thresh_db, sens, auto_sens)
 	calib_voip_transmitter.start_capture()
 
 
@@ -3379,7 +3480,9 @@ func _process_mic_calibration(delta: float) -> void:
 
 	var thresh_db: float = calib_threshold_slider.value if calib_threshold_slider else -36.0
 	var sens: float = calib_sens_slider.value if calib_sens_slider else 1.0
-	calib_voip_transmitter.configure_mic_settings(thresh_db, sens)
+	var net := get_node_or_null("/root/NetworkManager")
+	var auto_sens: bool = bool(net.local_settings.get("mic_auto_sensitivity", true)) if (net and net.get("local_settings") != null) else true
+	calib_voip_transmitter.configure_mic_settings(thresh_db, sens, auto_sens)
 	var current_db: float = calib_last_db
 	var speech_prob: float = calib_last_speech_prob
 

@@ -22,6 +22,14 @@ const OPUS_INBAND_FEC_PERC: int = 15
 
 const LEAD_TIME_SEC: float = 0.04        # 40ms lookback captures initial plosives without network burst
 const HANG_TIME_SEC: float = 0.35        # 350ms Discord-style tail hold after speech stops
+const PTT_RELEASE_TAIL_SEC: float = 0.15 # 150ms tail prevents chopping last syllable on PTT release
+const LOUD_SPIKE_FRAMES_REQUIRED: int = 2 # 40ms debounce ignores single-frame key/desk spikes
+const AUTO_FLOOR_INIT_DB: float = -50.0
+const AUTO_FLOOR_MIN_DB: float = -62.0
+const AUTO_FLOOR_MAX_DB: float = -30.0
+const AUTO_THRESHOLD_MARGIN_DB: float = 7.0
+const AUTO_THRESHOLD_MIN_DB: float = -48.0
+const AUTO_THRESHOLD_MAX_DB: float = -22.0
 const INPUT_GAP_THRESHOLD_SEC: float = 0.35
 const TIMESTAMP_HISTORY_SEC: float = 1.0
 
@@ -32,6 +40,7 @@ var is_muted: bool = false
 var ptt_held: bool = false
 var mic_threshold_db: float = -36.0
 var mic_sensitivity: float = 1.0
+var auto_sensitivity_enabled: bool = true
 
 var _encoder: TwovoipOpusEncoder = null
 var _chunk_prefix: PackedByteArray = PackedByteArray()
@@ -48,6 +57,9 @@ var _talking_start_sec: float = 0.0
 var _talking_sum_squares: float = 0.0
 
 var _vad_hold_timer: float = 0.0
+var _noise_floor_db: float = AUTO_FLOOR_INIT_DB
+var _loud_spike_frames: int = 0
+var _ptt_tail_timer: float = 0.0
 var _input_chunk_number: int = -1
 var _input_chunk_times_usec: PackedInt64Array = PackedInt64Array()
 
@@ -124,12 +136,35 @@ func stop_capture() -> void:
 	capture_state_changed.emit(false, OK)
 
 
-## Updates sensitivity gain inside the native C++ encoder and the dB noise gate.
-func configure_mic_settings(p_threshold_db: float, p_sensitivity: float) -> void:
+## Updates sensitivity gain inside the native C++ encoder, dB noise gate, and auto-sensitivity flag.
+func configure_mic_settings(p_threshold_db: float, p_sensitivity: float, p_auto_sensitivity: bool = true) -> void:
 	mic_threshold_db = p_threshold_db
 	mic_sensitivity = clampf(p_sensitivity, 0.25, 4.0)
+	auto_sensitivity_enabled = p_auto_sensitivity
 	if _encoder:
 		_encoder.set_gain(mic_sensitivity)
+
+
+func get_effective_threshold_db() -> float:
+	if auto_sensitivity_enabled:
+		return clampf(_noise_floor_db + AUTO_THRESHOLD_MARGIN_DB, AUTO_THRESHOLD_MIN_DB, AUTO_THRESHOLD_MAX_DB)
+	return mic_threshold_db
+
+
+func switch_input_device(device_name: String) -> void:
+	var devices: PackedStringArray = AudioServer.get_input_device_list()
+	if devices.is_empty():
+		return
+	var target := device_name.strip_edges()
+	if target.is_empty() or not (target in devices):
+		target = "Default" if ("Default" in devices) else devices[0]
+	var was_active := _capture_active
+	if was_active:
+		stop_capture()
+	AudioServer.input_device = target
+	_noise_floor_db = AUTO_FLOOR_INIT_DB
+	if was_active:
+		start_capture()
 
 
 ## Emits a fresh START control packet snapshot for peers who connect mid-sentence.
@@ -274,6 +309,10 @@ func _process(delta: float) -> void:
 			_vad_hold_timer = maxf(0.0, _vad_hold_timer - delta)
 			if _vad_hold_timer <= 0.0 and _currently_talking and not preview_only:
 				_end_talk_episode()
+		elif not is_muted and voice_mode == VoiceMode.PUSH_TO_TALK and not ptt_held:
+			_ptt_tail_timer = maxf(0.0, _ptt_tail_timer - delta)
+			if _ptt_tail_timer <= 0.0 and _currently_talking and not preview_only:
+				_end_talk_episode()
 
 	level_updated.emit(_last_db, _last_rms, _last_speech_prob, _currently_talking or _should_indicator_active())
 
@@ -284,25 +323,42 @@ func _should_indicator_active() -> bool:
 	if voice_mode == VoiceMode.ALWAYS_ON:
 		return true
 	if voice_mode == VoiceMode.PUSH_TO_TALK:
-		return ptt_held
+		return ptt_held or _ptt_tail_timer > 0.0
 	return _vad_hold_timer > 0.0
 
 
 func _evaluate_vad(step_delta: float, current_db: float, speech_prob: float) -> bool:
 	if is_muted:
 		_vad_hold_timer = 0.0
+		_loud_spike_frames = 0
+		_ptt_tail_timer = 0.0
 		return false
 	if voice_mode == VoiceMode.ALWAYS_ON:
 		return true
 	if voice_mode == VoiceMode.PUSH_TO_TALK:
-		return ptt_held
+		if ptt_held:
+			_ptt_tail_timer = PTT_RELEASE_TAIL_SEC
+			return true
+		_ptt_tail_timer = maxf(0.0, _ptt_tail_timer - step_delta)
+		return _ptt_tail_timer > 0.0
 
-	# Hybrid Discord dB gate + RNNoise neural voice probability
-	var speech_triggered: bool = (current_db > mic_threshold_db and speech_prob >= 0.15) \
-		or (current_db > (mic_threshold_db + 6.0))
+	# Adaptive rolling non-speech noise floor (Discord-style auto sensitivity)
+	if auto_sensitivity_enabled and not _currently_talking and speech_prob < 0.15 and current_db > -78.0:
+		if current_db < _noise_floor_db:
+			_noise_floor_db = lerpf(_noise_floor_db, current_db, clampf(step_delta * 1.4, 0.0, 1.0))
+		elif current_db <= _noise_floor_db + 12.0:
+			_noise_floor_db = lerpf(_noise_floor_db, current_db, clampf(step_delta * 0.25, 0.0, 1.0))
+		_noise_floor_db = clampf(_noise_floor_db, AUTO_FLOOR_MIN_DB, AUTO_FLOOR_MAX_DB)
+
+	# Hybrid neural VAD + dB gate with 40ms click-spike debounce
+	var eff_thresh := get_effective_threshold_db()
+	var neural_speech: bool = (current_db > eff_thresh and speech_prob >= 0.22)
+	var loud_non_speech: bool = (current_db > (eff_thresh + 6.0))
+	_loud_spike_frames = (_loud_spike_frames + 1) if loud_non_speech else 0
+	var speech_triggered: bool = neural_speech or (_loud_spike_frames >= LOUD_SPIKE_FRAMES_REQUIRED)
 	if speech_triggered:
 		_vad_hold_timer = HANG_TIME_SEC
-	elif _vad_hold_timer > 0.0 and current_db > (mic_threshold_db - 4.0):
+	elif _vad_hold_timer > 0.0 and current_db > (eff_thresh - 4.0):
 		# Sustain smoothly down to -4 dB hysteresis band on tail consonants
 		_vad_hold_timer = maxf(0.0, _vad_hold_timer - step_delta * 0.5)
 	else:

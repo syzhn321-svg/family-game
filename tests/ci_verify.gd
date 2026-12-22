@@ -91,12 +91,31 @@ class TestActor extends Node3D:
 		pass
 
 
+const RENDER_SIGNALING_URL: String = "wss://family-server-srkg.onrender.com"
+const LAN_LOOPBACK_PORT: int = 18910
+const LAN_NM_TEST_PORT: int = 18911
+
 var _failures: Array[String] = []
 var _phase: int = 0
 var _wait_frames: int = 0
 var _main_inst: Node3D = null
 var _test_actor: TestActor = null
 var _attic_hatch: Node3D = null
+
+var _net_timer: float = 0.0
+var _lan_server: ENetMultiplayerPeer = null
+var _lan_client: ENetMultiplayerPeer = null
+var _lan_ping_sent: bool = false
+
+var _sig_host: Node = null
+var _sig_client: Node = null
+var _rtc_host: WebRTCMultiplayerPeer = null
+var _rtc_client: WebRTCMultiplayerPeer = null
+var _pc_host: WebRTCPeerConnection = null
+var _pc_client: WebRTCPeerConnection = null
+var _render_room_code: String = ""
+var _render_err: String = ""
+var _render_ws_opened: bool = false
 
 
 func _init() -> void:
@@ -109,7 +128,7 @@ func _physics_process(_delta: float) -> bool:
 	return false
 
 
-func _process(_delta: float) -> bool:
+func _process(delta: float) -> bool:
 	match _phase:
 		0:
 			_check_all_scripts()
@@ -128,18 +147,26 @@ func _process(_delta: float) -> bool:
 				_phase = 2
 				_wait_frames = 2
 				return false
-			_finish_and_quit()
-			return true
+			_cleanup_world_nodes()
+			_start_phase3_voice_and_lan()
+			return false
 		2:
 			if _wait_frames > 0:
 				return false
 			_run_escape_routes_stage2()
-			_finish_and_quit()
-			return true
+			_cleanup_world_nodes()
+			_start_phase3_voice_and_lan()
+			return false
+		3:
+			return _step_phase3_lan_loopback(delta)
+		4:
+			return _step_phase4_render_webrtc(delta)
+		5:
+			return _step_phase5_local_webrtc_fallback(delta)
 	return true
 
 
-func _finish_and_quit() -> void:
+func _cleanup_world_nodes() -> void:
 	if _test_actor != null and is_instance_valid(_test_actor):
 		if _test_actor.get_parent() != null:
 			_test_actor.get_parent().remove_child(_test_actor)
@@ -151,9 +178,51 @@ func _finish_and_quit() -> void:
 		_main_inst.free()
 		_main_inst = null
 
+
+func _cleanup_lan_peers() -> void:
+	if _lan_client != null:
+		_lan_client.close()
+		_lan_client = null
+	if _lan_server != null:
+		_lan_server.close()
+		_lan_server = null
+
+
+func _cleanup_webrtc_peers() -> void:
+	if _sig_client != null and is_instance_valid(_sig_client):
+		_sig_client.call("disconnect_from_server")
+		if _sig_client.get_parent() != null:
+			_sig_client.get_parent().remove_child(_sig_client)
+		_sig_client.free()
+	_sig_client = null
+	if _sig_host != null and is_instance_valid(_sig_host):
+		_sig_host.call("disconnect_from_server")
+		if _sig_host.get_parent() != null:
+			_sig_host.get_parent().remove_child(_sig_host)
+		_sig_host.free()
+	_sig_host = null
+	if _pc_client != null:
+		_pc_client.close()
+		_pc_client = null
+	if _pc_host != null:
+		_pc_host.close()
+		_pc_host = null
+	if _rtc_client != null:
+		_rtc_client.close()
+		_rtc_client = null
+	if _rtc_host != null:
+		_rtc_host.close()
+		_rtc_host = null
+
+
+func _finish_and_quit() -> void:
+	_cleanup_world_nodes()
+	_cleanup_lan_peers()
+	_cleanup_webrtc_peers()
+
 	_phase = 99
 	if _failures.is_empty():
-		print("[CI] PASS: All script, scene, invariant, mobile-mode, loot, enemy, physics, hiding, day-reset, and escape-route checks succeeded.")
+		print("[CI] PASS: All script, scene, invariant, mobile-mode, loot, enemy, physics, hiding, day-reset, escape-route, voice, LAN, and online WebRTC checks succeeded.")
 		quit(0)
 	else:
 		print("[CI] FAIL: %d error(s) detected:" % _failures.size())
@@ -549,6 +618,7 @@ func _run_escape_routes_stage1() -> void:
 			_failures.append("Pontianak should see 0 open exterior portals when all grilles are closed, found %d" % closed_portals.size())
 	_check_exterior_grilles()
 	_check_enemy_pathfinding_and_stealth()
+	_check_voice_enemy_hearing()
 	_check_drop_physics_and_noise()
 	_check_hiding_spots_and_wardrobe_drawers()
 	_check_front_main_gate()
@@ -1259,6 +1329,98 @@ func _check_enemy_pathfinding_and_stealth() -> void:
 	print("[CI] Enemy pathfinding & stealth verified (grid=%d cells, portal gating, 4 chase legs, reversals=%d, relocates=0, LOS/noise, Pocong %d/%d spots + hiding + stare/vanish)." % [walkable_count, total_reversals, clear_spots, spawn_spots.size()])
 
 
+func _check_voice_enemy_hearing() -> void:
+	var net := root.get_node_or_null("NetworkManager")
+	var ponti := _main_inst.get_node_or_null("Pontianak") as Node3D
+	var players := get_nodes_in_group("players")
+	if net == null or ponti == null or players.is_empty():
+		_failures.append("Voice enemy hearing test missing NetworkManager, Pontianak, or spawned player")
+		return
+
+	var player := players[0] as Node3D
+	var pid := player.get_multiplayer_authority()
+	if pid <= 0:
+		pid = 1
+	var orig_host_hears := bool(net.get("host_settings").get("enemy_hears_voice", true))
+	var orig_pos := player.global_position
+	var orig_hiding := bool(player.get("is_hiding"))
+	var orig_hide_mode := int(player.get("hide_mode"))
+	var orig_spot: Variant = player.get("hiding_spot")
+	var orig_imp := float(player.get("noise_impulse"))
+	var orig_lvl := float(player.get("noise_level"))
+	var orig_ponti_pos := ponti.global_position
+	var orig_ponti_rot := ponti.rotation.y
+
+	player.global_position = Vector3(11.5, 0.2, 2.5)
+	player.set("is_hiding", false)
+	player.set("hide_mode", 0)
+	player.set("hiding_spot", null)
+	ponti.global_position = Vector3(21.5, 0.2, 2.5)
+	ponti.rotation.y = -PI * 0.5  # Face +X away from player so only hearing triggers
+	ponti.call("set_active", true)
+
+	# Case A: enemy_hears_voice = false -> loud speech creates zero noise and Pontianak stays unaware
+	net.get("host_settings")["enemy_hears_voice"] = false
+	player.set("noise_impulse", 0.0)
+	player.set("noise_level", 0.0)
+	ponti.set("_has_investigate_pos", false)
+	player.call("_on_voice_level_updated", -10.0, 0.35, 0.9, true)
+	if float(player.get("noise_impulse")) != 0.0:
+		_failures.append("Voice raised noise_impulse (%.2f) while enemy_hears_voice=false" % float(player.get("noise_impulse")))
+	ponti.call("_run_ai", 0.016)
+	if bool(ponti.get("_has_investigate_pos")):
+		_failures.append("Pontianak reacted to voice while enemy_hears_voice=false")
+
+	# Case B: enemy_hears_voice = true, exposed loud speech at 10m -> Pontianak investigates player position
+	net.get("host_settings")["enemy_hears_voice"] = true
+	player.set("noise_impulse", 0.0)
+	player.set("noise_level", 0.0)
+	ponti.set("_has_investigate_pos", false)
+	player.call("_on_voice_level_updated", -12.0, 0.35, 0.9, true)
+	var imp_b := float(player.get("noise_impulse"))
+	if imp_b < 0.85:
+		_failures.append("Exposed loud voice (-12 dB) produced low noise_impulse=%.2f (expected >=0.85)" % imp_b)
+	player.set("noise_level", clampf(imp_b, 0.0, 1.0))
+	ponti.call("_run_ai", 0.016)
+	if not bool(ponti.get("_has_investigate_pos")):
+		_failures.append("Pontianak failed to investigate exposed loud voice at 10m")
+	elif (ponti.get("_investigate_pos") as Vector3).distance_to(player.global_position) >= 0.5:
+		_failures.append("Pontianak investigated wrong position after loud voice")
+
+	# Case C: enemy_hears_voice = true, loud speech while hiding 3.5m away -> investigates & blows cover
+	player.set("is_hiding", true)
+	player.set("hide_mode", 2)
+	player.set("hiding_spot", null)
+	player.set("noise_impulse", 0.0)
+	player.set("noise_level", 0.0)
+	ponti.global_position = Vector3(11.5, 0.2, 6.0)
+	ponti.set("_has_investigate_pos", false)
+	(ponti.get("_compromised_hiders") as Dictionary).clear()
+	ponti.set("_was_hiding_prev", {pid: true})
+	player.call("_on_voice_level_updated", -10.0, 0.45, 0.95, true)
+	var imp_c := float(player.get("noise_impulse"))
+	player.set("noise_level", clampf(imp_c, 0.0, 1.0))
+	ponti.call("_run_ai", 0.016)
+	if not bool(ponti.get("_has_investigate_pos")):
+		_failures.append("Pontianak failed to investigate loud voice while player hid 3.5m away")
+	if not (ponti.get("_compromised_hiders") as Dictionary).has(pid):
+		_failures.append("Loud voice while hiding 3.5m from Pontianak did not compromise hiding cover")
+
+	# Restore original state
+	net.get("host_settings")["enemy_hears_voice"] = orig_host_hears
+	player.global_position = orig_pos
+	player.set("is_hiding", orig_hiding)
+	player.set("hide_mode", orig_hide_mode)
+	player.set("hiding_spot", orig_spot)
+	player.set("noise_impulse", orig_imp)
+	player.set("noise_level", orig_lvl)
+	ponti.global_position = orig_ponti_pos
+	ponti.rotation.y = orig_ponti_rot
+	ponti.call("set_active", false)
+
+	print("[CI] Voice -> enemy hearing verified (off ignored, 10m exposed investigates, 3.5m hiding cover blown).")
+
+
 func _simulate_drop_check(label: String, drop_pos: Vector3, init_vel: Vector3, is_crouched: bool, ponti_pos: Vector3, expect_heard: bool) -> void:
 	var ponti := _main_inst.get_node_or_null("Pontianak") as Node3D
 	var pickup_scr := ResourceLoader.load("res://scripts/world_item_pickup.gd") as Script
@@ -1445,3 +1607,449 @@ func _check_new_day_reset() -> void:
 		still_drop.free()
 
 	print("[CI] New-day reset verified (dropped item kept, hatch/bed/wardrobe reset, Day-2 pills=%d)." % day2_pills)
+
+
+func _check_voice_and_signaling_unit() -> void:
+	# 1. Native GDExtensions loaded
+	for cls_name in ["TwovoipOpusEncoder", "WebRTCPeerConnection", "WebRTCMultiplayerPeer"]:
+		if not ClassDB.class_exists(cls_name):
+			_failures.append("Required native class missing: %s" % cls_name)
+
+	# 2. Synthetic 48 kHz Opus encode + RNNoise + AGC + TwoVoipPacket round-trip
+	var test_wire_audio := PackedByteArray()
+	var test_prefix_len := 4
+	if ClassDB.class_exists("TwovoipOpusEncoder"):
+		var enc := ClassDB.instantiate("TwovoipOpusEncoder") as TwovoipOpusEncoder
+		if enc == null:
+			_failures.append("Failed to instantiate TwovoipOpusEncoder")
+		else:
+			var err: Error = enc.initialize(48000, 48000, 1, TwovoipOpusEncoder.DENOISER_RNNOISE, TwovoipOpusEncoder.AGC_APPLIED, 960)
+			if err != OK:
+				_failures.append("TwovoipOpusEncoder.initialize failed: %s" % error_string(err))
+			else:
+				enc.target_agc_gain(1.8)
+				enc.set_gain(1.0)
+				enc.set_bitrate(24000)
+				enc.set_complexity(5)
+				enc.set_signal_type(TwovoipOpusEncoder.SIGNAL_VOICE)
+				enc.set_inband_perc(15)
+				var req_frames := enc.get_required_input_chunk_size()
+				if req_frames <= 0:
+					req_frames = 960
+				var tone := PackedVector2Array()
+				tone.resize(req_frames)
+				for i in range(req_frames):
+					var s := sin(TAU * 440.0 * float(i) / 48000.0) * 0.35
+					tone[i] = Vector2(s, s)
+				var push_res := -1
+				for _c in range(3):
+					push_res = enc.push_input_chunk(tone)
+					if push_res < 0:
+						break
+					enc.denoise_chunk(0)
+				if push_res < 0:
+					_failures.append("TwovoipOpusEncoder.push_input_chunk failed (%d)" % push_res)
+				var rms := enc.get_rms()
+				if rms <= 0.01:
+					var sum_sq := enc.get_chunk_sum_squares(0)
+					if sum_sq <= 0.01:
+						_failures.append("TwovoipOpusEncoder synthetic tone level too low (rms=%.4f, sum_sq=%.4f)" % [rms, sum_sq])
+				var prefix := TwoVoipPacket.make_sequence_chunk_prefix()
+				test_prefix_len = prefix.size()
+				TwoVoipPacket.set_sequence_chunk_prefix(prefix, 0, 1)
+				var raw_opus := enc.encode_chunk(prefix, 0)
+				if raw_opus.size() <= prefix.size():
+					_failures.append("TwovoipOpusEncoder.encode_chunk returned too few bytes (%d)" % raw_opus.size())
+				var wire_audio := TwoVoipPacket.encode_audio_packet(raw_opus, false)
+				test_wire_audio = wire_audio
+				var decoded_audio := TwoVoipPacket.decode_audio_packet(wire_audio, false)
+				if decoded_audio != raw_opus:
+					_failures.append("TwoVoipPacket audio encode/decode round-trip mismatch")
+
+	# 3. Control packet round-trip
+	var ctrl_hdr := TwoVoipPacket.make_header(TwoVoipPacket.TYPE_START, 960, 48000, 1, 4, 1, 0, 0, 24000, false, 0)
+	var ctrl_wire := TwoVoipPacket.encode_control_packet(ctrl_hdr)
+	var ctrl_dec := TwoVoipPacket.decode_control_packet(ctrl_wire)
+	if ctrl_dec.is_empty() or str(ctrl_dec[0]) != TwoVoipPacket.TYPE_START:
+		_failures.append("TwoVoipPacket control packet round-trip failed")
+
+	# 4. VoipTransmitter VAD / mute / PTT gating
+	var tx_scr := ResourceLoader.load("res://scripts/voip_transmitter.gd") as Script
+	if tx_scr == null:
+		_failures.append("Could not load res://scripts/voip_transmitter.gd")
+	else:
+		var tx := tx_scr.new() as Node
+		tx.call("configure_mic_settings", -36.0, 1.0, false)
+		tx.set("is_muted", true)
+		if bool(tx.call("_evaluate_vad", 0.02, -10.0, 1.0)):
+			_failures.append("VoipTransmitter transmitted while muted")
+		tx.set("is_muted", false)
+		tx.set("voice_mode", 1)  # OPEN_MIC
+		if bool(tx.call("_evaluate_vad", 0.02, -70.0, 0.0)):
+			_failures.append("VoipTransmitter OPEN_MIC triggered below noise gate (-70 dB)")
+		# 40ms click-spike debounce: 1 loud non-speech frame ignored, 2nd consecutive opens
+		if bool(tx.call("_evaluate_vad", 0.02, -10.0, 0.0)):
+			_failures.append("VoipTransmitter opened on a single 20ms non-speech click spike")
+		if not bool(tx.call("_evaluate_vad", 0.02, -10.0, 0.0)):
+			_failures.append("VoipTransmitter failed to open after 2 consecutive loud frames (40ms)")
+		# Reset hold and verify neural speech trigger
+		tx.set("_vad_hold_timer", 0.0)
+		tx.set("_loud_spike_frames", 0)
+		if not bool(tx.call("_evaluate_vad", 0.02, -18.0, 0.8)):
+			_failures.append("VoipTransmitter OPEN_MIC failed to trigger on speech (-18 dB)")
+		# 150ms PTT release tail
+		tx.set("voice_mode", 0)  # PUSH_TO_TALK
+		tx.set("ptt_held", false)
+		tx.set("_ptt_tail_timer", 0.0)
+		if bool(tx.call("_evaluate_vad", 0.02, -10.0, 1.0)):
+			_failures.append("VoipTransmitter PTT transmitted while button released")
+		tx.set("ptt_held", true)
+		if not bool(tx.call("_evaluate_vad", 0.02, -70.0, 0.0)):
+			_failures.append("VoipTransmitter PTT did not transmit while button held")
+		tx.set("ptt_held", false)
+		if not bool(tx.call("_evaluate_vad", 0.08, -70.0, 0.0)):
+			_failures.append("VoipTransmitter PTT cut off before 150ms release tail expired")
+		if bool(tx.call("_evaluate_vad", 0.10, -70.0, 0.0)):
+			_failures.append("VoipTransmitter PTT stayed active after 150ms release tail expired")
+		# Adaptive Auto-Sensitivity noise floor tracking
+		tx.set("voice_mode", 1)  # OPEN_MIC
+		tx.set("_vad_hold_timer", 0.0)
+		tx.set("_loud_spike_frames", 0)
+		tx.call("configure_mic_settings", -36.0, 1.0, true)
+		for _f in range(20):
+			tx.call("_evaluate_vad", 0.2, -42.0, 0.02)
+		var auto_thresh := float(tx.call("get_effective_threshold_db"))
+		if auto_thresh <= -42.0:
+			_failures.append("VoipTransmitter Auto-Sensitivity did not adapt above -42 dB fan noise (eff=%.2f)" % auto_thresh)
+		if bool(tx.call("_evaluate_vad", 0.02, -42.0, 0.02)):
+			_failures.append("VoipTransmitter Auto-Sensitivity falsely triggered on steady -42 dB fan noise")
+		if not bool(tx.call("_evaluate_vad", 0.02, -25.0, 0.8)):
+			_failures.append("VoipTransmitter Auto-Sensitivity failed to trigger on -25 dB speech")
+		tx.free()
+
+	# 5. TwoVoIP speaker scene instantiates & decodes START -> Opus audio -> END cleanly
+	var spk_ps := ResourceLoader.load("res://addons/twovoip/voiphelper/two_voip_speaker.tscn") as PackedScene
+	if spk_ps == null:
+		_failures.append("Could not load two_voip_speaker.tscn")
+	else:
+		var spk_host := AudioStreamPlayer3D.new()
+		spk_host.name = "CIVoipSpeakerHost"
+		root.add_child(spk_host)
+		var spk := spk_ps.instantiate()
+		if spk == null:
+			_failures.append("Failed to instantiate two_voip_speaker.tscn")
+		else:
+			spk_host.add_child(spk)
+			var start_hdr := TwoVoipPacket.make_header(TwoVoipPacket.TYPE_START, 960, 48000, 1, test_prefix_len, 1, 0, Time.get_ticks_usec(), 24000, false, 0)
+			spk.call("receive_audio_packet", TwoVoipPacket.encode_control_packet(start_hdr))
+			if not bool(spk.get("inopusstream")):
+				_failures.append("TwoVoipSpeaker did not enter inopusstream=true after START packet")
+			if not test_wire_audio.is_empty():
+				spk.call("receive_audio_packet", test_wire_audio)
+				if int(spk.get("opusframecount")) < 1:
+					_failures.append("TwoVoipSpeaker did not decode synthetic Opus packet (opusframecount=%d)" % int(spk.get("opusframecount")))
+				if int(spk.get("dropped_packet_count")) != 0:
+					_failures.append("TwoVoipSpeaker dropped synthetic Opus packet (dropped=%d)" % int(spk.get("dropped_packet_count")))
+			var end_ftr := TwoVoipPacket.make_footer(1, 1, 0.1, 0.02)
+			spk.call("receive_audio_packet", TwoVoipPacket.encode_control_packet(end_ftr))
+		root.remove_child(spk_host)
+		spk_host.free()
+
+	# 6. WebRTCSignalingClient JSON message parsing
+	var sig_scr := ResourceLoader.load("res://scripts/webrtc_signaling.gd") as Script
+	if sig_scr == null:
+		_failures.append("Could not load res://scripts/webrtc_signaling.gd")
+	else:
+		var sig := sig_scr.new() as Node
+		var seen: Dictionary = {}
+		sig.connect("room_created", func(c: String): seen["room_created"] = c)
+		sig.connect("room_joined", func(c: String, id: int): seen["room_joined"] = "%s:%d" % [c, id])
+		sig.connect("peer_joined", func(id: int, _n: String): seen["peer_joined"] = id)
+		sig.connect("offer_received", func(id: int, _s: String): seen["offer"] = id)
+		sig.connect("answer_received", func(id: int, _s: String): seen["answer"] = id)
+		sig.connect("candidate_received", func(id: int, _m: String, _i: int, _c: String): seen["candidate"] = id)
+		sig.connect("peer_left", func(id: int): seen["peer_left"] = id)
+		sig.connect("room_closed", func(r: String): seen["room_closed"] = r)
+		sig.call("_handle_signaling_message", {"type": "room_created", "code": "ABCD"})
+		sig.call("_handle_signaling_message", {"type": "room_joined", "code": "ABCD", "peer_id": 2})
+		sig.call("_handle_signaling_message", {"type": "peer_joined", "peer_id": 2, "name": "Guest"})
+		sig.call("_handle_signaling_message", {"type": "offer", "from": 1, "sdp": "v=0"})
+		sig.call("_handle_signaling_message", {"type": "answer", "from": 2, "sdp": "v=0"})
+		sig.call("_handle_signaling_message", {"type": "candidate", "from": 1, "media": "0", "index": 0, "name": "cand"})
+		sig.call("_handle_signaling_message", {"type": "peer_left", "peer_id": 2})
+		sig.call("_handle_signaling_message", {"type": "room_closed", "message": "bye"})
+		for k in ["room_created", "room_joined", "peer_joined", "offer", "answer", "candidate", "peer_left", "room_closed"]:
+			if not seen.has(k):
+				_failures.append("WebRTCSignalingClient did not emit signal for '%s'" % k)
+		sig.free()
+
+	# 7. NetworkManager room-code encoding & host -> leave_game_gracefully reset
+	var net := root.get_node_or_null("NetworkManager")
+	if net == null:
+		_failures.append("NetworkManager autoload missing during LAN/voice check")
+	else:
+		var code: String = str(net.call("ip_to_code", "192.168.1.42"))
+		var decoded_ip: String = str(net.call("code_to_ip", code))
+		if code.is_empty() or not decoded_ip.ends_with(".42"):
+			_failures.append("NetworkManager ip_to_code/code_to_ip mismatch: '%s' -> '%s'" % [code, decoded_ip])
+		var herr: Error = net.call("host_game", LAN_NM_TEST_PORT, {"lobby_name": "CI LAN Test"})
+		if herr != OK:
+			_failures.append("NetworkManager.host_game failed: %s" % error_string(herr))
+		elif net.get("peer") == null or not (net.get("players") as Dictionary).has(1):
+			_failures.append("NetworkManager.host_game did not register host peer 1")
+		net.call("leave_game_gracefully", "CI cleanup")
+		if net.get("peer") != null or not (net.get("players") as Dictionary).is_empty():
+			_failures.append("NetworkManager.leave_game_gracefully did not clear peer/players")
+		var mp := get_multiplayer()
+		if mp == null or not (mp.multiplayer_peer is OfflineMultiplayerPeer):
+			_failures.append("NetworkManager.leave_game_gracefully did not restore OfflineMultiplayerPeer")
+		# Unplugged headset fallback check
+		var ls: Dictionary = net.get("local_settings")
+		var orig_dev := str(ls.get("mic_input_device", "Default"))
+		ls["mic_input_device"] = "__CI_UNPLUGGED_HEADSET__"
+		net.call("apply_audio_input_device")
+		ls["mic_input_device"] = orig_dev
+		net.call("apply_audio_input_device")
+
+	print("[CI] Voice (twovoip Opus/RNNoise/VAD) & signaling unit checks verified.")
+
+
+func _start_phase3_voice_and_lan() -> void:
+	_check_voice_and_signaling_unit()
+
+	_lan_server = ENetMultiplayerPeer.new()
+	var s_err := _lan_server.create_server(LAN_LOOPBACK_PORT, 4)
+	if s_err != OK:
+		_failures.append("LAN ENet server failed to bind port %d: %s" % [LAN_LOOPBACK_PORT, error_string(s_err)])
+		_cleanup_lan_peers()
+		_start_phase4_render_webrtc()
+		return
+
+	_lan_client = ENetMultiplayerPeer.new()
+	var c_err := _lan_client.create_client("127.0.0.1", LAN_LOOPBACK_PORT)
+	if c_err != OK:
+		_failures.append("LAN ENet client failed to connect to 127.0.0.1:%d: %s" % [LAN_LOOPBACK_PORT, error_string(c_err)])
+		_cleanup_lan_peers()
+		_start_phase4_render_webrtc()
+		return
+
+	_lan_ping_sent = false
+	_net_timer = 0.0
+	_phase = 3
+
+
+func _step_phase3_lan_loopback(delta: float) -> bool:
+	_net_timer += delta
+	if _lan_server != null:
+		_lan_server.poll()
+	if _lan_client != null:
+		_lan_client.poll()
+
+	if _lan_client != null and _lan_client.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		if not _lan_ping_sent:
+			_lan_client.set_target_peer(1)
+			_lan_client.put_packet("CI_PING".to_utf8_buffer())
+			_lan_ping_sent = true
+
+	if _lan_server != null:
+		while _lan_server.get_available_packet_count() > 0:
+			var pkt_txt := _lan_server.get_packet().get_string_from_utf8()
+			if pkt_txt == "CI_PING":
+				print("[CI] LAN (ENet) Host <-> Join verified (127.0.0.1 handshake + packet delivery + leave_game_gracefully).")
+				_cleanup_lan_peers()
+				_start_phase4_render_webrtc()
+				return false
+
+	if _net_timer >= 3.0:
+		_failures.append("LAN (ENet) loopback timed out after 3.0s (status=%d)" % (_lan_client.get_connection_status() if _lan_client else -1))
+		_cleanup_lan_peers()
+		_start_phase4_render_webrtc()
+		return false
+	return false
+
+
+func _start_phase4_render_webrtc() -> void:
+	_cleanup_webrtc_peers()
+	_render_room_code = ""
+	_render_err = ""
+	_render_ws_opened = false
+	_net_timer = 0.0
+
+	var sig_scr := ResourceLoader.load("res://scripts/webrtc_signaling.gd") as Script
+	if sig_scr == null or not ClassDB.class_exists("WebRTCPeerConnection") or not ClassDB.class_exists("WebRTCMultiplayerPeer"):
+		print("::warning::Skipping Render WebRTC check due to missing signaling script or WebRTC classes.")
+		_start_phase5_local_webrtc_fallback()
+		return
+
+	_sig_host = sig_scr.new() as Node
+	_sig_client = sig_scr.new() as Node
+	_sig_host.name = "CISigHost"
+	_sig_client.name = "CISigClient"
+	root.add_child(_sig_host)
+	root.add_child(_sig_client)
+
+	_sig_host.connect("connected_to_server", func() -> void:
+		_render_ws_opened = true
+		_sig_host.call("create_room", "", "CIHost")
+	)
+	_sig_host.connect("connection_error", func(err_msg: String) -> void:
+		if _render_err.is_empty():
+			_render_err = "host: %s" % err_msg
+	)
+	_sig_client.connect("connection_error", func(err_msg: String) -> void:
+		if _render_err.is_empty():
+			_render_err = "client: %s" % err_msg
+	)
+	_sig_host.connect("room_created", func(code: String) -> void:
+		_render_room_code = code
+		_rtc_host = WebRTCMultiplayerPeer.new()
+		_rtc_host.create_server()
+		_sig_client.call("connect_to_server", RENDER_SIGNALING_URL)
+		_sig_client.call("join_room", code, "CIGuest")
+	)
+	_sig_host.connect("peer_joined", func(pid: int, _nm: String) -> void:
+		if _rtc_host == null:
+			return
+		_pc_host = WebRTCPeerConnection.new()
+		_pc_host.initialize({"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]})
+		_pc_host.session_description_created.connect(func(type_str: String, sdp: String) -> void:
+			if _pc_host != null:
+				_pc_host.set_local_description(type_str, sdp)
+			if _sig_host != null and is_instance_valid(_sig_host):
+				_sig_host.call("send_offer", pid, sdp)
+		)
+		_pc_host.ice_candidate_created.connect(func(media: String, index: int, c_name: String) -> void:
+			if _sig_host != null and is_instance_valid(_sig_host):
+				_sig_host.call("send_candidate", pid, media, index, c_name)
+		)
+		_rtc_host.add_peer(_pc_host, pid)
+		_pc_host.create_offer()
+	)
+	_sig_client.connect("room_joined", func(_code: String, my_id: int) -> void:
+		_rtc_client = WebRTCMultiplayerPeer.new()
+		_rtc_client.create_client(my_id)
+		_pc_client = WebRTCPeerConnection.new()
+		_pc_client.initialize({"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]})
+		_pc_client.session_description_created.connect(func(type_str: String, sdp: String) -> void:
+			if _pc_client != null:
+				_pc_client.set_local_description(type_str, sdp)
+			if _sig_client != null and is_instance_valid(_sig_client):
+				_sig_client.call("send_answer", 1, sdp)
+		)
+		_pc_client.ice_candidate_created.connect(func(media: String, index: int, c_name: String) -> void:
+			if _sig_client != null and is_instance_valid(_sig_client):
+				_sig_client.call("send_candidate", 1, media, index, c_name)
+		)
+		_rtc_client.add_peer(_pc_client, 1)
+	)
+	_sig_client.connect("offer_received", func(_from: int, sdp: String) -> void:
+		if _pc_client != null:
+			_pc_client.set_remote_description("offer", sdp)
+	)
+	_sig_host.connect("answer_received", func(_from: int, sdp: String) -> void:
+		if _pc_host != null:
+			_pc_host.set_remote_description("answer", sdp)
+	)
+	_sig_client.connect("candidate_received", func(_from: int, media: String, index: int, c_name: String) -> void:
+		if _pc_client != null:
+			_pc_client.add_ice_candidate(media, index, c_name)
+	)
+	_sig_host.connect("candidate_received", func(_from: int, media: String, index: int, c_name: String) -> void:
+		if _pc_host != null:
+			_pc_host.add_ice_candidate(media, index, c_name)
+	)
+
+	var conn_err: Error = _sig_host.call("connect_to_server", RENDER_SIGNALING_URL)
+	if conn_err != OK:
+		print("::warning::Render signaling server (%s) unreachable (%s), falling back to local WebRTC P2P loopback." % [RENDER_SIGNALING_URL, error_string(conn_err)])
+		_start_phase5_local_webrtc_fallback()
+		return
+
+	_phase = 4
+
+
+func _step_phase4_render_webrtc(delta: float) -> bool:
+	_net_timer += delta
+	if _rtc_host != null:
+		_rtc_host.poll()
+	if _rtc_client != null:
+		_rtc_client.poll()
+
+	if _pc_host != null and _pc_client != null:
+		if _pc_host.get_connection_state() == WebRTCPeerConnection.STATE_CONNECTED and _pc_client.get_connection_state() == WebRTCPeerConnection.STATE_CONNECTED:
+			print("[CI] Online (WebRTC via Live Render) Host <-> Join verified (room=%s, STATE_CONNECTED)." % _render_room_code)
+			_cleanup_webrtc_peers()
+			_finish_and_quit()
+			return true
+
+	if not _render_err.is_empty() or _net_timer >= 7.5:
+		var reason := _render_err if not _render_err.is_empty() else ("timeout after %.1fs (ws_open=%s, room='%s')" % [_net_timer, str(_render_ws_opened), _render_room_code])
+		print("::warning::Render signaling server (%s) unreachable or timed out (%s), falling back to local WebRTC P2P loopback." % [RENDER_SIGNALING_URL, reason])
+		_start_phase5_local_webrtc_fallback()
+		return false
+	return false
+
+
+func _start_phase5_local_webrtc_fallback() -> void:
+	_cleanup_webrtc_peers()
+	_net_timer = 0.0
+
+	_rtc_host = WebRTCMultiplayerPeer.new()
+	_rtc_host.create_server()
+	_rtc_client = WebRTCMultiplayerPeer.new()
+	_rtc_client.create_client(2)
+
+	_pc_host = WebRTCPeerConnection.new()
+	_pc_client = WebRTCPeerConnection.new()
+	_pc_host.initialize({"iceServers": []})
+	_pc_client.initialize({"iceServers": []})
+
+	_pc_host.session_description_created.connect(func(type_str: String, sdp: String) -> void:
+		if _pc_host != null:
+			_pc_host.set_local_description(type_str, sdp)
+		if _pc_client != null:
+			_pc_client.set_remote_description(type_str, sdp)
+	)
+	_pc_client.session_description_created.connect(func(type_str: String, sdp: String) -> void:
+		if _pc_client != null:
+			_pc_client.set_local_description(type_str, sdp)
+		if _pc_host != null:
+			_pc_host.set_remote_description(type_str, sdp)
+	)
+	_pc_host.ice_candidate_created.connect(func(media: String, index: int, c_name: String) -> void:
+		if _pc_client != null:
+			_pc_client.add_ice_candidate(media, index, c_name)
+	)
+	_pc_client.ice_candidate_created.connect(func(media: String, index: int, c_name: String) -> void:
+		if _pc_host != null:
+			_pc_host.add_ice_candidate(media, index, c_name)
+	)
+
+	_rtc_host.add_peer(_pc_host, 2)
+	_rtc_client.add_peer(_pc_client, 1)
+	_pc_host.create_offer()
+	_phase = 5
+
+
+func _step_phase5_local_webrtc_fallback(delta: float) -> bool:
+	_net_timer += delta
+	if _rtc_host != null:
+		_rtc_host.poll()
+	if _rtc_client != null:
+		_rtc_client.poll()
+
+	if _pc_host != null and _pc_client != null:
+		if _pc_host.get_connection_state() == WebRTCPeerConnection.STATE_CONNECTED and _pc_client.get_connection_state() == WebRTCPeerConnection.STATE_CONNECTED:
+			print("[CI] Online (WebRTC Local Fallback) Host <-> Join verified (Offer/Answer/ICE -> STATE_CONNECTED).")
+			_cleanup_webrtc_peers()
+			_finish_and_quit()
+			return true
+
+	if _net_timer >= 5.0:
+		var hs := _pc_host.get_connection_state() if _pc_host else -1
+		var cs := _pc_client.get_connection_state() if _pc_client else -1
+		_failures.append("Local WebRTC P2P loopback failed to reach STATE_CONNECTED within 5.0s (host=%d, client=%d)" % [hs, cs])
+		_cleanup_webrtc_peers()
+		_finish_and_quit()
+		return true
+	return false

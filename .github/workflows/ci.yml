@@ -63,7 +63,7 @@ jobs:
             throw "Godot import failed with exit code $LASTEXITCODE"
           }
 
-      - name: Run headless CI playtest (UI, loot, routes, enemies, physics, hiding, day reset)
+      - name: Run headless CI playtest (UI, loot, routes, enemies, physics, hiding, day reset, net/voice)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
