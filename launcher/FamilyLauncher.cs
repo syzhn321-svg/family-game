@@ -20,8 +20,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("PC Launcher and Updater for Family")]
 [assembly: AssemblyProduct("Family")]
 [assembly: AssemblyCompany("Family Project")]
-[assembly: AssemblyVersion("0.2.1.0")]
-[assembly: AssemblyFileVersion("0.2.1.0")]
+[assembly: AssemblyVersion("0.2.2.0")]
+[assembly: AssemblyFileVersion("0.2.2.0")]
 
 namespace FamilyLauncherApp
 {
@@ -1506,7 +1506,7 @@ namespace FamilyLauncherApp
             {
                 bool exeExists = File.Exists(LauncherLogic.GetGameExePath(_customInstallDir));
                 SetDefaultStatus(exeExists ? "Ready to play." : "Game not installed yet. Click Download Game.");
-                _versionLabel.Text = string.IsNullOrEmpty(_installedVersion) ? "v0.2.1-pre-alpha" : _installedVersion;
+                _versionLabel.Text = string.IsNullOrEmpty(_installedVersion) ? "v0.2.2-pre-alpha" : _installedVersion;
                 if (startInOptions)
                 {
                     SetOptionsView(true);
