@@ -811,6 +811,8 @@ func _apply_mobile_ui_scaling() -> void:
 		if desc_lbl:
 			desc_lbl.add_theme_font_size_override("font_size", 20)
 
+	_updater().style_update_modal(true)
+
 
 func _on_mobile_back_pressed() -> void:
 	if _customize().handle_back_pressed():
