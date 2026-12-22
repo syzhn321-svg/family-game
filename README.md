@@ -25,11 +25,11 @@ Grab the newest build from [GitHub Releases](https://github.com/syzhn321-svg/fam
 Release APKs are signed with a persistent release key so future versions update in place without clearing your saved settings.
 
 ## Core Features
-- **Cross-Platform Co-op (PC & Android):** Room-code online matchmaking (WebRTC P2P) and automatic LAN discovery (ENet), plus character customization and dedicated mobile touch UI.
-- **Proximity Voice Chat & Stealth Audio:** Real-time 3D voice chat powered by `twovoip` (Opus + RNNoise + AGC), built-in mic calibration, and adaptive noise detection for movement, voice, and dropped items.
-- **Four Distinct Lighting Tools:** Battery Flashlight (boost burst + map battery packs), Hand-Crank Flashlight (manual recharge), Lantern (warm glow + placeable ward), and UV Flashlight (pulse + hidden clues).
-- **Dynamic Horror Audio:** 6-bus mixer (`Master`, `Ambience`, `SFX`, `Enemies`, `Voice`, `Music`), 4-zone crossfading ambience, 5 surface-specific footstep types, spatial one-shots, dynamic hiding muffling and cellar reverb, and drop-in sound replacement via [assets/audio/AUDIO_MANIFEST.md](assets/audio/AUDIO_MANIFEST.md).
-- **Hiding & Survival Exploration:** Manual wardrobes, under-bed hiding, searchable containers, and multi-route escape objectives.
+- **Cross-Platform Co-op:** Play together across Windows and Android via room codes or local LAN.
+- **Proximity Voice & Stealth:** Spatial voice chat and noise-reactive stealth where sound matters.
+- **Multiple Lighting Tools:** Distinct flashlights and lanterns with different strengths and trade-offs.
+- **Atmospheric Soundscape:** Dynamic ambient audio, surface footsteps, and spatial horror cues.
+- **Hiding & Escape:** Search the environment, hide from threats, and find a way out together.
 
 ## Architecture & Tech Stack
 - **Engine:** Godot Engine 4.7.2 (GDScript, Mobile renderer)
