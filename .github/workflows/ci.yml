@@ -18,7 +18,7 @@ env:
 
 jobs:
   godot-verify:
-    name: Godot Scripts & Scenes Verify
+    name: Godot Playtest & Project Verify
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -63,7 +63,7 @@ jobs:
             throw "Godot import failed with exit code $LASTEXITCODE"
           }
 
-      - name: Run headless CI verification script
+      - name: Run headless CI playtest (UI, loot, routes, enemies, physics, hiding, day reset)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"

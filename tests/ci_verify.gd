@@ -153,7 +153,7 @@ func _finish_and_quit() -> void:
 
 	_phase = 99
 	if _failures.is_empty():
-		print("[CI] PASS: All script, scene, invariant, mobile-mode, and escape-route checks succeeded.")
+		print("[CI] PASS: All script, scene, invariant, mobile-mode, loot, enemy, physics, hiding, day-reset, and escape-route checks succeeded.")
 		quit(0)
 	else:
 		print("[CI] FAIL: %d error(s) detected:" % _failures.size())
@@ -549,6 +549,8 @@ func _run_escape_routes_stage1() -> void:
 			_failures.append("Pontianak should see 0 open exterior portals when all grilles are closed, found %d" % closed_portals.size())
 	_check_exterior_grilles()
 	_check_enemy_pathfinding_and_stealth()
+	_check_drop_physics_and_noise()
+	_check_hiding_spots_and_wardrobe_drawers()
 	_check_front_main_gate()
 	_check_back_main_gate()
 	_check_garage_car_route()
@@ -992,6 +994,7 @@ func _run_escape_routes_stage2() -> void:
 		_failures.append("Open AtticEscapeHatch ray hit Y=%.2f, expected unobstructed drop to Room 6 (Y~0.0)" % open_y)
 	else:
 		print("[CI] AtticEscapeHatch verified (closed block + prompt height gate + open drop to Y=%.2f)." % open_y)
+	_check_new_day_reset()
 
 
 func _check_enemy_pathfinding_and_stealth() -> void:
@@ -1254,3 +1257,191 @@ func _check_enemy_pathfinding_and_stealth() -> void:
 	_test_actor.hiding_spot = null
 
 	print("[CI] Enemy pathfinding & stealth verified (grid=%d cells, portal gating, 4 chase legs, reversals=%d, relocates=0, LOS/noise, Pocong %d/%d spots + hiding + stare/vanish)." % [walkable_count, total_reversals, clear_spots, spawn_spots.size()])
+
+
+func _simulate_drop_check(label: String, drop_pos: Vector3, init_vel: Vector3, is_crouched: bool, ponti_pos: Vector3, expect_heard: bool) -> void:
+	var ponti := _main_inst.get_node_or_null("Pontianak") as Node3D
+	var pickup_scr := ResourceLoader.load("res://scripts/world_item_pickup.gd") as Script
+	var phys_scr := ResourceLoader.load("res://scripts/dropped_item_physics.gd") as Script
+	if ponti == null or pickup_scr == null or phys_scr == null:
+		_failures.append("Drop physics test missing Pontianak or drop scripts (%s)" % label)
+		return
+
+	ponti.global_position = ponti_pos
+	ponti.set("_has_investigate_pos", false)
+	ponti.call("set_active", true)
+
+	var pickup := pickup_scr.new() as Node3D
+	pickup.name = "CIDropTest_%s" % label
+	_main_inst.add_child(pickup)
+	pickup.global_position = drop_pos
+	pickup.call("setup", "crowbar", "Crowbar")
+	var phys: Node = phys_scr.call("attach", pickup, "crowbar", init_vel, is_crouched)
+
+	for _t in range(240):
+		if bool(phys.get("is_settled")):
+			break
+		phys.call("_physics_process", 1.0 / 60.0)
+
+	if not bool(phys.get("has_impacted")):
+		_failures.append("Drop test '%s' did not record floor impact" % label)
+	if not bool(phys.get("is_settled")):
+		_failures.append("Drop test '%s' did not settle within 240 physics steps" % label)
+	var final_y := pickup.global_position.y
+	if final_y < -0.05 or final_y > 0.35:
+		_failures.append("Drop test '%s' settled at unexpected Y=%.3f (expected -0.05..0.35)" % [label, final_y])
+	var heard := bool(ponti.get("_has_investigate_pos"))
+	if heard != expect_heard:
+		_failures.append("Drop test '%s' Pontianak heard=%s, expected %s" % [label, str(heard), str(expect_heard)])
+
+	_main_inst.remove_child(pickup)
+	pickup.free()
+	ponti.call("set_active", false)
+
+
+func _check_drop_physics_and_noise() -> void:
+	_simulate_drop_check("standing_14m", Vector3(11.5, 1.18, 2.5), Vector3(0.5, 0.4, 0.0), false, Vector3(11.5, 0.2, 16.5), true)
+	_simulate_drop_check("crouched_14m", Vector3(11.5, 0.62, 2.5), Vector3(0.2, -0.2, 0.0), true, Vector3(11.5, 0.2, 16.5), false)
+	_simulate_drop_check("crouched_7m", Vector3(11.5, 0.62, 2.5), Vector3(0.2, -0.2, 0.0), true, Vector3(11.5, 0.2, 9.5), true)
+	print("[CI] Drop physics & Option 3 noise verified (standing 14m heard, crouched 14m unheard, crouched 7m heard).")
+
+
+func _check_hiding_spots_and_wardrobe_drawers() -> void:
+	var beds: Array[Node] = []
+	var wardrobes: Array[Node] = []
+	for hs in get_nodes_in_group("hiding_spots"):
+		if not is_instance_valid(hs):
+			continue
+		var sk := int(hs.get("spot_kind"))
+		if sk == 1:
+			beds.append(hs)
+		elif sk == 0:
+			wardrobes.append(hs)
+
+	if beds.size() != 4:
+		_failures.append("Expected 4 under-bed hiding spots, found %d" % beds.size())
+	if wardrobes.size() != 7:
+		_failures.append("Expected 7 wardrobe hiding spots, found %d" % wardrobes.size())
+
+	# 1. Under-bed 1-person occupancy lock
+	if not beds.is_empty():
+		var bed := beds[0]
+		bed.call("_apply_hiding", true, 91, Vector3.ZERO, Vector3.ZERO, 0.0)
+		if int(bed.get("occupant_peer_id")) != 91:
+			_failures.append("Under-bed hiding spot did not record occupant_peer_id=91")
+		if not str(bed.call("get_prompt_for", _test_actor)).contains("Occupied"):
+			_failures.append("Occupied under-bed prompt missing 'Occupied' text")
+		bed.call("_apply_hiding", true, 92, Vector3.ZERO, Vector3.ZERO, 0.0)
+		if int(bed.get("occupant_peer_id")) != 91:
+			_failures.append("Under-bed hiding spot allowed a 2nd player to enter while occupied")
+		bed.call("_apply_hiding", false, 91, Vector3.ZERO, Vector3.ZERO, 0.0)
+		if int(bed.get("occupant_peer_id")) != -1:
+			_failures.append("Under-bed hiding spot did not clear occupant_peer_id on exit")
+
+	# 2. All 7 built-in Wardrobe Drawers
+	var verified_drawers := 0
+	for w in wardrobes:
+		var drawer := w.get("_shelf_drawer") as Node
+		if drawer == null or not is_instance_valid(drawer):
+			_failures.append("Wardrobe '%s' is missing built-in _shelf_drawer" % w.name)
+			continue
+
+		w.call("_apply_wardrobe_doors", false, false)
+		var zones: Array = drawer.get("_interact_zones")
+		for z in zones:
+			if z is Area3D and (z as Area3D).monitorable:
+				_failures.append("Wardrobe '%s' drawer zone stayed monitorable while doors closed" % w.name)
+		var front_pos: Vector3 = w.call("get_front_stand_world_pos")
+		_reset_actor("", false, front_pos)
+		if bool(drawer.call("can_actor_interact", _test_actor)):
+			_failures.append("Wardrobe '%s' drawer allowed interaction while doors closed" % w.name)
+
+		w.call("_apply_wardrobe_doors", true, false)
+		var any_monitorable := false
+		for z in zones:
+			if z is Area3D and (z as Area3D).monitorable:
+				any_monitorable = true
+				break
+		if not any_monitorable:
+			_failures.append("Wardrobe '%s' drawer zones not monitorable while doors open" % w.name)
+
+		var mid_x := (float(w.get("_cab_back_x")) + float(w.get("_cab_front_x"))) * 0.5
+		var mid_z := (float(w.get("_bay_z_min")) + float(w.get("_bay_z_max"))) * 0.5
+		var inside_pos: Vector3 = (w as Node3D).to_global(Vector3(mid_x, 0.2, mid_z))
+		_reset_actor("", false, inside_pos)
+		if not bool(w.call("is_world_point_inside_wardrobe", inside_pos)):
+			_failures.append("Wardrobe '%s' is_world_point_inside_wardrobe returned false at bay center" % w.name)
+		if bool(drawer.call("can_actor_interact", _test_actor)):
+			_failures.append("Wardrobe '%s' drawer allowed interaction from inside hanging bay" % w.name)
+
+		_reset_actor("", false, front_pos)
+		if not bool(drawer.call("can_actor_interact", _test_actor)):
+			_failures.append("Wardrobe '%s' drawer blocked interaction from outside with doors open" % w.name)
+
+		drawer.call("interact_from", _test_actor, 0)
+		if not bool(drawer.get("is_open")):
+			_failures.append("Wardrobe '%s' drawer did not open from outside" % w.name)
+
+		w.call("_apply_wardrobe_doors", false, false)
+		if bool(drawer.get("is_open")):
+			_failures.append("Wardrobe '%s' drawer did not auto-close when wardrobe doors shut" % w.name)
+		verified_drawers += 1
+
+	print("[CI] Hiding spots verified (%d beds 1-person lock, %d/%d wardrobe drawers visibility/auto-close)." % [beds.size(), verified_drawers, wardrobes.size()])
+
+
+func _check_new_day_reset() -> void:
+	var beds: Array[Node] = []
+	var wardrobes: Array[Node] = []
+	for hs in get_nodes_in_group("hiding_spots"):
+		if not is_instance_valid(hs):
+			continue
+		var sk := int(hs.get("spot_kind"))
+		if sk == 1:
+			beds.append(hs)
+		elif sk == 0:
+			wardrobes.append(hs)
+
+	var pickup_scr := ResourceLoader.load("res://scripts/world_item_pickup.gd") as Script
+	var test_drop := pickup_scr.new() as Node3D
+	test_drop.name = "Dropped_bolt_cutter_1_99"
+	_main_inst.add_child(test_drop)
+	test_drop.global_position = Vector3(11.5, 0.1, 2.5)
+	test_drop.call("setup", "bolt_cutter", "Bolt Cutter")
+
+	if not beds.is_empty():
+		beds[0].set("occupant_peer_id", 91)
+	if not wardrobes.is_empty():
+		wardrobes[0].call("_apply_wardrobe_doors", true, false)
+
+	_main_inst.call("_close_doors_for_new_day", _main_inst)
+	_main_inst.call("_spawn_sanity_pills")
+
+	if _main_inst.get_node_or_null("Dropped_bolt_cutter_1_99") == null:
+		_failures.append("New-day reset deleted persistent dropped item 'Dropped_bolt_cutter_1_99'")
+	if _attic_hatch != null and bool(_attic_hatch.get("is_open")):
+		_failures.append("New-day reset did not close AtticEscapeHatch")
+	if not beds.is_empty() and int(beds[0].get("occupant_peer_id")) != -1:
+		_failures.append("New-day reset did not clear under-bed occupant_peer_id")
+	if not wardrobes.is_empty() and bool(wardrobes[0].get("wardrobe_doors_open")):
+		_failures.append("New-day reset did not close wardrobe doors")
+
+	var main_consts: Dictionary = (_main_inst.get_script() as Script).get_script_constant_map()
+	var p_min: int = int(main_consts.get("SANITY_PILLS_MIN", 3))
+	var p_max: int = int(main_consts.get("SANITY_PILLS_MAX", 4))
+	var day2_pills := 0
+	for ch in _main_inst.get_children():
+		if str(ch.name).begins_with("SanityPills_"):
+			day2_pills += 1
+	for sc in get_nodes_in_group("searchable_containers"):
+		if is_instance_valid(sc) and str(sc.get("stored_item_id")) == "sanity_pills":
+			day2_pills += 1
+	if day2_pills < p_min or day2_pills > p_max:
+		_failures.append("Day-2 Sanity Pills spawned %d time(s), expected %d..%d" % [day2_pills, p_min, p_max])
+
+	var still_drop := _main_inst.get_node_or_null("Dropped_bolt_cutter_1_99")
+	if still_drop != null:
+		_main_inst.remove_child(still_drop)
+		still_drop.free()
+
+	print("[CI] New-day reset verified (dropped item kept, hatch/bed/wardrobe reset, Day-2 pills=%d)." % day2_pills)

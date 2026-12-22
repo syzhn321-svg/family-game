@@ -28,7 +28,7 @@ env:
 
 jobs:
   verify:
-    name: Verify Project & Launcher
+    name: Playtest Game & Verify Launcher
     runs-on: windows-latest
     outputs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
@@ -91,7 +91,7 @@ jobs:
           restore-keys: |
             godot-imported-${{ env.GODOT_VERSION }}-
 
-      - name: Import project & run verification
+      - name: Import project & run headless CI playtest
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"

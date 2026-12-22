@@ -1159,9 +1159,7 @@ func _rpc_spawn_dropped_item(item_id: String, start_pos: Vector3, init_vel: Vect
 		DROPPED_ITEM_PHYSICS_SCRIPT.attach(pickup_node, item_id, init_vel, is_silent)
 
 
-func on_dropped_item_impact(impact_pos: Vector3, _item_id: String, is_silent: bool, noise_strength: float = 1.3) -> void:
-	if is_silent:
-		return
+func on_dropped_item_impact(impact_pos: Vector3, _item_id: String, _is_crouched: bool, noise_strength: float = 1.3) -> void:
 	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	if not is_offline and not multiplayer.is_server():
 		return

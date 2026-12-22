@@ -398,10 +398,10 @@ func _on_impact(pos: Vector3) -> void:
 	if _sfx_player and is_instance_valid(_sfx_player):
 		_sfx_player.stream = _get_or_build_sfx(mat_kind)
 		if is_silent:
-			_sfx_player.volume_db = -16.0
-			_sfx_player.max_distance = 3.5
-			_sfx_player.unit_size = 1.2
-			_sfx_player.pitch_scale = 0.90
+			_sfx_player.volume_db = -8.0
+			_sfx_player.max_distance = 10.0
+			_sfx_player.unit_size = 2.6
+			_sfx_player.pitch_scale = 0.92
 		else:
 			_sfx_player.volume_db = 0.0
 			_sfx_player.max_distance = 20.0
@@ -409,14 +409,12 @@ func _on_impact(pos: Vector3) -> void:
 			_sfx_player.pitch_scale = 1.0
 		_sfx_player.play()
 
-	if is_silent:
-		return
-
+	var effective_noise := noise_strength * 0.5 if is_silent else noise_strength
 	var cur_scene := get_tree().current_scene if get_tree() else null
 	if cur_scene == null and _pickup and _pickup.get_parent():
 		cur_scene = _pickup.get_parent()
 	if cur_scene and cur_scene.has_method("on_dropped_item_impact"):
-		cur_scene.on_dropped_item_impact(pos, item_id, false, noise_strength)
+		cur_scene.on_dropped_item_impact(pos, item_id, is_silent, effective_noise)
 
 
 func _raycast_world(space: PhysicsDirectSpaceState3D, from_pos: Vector3, to_pos: Vector3) -> Dictionary:
