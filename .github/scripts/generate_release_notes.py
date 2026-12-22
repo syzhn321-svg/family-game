@@ -7,6 +7,7 @@ messages (which may mention spoilers) are never exposed publicly.
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from typing import List, Tuple
@@ -178,17 +179,42 @@ def _matches_pattern(path: str, pattern: str) -> bool:
     return path == pattern
 
 
-def _build_notes(tag: str, changed_files: List[str]) -> str:
-    bullets: List[str] = []
-    for title, summary, patterns in CATEGORIES:
-        if any(_matches_pattern(f, p) for f in changed_files for p in patterns):
-            bullets.append(f"- **{title}**: {summary}")
+def _extract_changelog_section(repo_dir: str, tag: str) -> str:
+    changelog_path = os.path.join(repo_dir, "CHANGELOG.md")
+    if not os.path.isfile(changelog_path):
+        return ""
 
-    if not bullets:
-        bullets.append(
-            "- **Build & Packaging Updates**: Maintenance updates to project configuration and release packaging."
-        )
+    norm_tag = tag.strip().lstrip("vV").lower()
+    if not norm_tag:
+        return ""
 
+    heading_re = re.compile(r"^##\s+\[?v?([^\]\s]+)\]?(?:\s|$)", re.IGNORECASE)
+    any_h2_re = re.compile(r"^##\s+")
+
+    with open(changelog_path, "r", encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+
+    capturing = False
+    collected: List[str] = []
+    for line in lines:
+        if not capturing:
+            m = heading_re.match(line.strip())
+            if m and m.group(1).lower() == norm_tag:
+                capturing = True
+        else:
+            if any_h2_re.match(line.strip()):
+                break
+            collected.append(line)
+
+    while collected and not collected[0].strip():
+        collected.pop(0)
+    while collected and not collected[-1].strip():
+        collected.pop()
+
+    return "\n".join(collected)
+
+
+def _build_notes(tag: str, changed_files: List[str], custom_section: str = "") -> str:
     lines: List[str] = []
     tag_lower = tag.lower()
     if any(k in tag_lower for k in ("alpha", "dev")):
@@ -199,7 +225,19 @@ def _build_notes(tag: str, changed_files: List[str]) -> str:
         ])
 
     lines.append(f"### What's New in {tag}")
-    lines.extend(bullets)
+    if custom_section:
+        lines.append(custom_section)
+    else:
+        bullets: List[str] = []
+        for title, summary, patterns in CATEGORIES:
+            if any(_matches_pattern(f, p) for f in changed_files for p in patterns):
+                bullets.append(f"- **{title}**: {summary}")
+
+        if not bullets:
+            bullets.append(
+                "- **Build & Packaging Updates**: Maintenance updates to project configuration and release packaging."
+            )
+        lines.extend(bullets)
     lines.extend([
         "",
         "### Windows Installation",
@@ -225,7 +263,8 @@ def main() -> int:
     repo_dir = os.path.abspath(args.repo_dir)
     prev_tag = _find_previous_tag(repo_dir, args.tag)
     changed_files = _get_changed_files(repo_dir, prev_tag)
-    notes = _build_notes(args.tag, changed_files)
+    custom_section = _extract_changelog_section(repo_dir, args.tag)
+    notes = _build_notes(args.tag, changed_files, custom_section)
 
     out_dir = os.path.dirname(os.path.abspath(args.out))
     if out_dir and not os.path.exists(out_dir):
@@ -234,8 +273,12 @@ def main() -> int:
     with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(notes)
 
-    ref_info = f"since {prev_tag}" if prev_tag else "from recent commits"
-    print(f"Generated {args.out} for {args.tag} ({len(changed_files)} changed file(s) {ref_info}).")
+    if custom_section:
+        print(f"Generated {args.out} for {args.tag} from CHANGELOG.md.")
+    else:
+        print(f"::warning::No matching section for {args.tag} found in CHANGELOG.md; falling back to generic file-category notes.")
+        ref_info = f"since {prev_tag}" if prev_tag else "from recent commits"
+        print(f"Generated {args.out} for {args.tag} ({len(changed_files)} changed file(s) {ref_info}).")
     return 0
 
 
