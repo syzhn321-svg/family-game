@@ -837,6 +837,43 @@ static func build_well_crank() -> Node3D:
 	return root
 
 
+static func build_battery_pack() -> Node3D:
+	## Matte black & amber twin-AA spare battery pack (zero emission, zero light).
+	var root := Node3D.new()
+	root.name = "SpareBatteryPack"
+
+	var mat_black := _make_mat(Color(0.10, 0.10, 0.12), 0.55, 0.15)
+	var mat_amber := _make_mat(Color(0.84, 0.62, 0.14), 0.45, 0.10)
+	var mat_metal := _make_mat(Color(0.76, 0.78, 0.82), 0.25, 0.90)
+
+	for sx in [-0.032, 0.032]:
+		var body_lower := _create_cylinder(0.026, 0.026, 0.088, mat_black)
+		body_lower.rotation_degrees.z = 90.0
+		body_lower.position = Vector3(sx * 0.0, 0.028, sx)
+		root.add_child(body_lower)
+
+		var band := _create_cylinder(0.0268, 0.0268, 0.034, mat_amber)
+		band.rotation_degrees.z = 90.0
+		band.position = Vector3(0.022, 0.028, sx)
+		root.add_child(band)
+
+		var cap_pos := _create_cylinder(0.011, 0.011, 0.010, mat_metal)
+		cap_pos.rotation_degrees.z = 90.0
+		cap_pos.position = Vector3(0.048, 0.028, sx)
+		root.add_child(cap_pos)
+
+		var cap_neg := _create_cylinder(0.022, 0.022, 0.006, mat_metal)
+		cap_neg.rotation_degrees.z = 90.0
+		cap_neg.position = Vector3(-0.046, 0.028, sx)
+		root.add_child(cap_neg)
+
+	var strap := _create_box(Vector3(0.026, 0.056, 0.122), _make_mat(Color(0.18, 0.18, 0.20), 0.72, 0.0))
+	strap.position = Vector3(-0.006, 0.028, 0.0)
+	root.add_child(strap)
+
+	return root
+
+
 # --- Internal Mesh Helpers ---
 static func _make_mat(col: Color, roughness: float = 0.8, metallic: float = 0.0, emission_col: Color = Color.BLACK) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()

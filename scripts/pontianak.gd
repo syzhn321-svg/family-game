@@ -5,6 +5,8 @@ extends CharacterBody3D
 ## - CHASE: Dress shifts to bloody red, flies toward target.
 
 const GHOST_CLOTH_SHADER := preload("res://shaders/ghost_cloth.gdshader")
+const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
+const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
 var sfx_hum: AudioStream = null
 var sfx_chase: AudioStream = null
 
@@ -124,6 +126,16 @@ var _stuck_anchor: Vector3 = Vector3.ZERO
 var _stuck_sidestep_dir: float = 1.0
 var relocate_count: int = 0
 
+var _flinch_timer: float = 0.0
+var _flinch_cooldown: float = 0.0
+const UV_TRAIL_POOL_SIZE: int = 16
+const UV_TRAIL_STEP_DIST: float = 2.4
+var _uv_trail_pool: Array[MeshInstance3D] = []
+var _uv_trail_mats: Array[StandardMaterial3D] = []
+var _uv_trail_write_idx: int = 0
+var _uv_trail_last_pos: Vector3 = Vector3.INF
+var _uv_trail_update_accum: float = 0.0
+
 
 func _ready() -> void:
 	add_to_group("pontianak")
@@ -153,6 +165,9 @@ func reset_to_roam() -> void:
 	_has_investigate_pos = false
 	_catch_cooldown = 2.0
 	_compromised_hiders.clear()
+	_flinch_timer = 0.0
+	_flinch_cooldown = 0.0
+	_hide_uv_trails()
 	_last_chase_los_time = -99.0
 	_last_seen_player_time.clear()
 	_was_hiding_prev.clear()
@@ -191,9 +206,20 @@ func _physics_process(delta: float) -> void:
 
 	if _catch_cooldown > 0.0:
 		_catch_cooldown = maxf(0.0, _catch_cooldown - delta)
+	if _flinch_cooldown > 0.0:
+		_flinch_cooldown = maxf(0.0, _flinch_cooldown - delta)
+	if _flinch_timer > 0.0:
+		_flinch_timer = maxf(0.0, _flinch_timer - delta)
+		if _flinch_timer <= 0.0 and audio_player and is_instance_valid(audio_player):
+			audio_player.pitch_scale = 1.0
+	_update_uv_trails(delta)
 
 	if _is_authority():
-		_run_ai(delta)
+		if _flinch_timer > 0.0:
+			velocity = Vector3.ZERO
+			move_and_slide()
+		else:
+			_run_ai(delta)
 		_net_sync_accum += delta
 		if _net_sync_accum >= 0.05 and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 			_net_sync_accum = 0.0
@@ -284,10 +310,12 @@ func _run_ai(delta: float) -> void:
 				seen_player = p
 			continue
 
-		# Sight / close proximity detection (crouching in the dark shrinks sight range)
+		# Sight / close proximity detection (per-flashlight role sight ranges)
 		var is_crouch := bool(p.get("crouching")) if p.get("crouching") != null else false
 		var light_on := bool(p.get("flashlight_is_on")) if p.get("flashlight_is_on") != null else true
-		var eff_sight := DARK_CROUCH_SIGHT_RANGE if (is_crouch and not light_on) else SIGHT_RANGE
+		var p_mode := str(p.get("flashlight_mode")) if p.get("flashlight_mode") != null else "normal"
+		var p_high_beam := bool(p.get("is_high_beam")) if p.get("is_high_beam") != null else false
+		var eff_sight := DARK_CROUCH_SIGHT_RANGE if (is_crouch and not light_on) else (FLASHLIGHT_PROFILES.get_pontianak_sight_range(p_mode, p_high_beam) if light_on else SIGHT_RANGE)
 		var close_sense := DARK_CROUCH_CLOSE_RANGE if (is_crouch and not light_on) else CLOSE_SENSE_RANGE
 		var fov_dot := 0.0 if light_on else FOV_COS_HALF_ANGLE
 		if d <= eff_sight:
@@ -1270,7 +1298,119 @@ func _sync_state(pos: Vector3, yaw: float, chasing: bool, active: bool, target_p
 	_set_chasing(chasing)
 
 
-const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
+func _exit_tree() -> void:
+	for q in _uv_trail_pool:
+		if q and is_instance_valid(q):
+			q.queue_free()
+	_uv_trail_pool.clear()
+	_uv_trail_mats.clear()
+
+
+func request_high_beam_flinch() -> void:
+	_rpc_high_beam_flinch()
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_high_beam_flinch() -> void:
+	apply_high_beam_flinch()
+
+
+func apply_high_beam_flinch() -> bool:
+	if not is_active or _flinch_cooldown > 0.0:
+		return false
+	_flinch_timer = 1.6
+	_flinch_cooldown = 18.0
+	_head_twitch_target = Vector3(deg_to_rad(-28.0), deg_to_rad(randf_range(-16.0, 16.0)), deg_to_rad(randf_range(-18.0, 18.0)))
+	velocity = Vector3.ZERO
+	if audio_player and is_instance_valid(audio_player):
+		audio_player.pitch_scale = 1.38
+	var cur_scene := get_tree().current_scene
+	if cur_scene:
+		var amb := cur_scene.get_node_or_null("HorrorAmbienceController")
+		if amb and amb.has_method("play_tension_stinger"):
+			amb.play_tension_stinger()
+	return true
+
+
+func _ensure_uv_trail_pool() -> void:
+	if not _uv_trail_pool.is_empty():
+		return
+	var parent_node := get_tree().current_scene if get_tree() else null
+	if parent_node == null:
+		return
+	for i in range(UV_TRAIL_POOL_SIZE):
+		var mi := MeshInstance3D.new()
+		mi.name = "PontianakUVTrail_%d" % i
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(0.75, 0.75)
+		mi.mesh = pm
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.58, 0.24, 1.0, 0.0)
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		parent_node.add_child(mi)
+		_uv_trail_pool.append(mi)
+		_uv_trail_mats.append(mat)
+
+
+func _hide_uv_trails() -> void:
+	for q in _uv_trail_pool:
+		if q and is_instance_valid(q):
+			q.visible = false
+	_uv_trail_last_pos = Vector3.INF
+
+
+func _update_uv_trails(delta: float) -> void:
+	if not is_active:
+		return
+	if _uv_trail_pool.is_empty():
+		_ensure_uv_trail_pool()
+	if _uv_trail_pool.is_empty():
+		return
+
+	if _uv_trail_last_pos == Vector3.INF or global_position.distance_to(_uv_trail_last_pos) >= UV_TRAIL_STEP_DIST:
+		_uv_trail_last_pos = global_position
+		var q := _uv_trail_pool[_uv_trail_write_idx]
+		if q and is_instance_valid(q):
+			q.global_position = Vector3(global_position.x, global_position.y + 0.025, global_position.z)
+			q.rotation.y = randf() * TAU
+			q.visible = false
+		_uv_trail_write_idx = (_uv_trail_write_idx + 1) % _uv_trail_pool.size()
+
+	_uv_trail_update_accum += delta
+	if _uv_trail_update_accum < 0.10:
+		return
+	_uv_trail_update_accum = 0.0
+
+	var local_uv_players: Array[Node] = []
+	for pl in get_tree().get_nodes_in_group("players"):
+		if is_instance_valid(pl) and str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and int(pl.get("active_slot")) == 0:
+			local_uv_players.append(pl)
+
+	if local_uv_players.is_empty():
+		for q in _uv_trail_pool:
+			if q and is_instance_valid(q):
+				q.visible = false
+		return
+
+	for i in range(_uv_trail_pool.size()):
+		var q := _uv_trail_pool[i]
+		if not q or not is_instance_valid(q) or q.global_position == Vector3.ZERO:
+			continue
+		var best_s := 0.0
+		for pl in local_uv_players:
+			if pl.has_method("get_uv_reveal_strength_at"):
+				best_s = maxf(best_s, float(pl.get_uv_reveal_strength_at(q.global_position)))
+		if best_s > 0.02:
+			q.visible = true
+			_uv_trail_mats[i].albedo_color.a = clampf(best_s * 0.72, 0.0, 0.72)
+		else:
+			q.visible = false
+
 
 func _setup_audio() -> void:
 	sfx_hum = AUDIO_BANK.load_sound("sfx_pontianak_hum", true)

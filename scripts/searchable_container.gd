@@ -58,6 +58,9 @@ var _interact_zones: Array[ContainerInteractZone] = []
 
 var _sfx_player: AudioStreamPlayer3D = null
 var _sfx_slide: AudioStreamWAV = null
+var _uv_clue_mesh: MeshInstance3D = null
+var _uv_clue_mat: StandardMaterial3D = null
+var _uv_clue_accum: float = 0.0
 
 
 func setup(
@@ -345,6 +348,62 @@ func _process(delta: float) -> void:
 	if absf(_open_t - target) > 0.001:
 		_open_t = move_toward(_open_t, target, delta * 4.8)
 		_apply_animation_poses(_open_t, _open_t)
+
+	_update_uv_clue(delta)
+
+
+func _ensure_uv_clue_mesh() -> void:
+	if _uv_clue_mesh != null and is_instance_valid(_uv_clue_mesh):
+		return
+	var mi := MeshInstance3D.new()
+	mi.name = "UVResidueClue"
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.18, 0.14)
+	mi.mesh = qm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.62, 0.28, 1.0, 0.0)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	var anchor_pos := Vector3(0.0, 0.55, 0.34)
+	if not _interact_zones.is_empty() and is_instance_valid(_interact_zones[0]):
+		anchor_pos = _interact_zones[0].position
+		anchor_pos.z += 0.08
+	if _anim_root and is_instance_valid(_anim_root):
+		_anim_root.add_child(mi)
+	else:
+		add_child(mi)
+	mi.position = anchor_pos
+	_uv_clue_mesh = mi
+	_uv_clue_mat = mat
+
+
+func _update_uv_clue(delta: float) -> void:
+	if stored_item_id.is_empty() or is_open or _pickup_node == null or not is_instance_valid(_pickup_node):
+		if _uv_clue_mesh and is_instance_valid(_uv_clue_mesh):
+			_uv_clue_mesh.visible = false
+		return
+	_uv_clue_accum += delta
+	if _uv_clue_accum < 0.12:
+		return
+	_uv_clue_accum = 0.0
+	_ensure_uv_clue_mesh()
+	if not _uv_clue_mesh or not is_instance_valid(_uv_clue_mesh):
+		return
+	var best_s := 0.0
+	for pl in get_tree().get_nodes_in_group("players"):
+		if is_instance_valid(pl) and pl.is_multiplayer_authority():
+			if str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and pl.has_method("get_uv_reveal_strength_at"):
+				best_s = maxf(best_s, float(pl.get_uv_reveal_strength_at(_uv_clue_mesh.global_position)))
+			break
+	if best_s > 0.04:
+		_uv_clue_mesh.visible = true
+		_uv_clue_mat.albedo_color.a = clampf(best_s * 0.78, 0.0, 0.78)
+	else:
+		_uv_clue_mesh.visible = false
 
 
 func _apply_side_open_state(side: int, next_open: bool, play_sfx: bool) -> void:

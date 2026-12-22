@@ -5,6 +5,7 @@ extends RefCounted
 ## and interact prompt layout restoration.
 
 const SKETCHY_BATTERY_ICON_SCRIPT := preload("res://scripts/sketchy_battery_icon.gd")
+const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
 const TOOLTIP_DISMISS_GRACE_MSEC: int = 700
 
 var p: CharacterBody3D = null
@@ -105,24 +106,9 @@ func show_flashlight_tooltip(mode: String) -> void:
 	p._queued_tooltip_pages.clear()
 
 	var is_touch: bool = p._is_mobile_profile()
-	var light_action := "Tap LIGHT" if is_touch else "Left-Click or press [F]"
-	var crank_action := "Hold CRANK" if is_touch else "Hold [C] or [R]"
-
-	var title_txt := "STANDARD TORCH"
-	var desc_txt := "%s to toggle your beam.\nUnlimited power, switch off when hiding." % light_action
-	match mode.to_lower():
-		"battery":
-			title_txt = "BATTERY FLASHLIGHT"
-			desc_txt = "%s to toggle a focused beam.\nBattery drains over time, turn off when hiding." % light_action
-		"crank":
-			title_txt = "HAND-CRANK DYNAMO"
-			desc_txt = "%s to toggle light.\n%s to wind and recharge (makes loud noise)." % [light_action, crank_action]
-		"lantern":
-			title_txt = "KEROSENE LANTERN"
-			desc_txt = "%s for a 360 degree glow with infinite fuel.\nIlluminates the room, but makes you easy to spot." % light_action
-		"uv":
-			title_txt = "UV BLACKLIGHT"
-			desc_txt = "%s to shine ultraviolet light.\nInfinite charge, reveals hidden paranormal traces." % light_action
+	var info: Dictionary = FLASHLIGHT_PROFILES.get_tooltip_info(mode, is_touch)
+	var title_txt: String = str(info.get("title", "STANDARD TORCH"))
+	var desc_txt: String = str(info.get("desc", ""))
 
 	if not is_touch:
 		p._queued_tooltip_pages.append({

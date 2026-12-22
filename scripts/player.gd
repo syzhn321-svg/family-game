@@ -316,7 +316,15 @@ var crosshair_enabled: bool = false
 
 @export var flashlight_enabled_by_host: bool = true
 @export var is_chased_by_pontianak: bool = false
+@export var is_high_beam: bool = false
+@export var is_uv_sweeping: bool = false
 var _haunt_light_mult: float = 1.0
+var _crank_stabilize_timer: float = 0.0
+var _lantern_ignite_timer: float = 0.0
+var _uv_sweep_timer: float = 0.0
+var _uv_sweep_cooldown: float = 0.0
+var _high_beam_flinch_accum: float = 0.0
+var _placed_lantern_id: String = ""
 @export var flashlight_battery: float = 100.0
 const battery_drain_speed: float = 0.5        # ~3.3 minutes continuous use (Standard battery)
 const crank_battery_drain_speed: float = 0.75  # ~2.2 minutes continuous use (Reduced longevity by 1/3)
@@ -548,6 +556,7 @@ func _ready() -> void:
 			mobile_controls.look_dragged.connect(apply_touch_look)
 			mobile_controls.crouch_toggled.connect(func(active: bool) -> void: touch_crouch_active = active)
 			mobile_controls.flashlight_pressed.connect(_on_mobile_flashlight_pressed)
+			mobile_controls.crank_pressed.connect(_on_secondary_light_pressed)
 			mobile_controls.crank_held.connect(func(active: bool) -> void: touch_crank_held = active)
 			mobile_controls.interact_pressed.connect(_trigger_interact)
 			if mobile_controls.has_signal("interact_held"):
@@ -1821,14 +1830,25 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_F8:
 			setup_role("uv")
 
-	# Hand-Crank / Shake Flashlight (Feedback for non-crank / stowed states)
-	if event.is_action_pressed("crank_flashlight") and flashlight_enabled_by_host:
-		if not is_flashlight_slot_active() and has_flashlight and flashlight_mode == "crank":
-			show_hotbar_feedback("Equip Light to crank" if _is_mobile_profile() else "Press [TAB] or [Q] for Light to crank")
-		elif flashlight_mode in ["normal", "uv", "lantern"]:
-			print("Flashlight: %s has infinite power (no cranking needed)." % flashlight_mode.capitalize())
-		elif flashlight_mode == "battery":
-			print("Flashlight: Standard battery flashlight cannot be hand-cranked.")
+	# Secondary Flashlight Action ([C] / [R])
+	if event.is_action_pressed("crank_flashlight") and not event.is_echo() and flashlight_enabled_by_host:
+		_on_secondary_light_pressed()
+
+
+func _on_secondary_light_pressed() -> void:
+	_flash().handle_secondary_pressed()
+
+
+func refill_flashlight_battery(amount: float) -> bool:
+	return _flash().refill_battery(amount)
+
+
+func is_in_lantern_sanity_ward() -> bool:
+	return _flash().is_in_lantern_sanity_ward()
+
+
+func get_uv_reveal_strength_at(world_pos: Vector3) -> float:
+	return _flash().get_uv_reveal_strength_at(world_pos)
 
 
 func _on_mobile_flashlight_pressed() -> void:
@@ -2078,10 +2098,12 @@ func _physics_process(delta: float) -> void:
 	
 	var is_paused: bool = is_lockpicking or is_tooltip_open or (mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open())
 
-	# Hand-crank flashlight 3-stage progression logic (only when Flashlight slot is active)
+	# Hand-crank flashlight 3-stage progression + Battery High-Beam Overdrive hold
 	var wants_to_crank: bool = false
 	if is_multiplayer_authority() and not is_paused and is_flashlight_slot_active():
-		wants_to_crank = (Input.is_action_pressed("crank_flashlight") or touch_crank_held) \
+		var sec_held: bool = Input.is_action_pressed("crank_flashlight") or touch_crank_held
+		is_high_beam = sec_held and flashlight_enabled_by_host and flashlight_mode == "battery" and flashlight_is_on and flashlight_battery > 1.0
+		wants_to_crank = sec_held \
 			and flashlight_enabled_by_host \
 			and flashlight_mode == "crank"
 
@@ -2109,6 +2131,8 @@ func _physics_process(delta: float) -> void:
 			crank_tick_timer = 0.0
 			is_cranking = false
 			crank_reach_blend = move_toward(crank_reach_blend, 0.0, delta * 4.0)
+	elif is_multiplayer_authority():
+		is_high_beam = false
 
 	_process_voice_chat(delta)
 	_maybe_sync_vitals(delta)
@@ -2736,6 +2760,16 @@ func reset_for_new_day(spawn_pos: Vector3) -> void:
 	walking = false
 	is_cranking = false
 	crank_reach_blend = 0.0
+	is_high_beam = false
+	is_uv_sweeping = false
+	_crank_stabilize_timer = 0.0
+	_lantern_ignite_timer = 0.0
+	_uv_sweep_timer = 0.0
+	_uv_sweep_cooldown = 0.0
+	_high_beam_flinch_accum = 0.0
+	if not _placed_lantern_id.is_empty():
+		has_flashlight = true
+		_placed_lantern_id = ""
 	noise_level = 0.0
 	touch_move_vector = Vector2.ZERO
 	touch_crouch_active = false

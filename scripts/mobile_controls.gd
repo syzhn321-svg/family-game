@@ -20,6 +20,7 @@ signal use_item_pressed()
 const ICON_CREEP_STAND := preload("res://assets/ui/creep_stand_icon.png")
 const ICON_CROUCH := preload("res://assets/ui/crouch_icon.png")
 const PATH_FLASHLIGHT_ICON := "res://assets/ui/flashlight_icon.png"
+const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
 
 # --- UI Nodes ---
 @onready var touch_root: Control = $TouchRoot
@@ -158,7 +159,12 @@ func _check_platform_visibility() -> void:
 	if flashlight_button:
 		flashlight_button.visible = show_touch and has_light and light_enabled and (f_mode != "disabled")
 	if crank_button:
-		crank_button.visible = show_unhidden_touch and has_light and light_enabled and (f_mode == "crank") and slot_is_light
+		var prof: Dictionary = FLASHLIGHT_PROFILES.get_profile(f_mode)
+		var has_sec: bool = bool(prof.get("has_secondary", false))
+		crank_button.visible = show_unhidden_touch and has_light and light_enabled and has_sec and slot_is_light
+		var sec_label: String = str(prof.get("mobile_label", "CRANK"))
+		if not sec_label.is_empty() and crank_button.text != sec_label:
+			crank_button.text = sec_label
 
 	# Touch Controls Size options are only visible on mobile touch devices
 	if more_options_button:

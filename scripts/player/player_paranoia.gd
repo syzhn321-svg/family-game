@@ -5,6 +5,7 @@ extends RefCounted
 
 const MINDSCAPE_REALM_SCRIPT := preload("res://scripts/mindscape_realm.gd")
 const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
+const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
 
 static var _cached_scream_wav: AudioStreamWAV = null
 static var _cached_pocong_dread_wav: AudioStreamWAV = null
@@ -261,11 +262,20 @@ func update_pocong_gaze_lock(delta: float) -> void:
 			p.free_looking = false
 			p.nek.rotation.y = lerp_angle(p.nek.rotation.y, 0.0, clampf(delta * 16.0, 0.0, 1.0))
 
+		var in_ward: bool = p.is_in_lantern_sanity_ward()
+		var uv_active: bool = p.is_flashlight_slot_active() and p.flashlight_is_on and p.flashlight_mode == "uv" and p.flashlight_energy > 0.05
+		var pull_mult: float = float(FLASHLIGHT_PROFILES.get_profile("uv").get("pocong_pull_mult", 0.60)) if uv_active else 1.0
+		var drain_mult: float = 1.0
+		if in_ward:
+			drain_mult *= float(FLASHLIGHT_PROFILES.get_profile("lantern").get("ward_drain_mult", 0.45))
+		if uv_active:
+			drain_mult *= float(FLASHLIGHT_PROFILES.get_profile("uv").get("pocong_drain_mult", 0.75))
+
 		var resist_scale: float = (0.14 if is_mob else 0.18) if p._pocong_resist_timer > 0.0 else 1.0
-		var yaw_gain: float = 4.6 if is_mob else 7.5
-		var pitch_gain: float = 4.0 if is_mob else 6.8
-		var max_yaw_deg: float = 115.0 if is_mob else 180.0
-		var max_pitch_deg: float = 95.0 if is_mob else 150.0
+		var yaw_gain: float = (4.6 if is_mob else 7.5) * pull_mult
+		var pitch_gain: float = (4.0 if is_mob else 6.8) * pull_mult
+		var max_yaw_deg: float = (115.0 if is_mob else 180.0) * pull_mult
+		var max_pitch_deg: float = (95.0 if is_mob else 150.0) * pull_mult
 
 		var horiz := Vector3(locked_face_pos.x - p.global_position.x, 0.0, locked_face_pos.z - p.global_position.z)
 		if horiz.length_squared() > 0.002:
@@ -290,7 +300,7 @@ func update_pocong_gaze_lock(delta: float) -> void:
 			p.eyes.rotation.z = sin(p._sanity_anim_t * 34.0) * 0.032 * p._pocong_stare_intensity
 
 		set_dread_audio_active(true)
-		p.sanity = maxf(0.0, p.sanity - p.POCONG_SANITY_DRAIN_RATE * delta)
+		p.sanity = maxf(0.0, p.sanity - p.POCONG_SANITY_DRAIN_RATE * drain_mult * delta)
 		update_sanity_overlay(delta)
 
 		if p.sanity <= 0.0:
@@ -308,6 +318,9 @@ func update_pocong_gaze_lock(delta: float) -> void:
 			p.eyes.rotation.z = lerpf(p.eyes.rotation.z, 0.0, clampf(delta * 10.0, 0.0, 1.0))
 		p._pocong_stare_intensity = move_toward(p._pocong_stare_intensity, 0.0, delta * 3.5)
 		set_dread_audio_active(false)
+		if p.is_in_lantern_sanity_ward() and p.sanity < p.MAX_SANITY:
+			var regen: float = float(FLASHLIGHT_PROFILES.get_profile("lantern").get("ward_regen_rate", 3.5))
+			p.sanity = minf(p.MAX_SANITY, p.sanity + regen * delta)
 		update_sanity_overlay(delta)
 
 

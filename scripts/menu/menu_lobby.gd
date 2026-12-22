@@ -4,6 +4,7 @@ extends RefCounted
 ## loadout stepper bar, roster display, Match Settings modal, and lobby actions.
 
 const LOBBY_STAGE_3D_SCRIPT := preload("res://scripts/lobby_stage_3d.gd")
+const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
 
 var m: Control = null
 
@@ -908,21 +909,11 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 
 
 func get_role_display_name(role_key: String) -> String:
-	match role_key:
-		"battery": return "Battery Torch"
-		"crank": return "Hand-Crank"
-		"lantern": return "Lantern"
-		"uv": return "UV Blacklight"
-		_: return "Random Role"
+	return FLASHLIGHT_PROFILES.get_role_display_name(role_key)
 
 
 func get_role_desc(role_key: String) -> String:
-	match role_key:
-		"battery": return "Long-range beam (18m). Uses batteries found in the house."
-		"crank": return "Hold [C] to recharge infinite power. Makes cranking noise."
-		"lantern": return "Wide 360° light. Illuminates the room, but draws attention."
-		"uv": return "Purple beam. Reveals secret keypad codes and monster tracks."
-		_: return "Mystery pick. Assigned an unpicked role when match begins."
+	return FLASHLIGHT_PROFILES.get_lobby_role_desc(role_key)
 
 
 func update_lobby_ui() -> void:

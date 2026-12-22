@@ -14,6 +14,8 @@ const POCONG_SCENE := preload("res://scenes/pocong.tscn")
 const INTRO_CUTSCENE_SCRIPT := preload("res://scripts/intro_cutscene.gd")
 const FLASHLIGHT_PICKUP_SCRIPT := preload("res://scripts/flashlight_pickup.gd")
 const SANITY_PILLS_PICKUP_SCRIPT := preload("res://scripts/sanity_pills_pickup.gd")
+const BATTERY_PICKUP_SCRIPT := preload("res://scripts/battery_pickup.gd")
+const PLACED_LANTERN_SCRIPT := preload("res://scripts/placed_lantern.gd")
 const WORLD_ITEM_PICKUP_SCRIPT := preload("res://scripts/world_item_pickup.gd")
 const DROPPED_ITEM_PHYSICS_SCRIPT := preload("res://scripts/dropped_item_physics.gd")
 const RETRO_VHS_SHADER := preload("res://shaders/retro_vhs.gdshader")
@@ -134,6 +136,8 @@ var _container_item_map: Dictionary = {}
 var _well_item_id: String = ""
 var _sanity_pills_entries: Array = []
 var _sanity_pills_container_ids: Array[String] = []
+var _battery_pack_entries: Array = []
+var _placed_lanterns: Dictionary = {}  # lantern_id -> Node3D
 var _escaped_peers: Dictionary = {}
 var _extraction_active: bool = false
 var _extraction_remaining: float = 0.0
@@ -192,6 +196,7 @@ func _ready() -> void:
 	if is_offline:
 		_spawn_escape_items()
 		_spawn_sanity_pills()
+		_spawn_battery_packs()
 		_spawn_player(1)
 		return
 
@@ -208,6 +213,7 @@ func _ready() -> void:
 	if multiplayer.is_server():
 		_spawn_escape_items()
 		_spawn_sanity_pills()
+		_spawn_battery_packs()
 		_clients_in_world = {1: true}
 		_world_players_spawned = false
 		if net:
@@ -586,6 +592,17 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 				break
 	if not active_pills.is_empty() or not active_pill_cids.is_empty():
 		_rpc_spawn_sanity_pills.rpc_id(peer_id, active_pills, active_pill_cids)
+	var active_batts: Array = []
+	for entry in _battery_pack_entries:
+		var b_name := str(entry.get("name", ""))
+		if not b_name.is_empty() and get_node_or_null(b_name) != null:
+			active_batts.append(entry)
+	if not active_batts.is_empty():
+		_rpc_spawn_battery_packs.rpc_id(peer_id, active_batts)
+	for lid in _placed_lanterns.keys():
+		var ln: Node3D = _placed_lanterns[lid]
+		if ln and is_instance_valid(ln):
+			_rpc_place_lantern.rpc_id(peer_id, str(lid), int(ln.get("owner_peer_id")), ln.global_position)
 	var car_node := get_node_or_null("GarageCar")
 	if car_node and car_node.has_method("get_state_dict"):
 		_rpc_sync_garage_car.rpc_id(peer_id, car_node.get_state_dict())
@@ -932,6 +949,159 @@ func _rpc_spawn_sanity_pills(entries: Array, container_ids: Array = []) -> void:
 		pills.setup()
 
 
+func _spawn_battery_packs() -> void:
+	var net := get_node_or_null("/root/NetworkManager")
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	var f_mode: String = str(net.host_settings.get("flashlight_mode", "roles")) if net else "roles"
+	var should_spawn := is_offline or (f_mode in ["battery", "roles", "roulette"])
+	if not should_spawn:
+		_battery_pack_entries = []
+		return
+
+	var used_pos: Array[Vector3] = []
+	for ch in get_children():
+		var nm := str(ch.name)
+		if (nm.begins_with("EscapeItem_") or nm.begins_with("SanityPills_")) and is_instance_valid(ch) and not ch.is_queued_for_deletion() and ch is Node3D:
+			used_pos.append((ch as Node3D).global_position)
+
+	var surface_spots: Array[Vector3] = []
+	for pos in _resolve_table_spots(INDOOR_TABLE_SPECS):
+		surface_spots.append(pos)
+	for pos in _resolve_table_spots(GARAGE_TABLE_SPECS):
+		surface_spots.append(pos)
+
+	var candidates: Array[Vector3] = []
+	for pos in surface_spots:
+		var occ := false
+		for up in used_pos:
+			if up.distance_to(pos) < 0.45:
+				occ = true
+				break
+		if not occ:
+			candidates.append(pos)
+	candidates.shuffle()
+
+	var batt_entries: Array = []
+	var target_count := randi_range(4, 5)
+	for i in range(mini(target_count, candidates.size())):
+		batt_entries.append({
+			"name": "BatteryPack_%d" % i,
+			"pos": candidates[i],
+		})
+	_battery_pack_entries = batt_entries
+	if not is_offline and multiplayer.is_server():
+		_rpc_spawn_battery_packs.rpc(batt_entries)
+	else:
+		_rpc_spawn_battery_packs(batt_entries)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_spawn_battery_packs(entries: Array) -> void:
+	_battery_pack_entries = entries.duplicate()
+	for child in get_children():
+		if is_instance_valid(child) and str(child.name).begins_with("BatteryPack_"):
+			remove_child(child)
+			child.queue_free()
+	for entry in entries:
+		var b_name := str(entry.get("name", ""))
+		var pos: Vector3 = entry.get("pos", Vector3.ZERO)
+		if b_name.is_empty():
+			continue
+		var bp := BATTERY_PICKUP_SCRIPT.new()
+		bp.name = b_name
+		bp.position = pos
+		add_child(bp)
+		bp.setup()
+
+
+func request_place_lantern(world_pos: Vector3, actor: Node) -> void:
+	if actor == null:
+		return
+	var owner_pid := actor.get_multiplayer_authority()
+	var lid := "PlacedLantern_%d" % owner_pid
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and not multiplayer.is_server():
+		_rpc_request_place_lantern.rpc_id(1, lid, owner_pid, world_pos)
+	elif not is_offline:
+		_rpc_place_lantern.rpc(lid, owner_pid, world_pos)
+	else:
+		_rpc_place_lantern(lid, owner_pid, world_pos)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_place_lantern(lid: String, owner_pid: int, world_pos: Vector3) -> void:
+	if multiplayer.is_server():
+		_rpc_place_lantern.rpc(lid, owner_pid, world_pos)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_place_lantern(lid: String, owner_pid: int, world_pos: Vector3) -> void:
+	if _placed_lanterns.has(lid):
+		var old_l: Node = _placed_lanterns[lid]
+		if old_l and is_instance_valid(old_l):
+			if old_l.get_parent():
+				old_l.get_parent().remove_child(old_l)
+			old_l.queue_free()
+		_placed_lanterns.erase(lid)
+
+	var lantern := PLACED_LANTERN_SCRIPT.new()
+	lantern.name = lid
+	lantern.position = world_pos
+	add_child(lantern)
+	lantern.setup(lid, owner_pid)
+	_placed_lanterns[lid] = lantern
+
+	for pl in get_tree().get_nodes_in_group("players"):
+		if is_instance_valid(pl) and pl.get_multiplayer_authority() == owner_pid:
+			pl.set("_placed_lantern_id", lid)
+			pl.set("flashlight_is_on", false)
+			pl.set("has_flashlight", false)
+			break
+
+
+func request_pickup_placed_lantern(lid: String, actor: Node) -> void:
+	if actor == null:
+		return
+	var owner_pid := actor.get_multiplayer_authority()
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and not multiplayer.is_server():
+		_rpc_request_pickup_placed_lantern.rpc_id(1, lid, owner_pid)
+	elif not is_offline:
+		_rpc_pickup_placed_lantern.rpc(lid, owner_pid)
+	else:
+		_rpc_pickup_placed_lantern(lid, owner_pid)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_pickup_placed_lantern(lid: String, owner_pid: int) -> void:
+	if multiplayer.is_server():
+		_rpc_pickup_placed_lantern.rpc(lid, owner_pid)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_pickup_placed_lantern(lid: String, owner_pid: int) -> void:
+	if _placed_lanterns.has(lid):
+		var old_l: Node = _placed_lanterns[lid]
+		if old_l and is_instance_valid(old_l):
+			if old_l.get_parent():
+				old_l.get_parent().remove_child(old_l)
+			old_l.queue_free()
+		_placed_lanterns.erase(lid)
+	else:
+		var node := get_node_or_null(lid)
+		if node and is_instance_valid(node):
+			remove_child(node)
+			node.queue_free()
+
+	for pl in get_tree().get_nodes_in_group("players"):
+		if is_instance_valid(pl) and pl.get_multiplayer_authority() == owner_pid:
+			pl.set("_placed_lantern_id", "")
+			pl.set("has_flashlight", true)
+			pl.set("active_slot", 0)
+			pl.set("flashlight_is_on", true)
+			break
+
+
 func _spawn_escape_items() -> void:
 	var indoor_tables := _resolve_table_spots(INDOOR_TABLE_SPECS)
 	var garage_tables := _resolve_table_spots(GARAGE_TABLE_SPECS)
@@ -1270,10 +1440,18 @@ func _rpc_start_next_day(next_day: int, max_days: int = 3, cell_map: Dictionary 
 			enemy.reset_to_roam()
 	if is_instance_valid(pocong_node) and pocong_node.has_method("reset_to_roam"):
 		pocong_node.reset_to_roam()
+	for lid in _placed_lanterns.keys():
+		var old_l: Node = _placed_lanterns[lid]
+		if old_l and is_instance_valid(old_l):
+			if old_l.get_parent():
+				old_l.get_parent().remove_child(old_l)
+			old_l.queue_free()
+	_placed_lanterns.clear()
 	_close_doors_for_new_day(self)
 	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	if is_offline or multiplayer.is_server():
 		_spawn_sanity_pills()
+		_spawn_battery_packs()
 	_day_transition_active = false
 
 

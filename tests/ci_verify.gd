@@ -610,6 +610,7 @@ func _run_escape_routes_stage1() -> void:
 
 	_check_match_loot_spawns()
 	_check_horror_audio_system()
+	_check_flashlight_roles()
 	var ponti_pre := _main_inst.get_node_or_null("Pontianak")
 	if ponti_pre == null:
 		_failures.append("Pontianak missing from main.tscn")
@@ -731,6 +732,136 @@ func _check_horror_audio_system() -> void:
 			_failures.append("Pocong audio_player is not routed to Enemies bus")
 
 	print("[CI] Horror audio verified (6 buses, 24 AudioBank assets, 4 ambience zones, 5 footstep surfaces, distinct ghost audio).")
+
+
+func _check_flashlight_roles() -> void:
+	var prof_scr := ResourceLoader.load("res://scripts/flashlight_profiles.gd") as Script
+	if prof_scr == null:
+		_failures.append("Could not load res://scripts/flashlight_profiles.gd")
+		return
+
+	# 1. Profile invariants & sight ordering (uv < normal == battery == crank < lantern)
+	for mode in FLASHLIGHT_MODES:
+		var prof: Dictionary = prof_scr.call("get_profile", mode)
+		if prof.is_empty():
+			_failures.append("FlashlightProfiles missing profile: %s" % mode)
+	var s_uv := float(prof_scr.call("get_pontianak_sight_range", "uv", false))
+	var s_norm := float(prof_scr.call("get_pontianak_sight_range", "normal", false))
+	var s_batt := float(prof_scr.call("get_pontianak_sight_range", "battery", false))
+	var s_batt_hb := float(prof_scr.call("get_pontianak_sight_range", "battery", true))
+	var s_lant := float(prof_scr.call("get_pontianak_sight_range", "lantern", false))
+	if not (s_uv < s_norm and s_norm == s_batt and s_batt_hb > s_batt and s_lant > s_norm):
+		_failures.append("Unexpected Pontianak sight ordering: uv=%.1f norm=%.1f batt=%.1f hb=%.1f lant=%.1f" % [s_uv, s_norm, s_batt, s_batt_hb, s_lant])
+
+	var players := get_nodes_in_group("players")
+	if players.is_empty():
+		_failures.append("Flashlight roles check: no player in scene")
+		return
+	var player := players[0] as Node3D
+	var orig_mode := str(player.get("flashlight_mode"))
+	var orig_has := bool(player.get("has_flashlight"))
+	var orig_on := bool(player.get("flashlight_is_on"))
+	var orig_batt := float(player.get("flashlight_battery"))
+	var orig_slot := int(player.get("active_slot"))
+	var orig_carried := str(player.get("carried_item_id"))
+
+	player.set("has_flashlight", true)
+	player.set("active_slot", 0)
+	player.set("flashlight_enabled_by_host", true)
+
+	# 2. Crank stabilizes haunt flicker
+	player.set("flashlight_mode", "crank")
+	player.set("flashlight_is_on", true)
+	player.set("_crank_stabilize_timer", 2.0)
+	player.set("_haunt_light_mult", 0.25)
+	player.call("_update_pontianak_light_haunt", 0.016)
+	if float(player.get("_haunt_light_mult")) < 0.85:
+		_failures.append("Crank stabilize failed to resist haunt flicker: %.2f" % float(player.get("_haunt_light_mult")))
+
+	# 3. Battery refill & Pontianak high-beam flinch cooldown
+	player.set("flashlight_mode", "battery")
+	player.set("flashlight_battery", 30.0)
+	player.set("carried_item_id", "")
+	var refilled := bool(player.call("refill_flashlight_battery", 45.0))
+	if not refilled or absf(float(player.get("flashlight_battery")) - 75.0) > 0.1:
+		_failures.append("Battery refill failed: ok=%s batt=%.1f" % [str(refilled), float(player.get("flashlight_battery"))])
+	if not str(player.get("carried_item_id")).is_empty():
+		_failures.append("Battery refill unexpectedly occupied carried_item_id")
+
+	var bp_scr := ResourceLoader.load("res://scripts/battery_pickup.gd") as Script
+	if bp_scr == null:
+		_failures.append("Could not load res://scripts/battery_pickup.gd")
+	else:
+		var bp_test := bp_scr.new() as Area3D
+		bp_test.setup()
+		if bp_test.collision_layer != 4 or bp_test.monitoring:
+			_failures.append("BatteryPickup violated Area3D pickable rules (layer=4, monitoring=false)")
+		for ch in bp_test.get_children():
+			if ch is OmniLight3D or ch is SpotLight3D:
+				_failures.append("BatteryPickup must not contain any light node")
+		bp_test.free()
+
+	var ponti := _main_inst.get_node_or_null("Pontianak")
+	if ponti != null:
+		var was_active := bool(ponti.get("is_active"))
+		ponti.set("is_active", true)
+		ponti.set("_flinch_timer", 0.0)
+		ponti.set("_flinch_cooldown", 0.0)
+		var f1 := bool(ponti.call("apply_high_beam_flinch"))
+		var f2 := bool(ponti.call("apply_high_beam_flinch"))
+		if not f1 or float(ponti.get("_flinch_timer")) <= 0.0 or f2:
+			_failures.append("Pontianak high-beam flinch / cooldown failed: f1=%s f2=%s timer=%.2f" % [str(f1), str(f2), float(ponti.get("_flinch_timer"))])
+		ponti.set("_flinch_timer", 0.0)
+		ponti.set("_flinch_cooldown", 0.0)
+		ponti.set("is_active", was_active)
+
+	# 4. Lantern sanity ward + place/pickup round-trip
+	player.set("flashlight_mode", "lantern")
+	player.set("flashlight_is_on", true)
+	if not bool(player.call("is_in_lantern_sanity_ward")):
+		_failures.append("Lit lantern holder should be inside sanity ward")
+	_main_inst.call("request_place_lantern", player.global_position + Vector3(0.8, 0.0, 0.0), player)
+	var placed_lid := str(player.get("_placed_lantern_id"))
+	if placed_lid.is_empty() or bool(player.get("has_flashlight")) or _main_inst.get_node_or_null(placed_lid) == null:
+		_failures.append("Lantern placement failed (lid='%s', has_light=%s)" % [placed_lid, str(player.get("has_flashlight"))])
+	else:
+		if not bool(player.call("is_in_lantern_sanity_ward")):
+			_failures.append("Placed lit lantern did not provide sanity ward")
+		_main_inst.call("request_pickup_placed_lantern", placed_lid, player)
+		if not bool(player.get("has_flashlight")) or not str(player.get("_placed_lantern_id")).is_empty():
+			_failures.append("Picking up placed lantern failed to restore owner's lantern")
+
+	# 5. UV sweep & reveal cone
+	player.set("flashlight_mode", "uv")
+	player.set("flashlight_is_on", true)
+	player.set("flashlight_energy", 1.3)
+	player.set("_uv_sweep_cooldown", 0.0)
+	player.call("_on_secondary_light_pressed")
+	if not bool(player.get("is_uv_sweeping")) or float(player.get("_uv_sweep_cooldown")) <= 0.0:
+		_failures.append("UV sweep pulse failed to trigger or set cooldown")
+	var spot := player.get("flashlight") as Node3D
+	if spot:
+		var in_front := spot.global_position + (-spot.global_basis.z.normalized() * 3.0)
+		var behind := spot.global_position + (spot.global_basis.z.normalized() * 3.0)
+		if float(player.call("get_uv_reveal_strength_at", in_front)) <= 0.05:
+			_failures.append("UV reveal strength in front of cone should be > 0")
+		if float(player.call("get_uv_reveal_strength_at", behind)) > 0.01:
+			_failures.append("UV reveal strength behind cone should be 0")
+
+	# Restore player state
+	player.set("is_uv_sweeping", false)
+	player.set("_uv_sweep_timer", 0.0)
+	player.set("_uv_sweep_cooldown", 0.0)
+	player.set("is_high_beam", false)
+	player.set("_crank_stabilize_timer", 0.0)
+	player.set("flashlight_mode", orig_mode)
+	player.set("has_flashlight", orig_has)
+	player.set("flashlight_is_on", orig_on)
+	player.set("flashlight_battery", orig_batt)
+	player.set("active_slot", orig_slot)
+	player.set("carried_item_id", orig_carried)
+
+	print("[CI] Flashlight roles verified (profiles, crank stabilize, battery refill + flinch, lantern ward/place, UV pulse/cone).")
 
 
 func _check_match_loot_spawns() -> void:

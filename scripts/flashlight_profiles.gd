@@ -1,0 +1,170 @@
+extends RefCounted
+
+## Central definitions for all 5 flashlight role profiles:
+## normal, battery, crank, lantern, and uv.
+
+const PROFILES := {
+	"normal": {
+		"display_name": "Standard Torch",
+		"color": Color(1.0, 0.96, 0.88),
+		"beam_color": Color(1.0, 0.96, 0.88, 0.05),
+		"lens_color": Color(1.0, 0.95, 0.85, 0.75),
+		"spot_range": 14.0,
+		"spot_angle": 45.0,
+		"base_energy": 2.0,
+		"pontianak_sight": 18.0,
+		"drains": false,
+		"has_secondary": false,
+		"secondary_mode": "none",
+		"mobile_label": "",
+		"lobby_desc": "Balanced beam with unlimited power.",
+	},
+	"battery": {
+		"display_name": "Battery Torch",
+		"color": Color(0.95, 0.98, 1.0),
+		"beam_color": Color(1.0, 0.96, 0.88, 0.05),
+		"lens_color": Color(1.0, 0.95, 0.85, 0.75),
+		"spot_range": 18.0,
+		"spot_angle": 38.0,
+		"base_energy": 2.0,
+		"overdrive_range": 28.0,
+		"overdrive_angle": 26.0,
+		"overdrive_energy": 3.4,
+		"drain_speed": 0.5,
+		"overdrive_drain_speed": 1.6,
+		"pontianak_sight": 18.0,
+		"overdrive_sight": 24.0,
+		"flinch_range": 14.0,
+		"flinch_hold_time": 0.45,
+		"drains": true,
+		"has_secondary": true,
+		"secondary_mode": "hold",
+		"mobile_label": "BOOST",
+		"lobby_desc": "Long 18m beam. Hold secondary for High-Beam Overdrive that can briefly flinch the Pontianak. Refill with spare batteries.",
+	},
+	"crank": {
+		"display_name": "Hand-Crank",
+		"color": Color(1.0, 0.95, 0.82),
+		"beam_color": Color(1.0, 0.96, 0.88, 0.05),
+		"lens_color": Color(1.0, 0.95, 0.85, 0.75),
+		"spot_range": 12.0,
+		"spot_angle": 42.0,
+		"base_energy": 2.0,
+		"drain_speed": 0.75,
+		"pontianak_sight": 18.0,
+		"stabilize_duration": 2.5,
+		"drains": true,
+		"has_secondary": true,
+		"secondary_mode": "hold",
+		"mobile_label": "CRANK",
+		"lobby_desc": "Hold secondary to wind infinite power and stabilize against haunt flicker. Makes loud cranking noise.",
+	},
+	"lantern": {
+		"display_name": "Lantern",
+		"color": Color(1.0, 0.82, 0.52),
+		"beam_color": Color(1.0, 0.82, 0.52, 0.05),
+		"lens_color": Color(1.0, 0.86, 0.56, 0.80),
+		"omni_range": 9.0,
+		"omni_attenuation": 1.25,
+		"base_energy": 2.0,
+		"ignite_delay": 0.38,
+		"ward_radius": 6.5,
+		"ward_drain_mult": 0.45,
+		"ward_regen_rate": 3.5,
+		"pontianak_sight": 24.0,
+		"drains": false,
+		"has_secondary": true,
+		"secondary_mode": "tap",
+		"mobile_label": "PLACE",
+		"lobby_desc": "Warm 360 degree sanity ward for nearby teammates. Tap secondary to place on the floor. Easier to spot from afar.",
+	},
+	"uv": {
+		"display_name": "UV Blacklight",
+		"color": Color(0.68, 0.28, 0.98),
+		"beam_color": Color(0.68, 0.28, 0.98, 0.08),
+		"lens_color": Color(0.7, 0.3, 1.0, 0.85),
+		"spot_range": 10.0,
+		"spot_angle": 32.0,
+		"base_energy": 1.3,
+		"sweep_range": 16.0,
+		"sweep_angle": 46.0,
+		"sweep_energy": 2.2,
+		"sweep_duration": 2.5,
+		"sweep_cooldown": 10.0,
+		"pontianak_sight": 13.5,
+		"pocong_pull_mult": 0.60,
+		"pocong_drain_mult": 0.75,
+		"drains": false,
+		"has_secondary": true,
+		"secondary_mode": "tap",
+		"mobile_label": "PULSE",
+		"lobby_desc": "Low-profile purple beam that resists Pocong gaze pull and reveals hidden trails and item residue. Tap secondary to pulse.",
+	},
+}
+
+
+static func get_profile(mode: String) -> Dictionary:
+	var key := mode.to_lower()
+	if PROFILES.has(key):
+		return PROFILES[key]
+	return PROFILES["normal"]
+
+
+static func get_role_display_name(mode: String) -> String:
+	var key := mode.to_lower()
+	if key == "random" or key.is_empty():
+		return "Random Role"
+	return str(get_profile(key).get("display_name", "Standard Torch"))
+
+
+static func get_lobby_role_desc(mode: String) -> String:
+	var key := mode.to_lower()
+	if key == "random" or key.is_empty():
+		return "Mystery pick. Assigned an unpicked role when match begins."
+	return str(get_profile(key).get("lobby_desc", "Balanced beam with unlimited power."))
+
+
+static func get_pontianak_sight_range(mode: String, is_high_beam: bool = false) -> float:
+	var prof := get_profile(mode)
+	if mode.to_lower() == "battery" and is_high_beam:
+		return float(prof.get("overdrive_sight", 24.0))
+	return float(prof.get("pontianak_sight", 18.0))
+
+
+static func is_draining_mode(mode: String) -> bool:
+	return bool(get_profile(mode).get("drains", false))
+
+
+static func get_tooltip_info(mode: String, is_touch: bool) -> Dictionary:
+	var light_action := "Tap LIGHT" if is_touch else "Left-Click or press [F]"
+	var crank_action := "Hold CRANK" if is_touch else "Hold [C] or [R]"
+	var boost_action := "Hold BOOST" if is_touch else "Hold [C] or [R]"
+	var place_action := "Tap PLACE" if is_touch else "Press [C] or [R]"
+	var pulse_action := "Tap PULSE" if is_touch else "Press [C] or [R]"
+
+	match mode.to_lower():
+		"battery":
+			return {
+				"title": "BATTERY FLASHLIGHT",
+				"desc": "%s to toggle a focused 18m beam.\n%s for High-Beam Overdrive. Refill with spare batteries." % [light_action, boost_action],
+			}
+		"crank":
+			return {
+				"title": "HAND-CRANK DYNAMO",
+				"desc": "%s to toggle light.\n%s to wind and recharge (makes loud noise, steadies flicker)." % [light_action, crank_action],
+			}
+		"lantern":
+			return {
+				"title": "KEROSENE LANTERN",
+				"desc": "%s for a 360 degree sanity ward with infinite fuel.\n%s to set it down as a lit camp light, easy to spot from afar." % [light_action, place_action],
+			}
+		"uv":
+			return {
+				"title": "UV BLACKLIGHT",
+				"desc": "%s to shine ultraviolet light and reveal hidden traces.\n%s for a wide UV sweep pulse. Resists Pocong gaze pull." % [light_action, pulse_action],
+			}
+		_:
+			return {
+				"title": "STANDARD TORCH",
+				"desc": "%s to toggle your beam.\nUnlimited power, switch off when hiding." % light_action,
+			}
