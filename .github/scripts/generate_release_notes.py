@@ -17,6 +17,10 @@ CATEGORIES: List[Tuple[str, str, Tuple[str, ...]]] = [
         "Updates to player movement, item handling, lighting tools, and world interactions.",
         (
             "scripts/player.gd",
+            "scripts/player/",
+            "scripts/flashlight_profiles.gd",
+            "scripts/battery_pickup.gd",
+            "scripts/placed_lantern.gd",
             "scripts/hiding_spot.gd",
             "scripts/dropped_item_physics.gd",
             "scripts/world_item_pickup.gd",
@@ -50,6 +54,17 @@ CATEGORIES: List[Tuple[str, str, Tuple[str, ...]]] = [
         ),
     ),
     (
+        "Audio & Atmosphere",
+        "Expanded ambient soundscape, surface footsteps, spatial effects, and audio mix improvements.",
+        (
+            "assets/audio/",
+            "default_bus_layout.tres",
+            "scripts/audio_bank.gd",
+            "scripts/horror_ambience_controller.gd",
+            "scripts/player/player_audio.gd",
+        ),
+    ),
+    (
         "Escape Objective Updates",
         "Refinements to escape progression, related interactions, and visual polish.",
         (
@@ -79,6 +94,7 @@ CATEGORIES: List[Tuple[str, str, Tuple[str, ...]]] = [
         "Updates to menus, lobby presentation, character customization, and mobile UI layout.",
         (
             "scripts/main_menu.gd",
+            "scripts/menu/",
             "scripts/lobby_stage_3d.gd",
             "scripts/retro_skeleton.gd",
             "scripts/mobile_controls.gd",
