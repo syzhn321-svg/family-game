@@ -2690,7 +2690,8 @@ func request_revive() -> void:
 		camera_3d.fov = _base_camera_fov
 	_maybe_sync_vitals(0.0, true)
 	_downed_bleedout = DOWNED_BLEEDOUT_DURATION
-	_revive_grace_timer = 5.0
+	var in_ward_revive := is_in_lantern_sanity_ward()
+	_revive_grace_timer = float(_flash().PROFILES.get_profile("lantern").get("ward_revive_grace", 8.0)) if in_ward_revive else 5.0
 	_set_body_collision_enabled(true)
 	for enemy in get_tree().get_nodes_in_group("pontianak"):
 		if is_instance_valid(enemy) and enemy is Node3D and global_position.distance_to((enemy as Node3D).global_position) < 5.5:

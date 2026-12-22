@@ -864,10 +864,14 @@ func _check_flashlight_roles() -> void:
 			_failures.append("Mobile flashlight_button stayed visible after placing lantern")
 		if not bool(player.call("is_in_lantern_sanity_ward")):
 			_failures.append("Placed lit lantern did not provide sanity ward")
-		# Pontianak proximity flicker test on PlacedLantern
+		# Pontianak proximity flicker + bait/curiosity test on PlacedLantern
 		if ponti != null:
 			var orig_p_act := bool(ponti.get("is_active"))
 			var orig_p_pos: Vector3 = (ponti as Node3D).global_position
+			var orig_ln_pos: Vector3 = placed_node.global_position
+			var orig_hm := int(player.get("hide_mode"))
+			var orig_inv_pos: bool = bool(ponti.get("_has_investigate_pos"))
+			var orig_inv_lid: String = str(ponti.get("_investigating_lantern_id"))
 			ponti.set("is_active", true)
 			(ponti as Node3D).global_position = placed_node.global_position + Vector3(4.0, 0.0, 0.0)
 			for _i in range(6):
@@ -876,11 +880,59 @@ func _check_flashlight_roles() -> void:
 				_failures.append("PlacedLantern turned off instead of staying permanently lit")
 			if float(placed_node.get("_haunt_mult")) >= 0.99:
 				_failures.append("PlacedLantern did not flicker/dim near active Pontianak (mult=%.2f)" % float(placed_node.get("_haunt_mult")))
+			# Bait test on verified unobstructed indoor line with player hidden
+			placed_node.global_position = Vector3(11.5, 0.2, 6.0)
+			(ponti as Node3D).global_position = Vector3(11.5, 0.2, 2.5)
+			player.set("hide_mode", 2)
+			ponti.set("is_chasing", false)
+			ponti.set("_target_player", null)
+			ponti.set("_has_investigate_pos", false)
+			ponti.set("_investigating_lantern_id", "")
+			(ponti.get("_lantern_bait_cooldowns") as Dictionary).clear()
+			ponti.call("_run_ai", 0.016)
+			if not bool(ponti.get("_has_investigate_pos")) or str(ponti.get("_investigating_lantern_id")) != placed_lid:
+				_failures.append("Pontianak failed to investigate lit placed lantern bait (has=%s lid='%s' expected='%s' los=%s)" % [str(ponti.get("_has_investigate_pos")), str(ponti.get("_investigating_lantern_id")), placed_lid, str(ponti.call("_has_line_of_sight_to_point", placed_node.global_position))])
+			elif not (ponti.get("_lantern_bait_cooldowns") as Dictionary).has(placed_lid):
+				_failures.append("Pontianak lantern bait did not record cooldown for '%s'" % placed_lid)
+			placed_node.global_position = orig_ln_pos
+			player.set("hide_mode", orig_hm)
+			ponti.set("_has_investigate_pos", orig_inv_pos)
+			ponti.set("_investigating_lantern_id", orig_inv_lid)
+			(ponti.get("_lantern_bait_cooldowns") as Dictionary).clear()
 			(ponti as Node3D).global_position = orig_p_pos
 			ponti.set("is_active", orig_p_act)
+
+		# Safe-Haven Clutch Support: slowed downed bleedout + extended revive grace inside ward
+		var orig_life := int(player.get("life_state"))
+		var orig_bleed := float(player.get("_downed_bleedout"))
+		var orig_grace := float(player.get("_revive_grace_timer"))
+		var orig_revs := int(player.get("_revives_used_today"))
+		player.set("life_state", 1) # DOWNED
+		player.set("_downed_bleedout", 100.0)
+		var spec_ctrl = player.call("_spectate")
+		if spec_ctrl != null:
+			spec_ctrl.call("process_non_alive_state", 1.0)
+			var drained := 100.0 - float(player.get("_downed_bleedout"))
+			if drained >= 0.55:
+				_failures.append("Lantern ward did not slow downed bleedout (drained=%.2f in 1.0s)" % drained)
+		player.call("request_revive")
+		if float(player.get("_revive_grace_timer")) < 7.5:
+			_failures.append("Lantern ward revive grace too short: %.2fs (expected 8.0s)" % float(player.get("_revive_grace_timer")))
+
 		_main_inst.call("request_pickup_placed_lantern", placed_lid, player)
 		if not bool(player.get("has_flashlight")) or int(player.get("active_slot")) != 0 or not str(player.get("_placed_lantern_id")).is_empty():
 			_failures.append("Picking up placed lantern failed to restore owner's lantern and slot 0")
+
+		# Verify normal revive grace outside ward (5.0s)
+		player.set("flashlight_is_on", false)
+		player.set("life_state", 1)
+		player.call("request_revive")
+		if absf(float(player.get("_revive_grace_timer")) - 5.0) > 0.1:
+			_failures.append("Non-ward revive grace unexpected: %.2fs (expected 5.0s)" % float(player.get("_revive_grace_timer")))
+		player.set("life_state", orig_life)
+		player.set("_downed_bleedout", orig_bleed)
+		player.set("_revive_grace_timer", orig_grace)
+		player.set("_revives_used_today", orig_revs)
 	if par_ctrl != null:
 		par_ctrl.set("_ward_visual_alpha", 0.0)
 

@@ -328,9 +328,11 @@ func update_pocong_gaze_lock(delta: float) -> void:
 			p.camera_3d.fov = p._base_camera_fov
 		if p.eyes and absf(p.eyes.rotation.z) > 0.0005:
 			p.eyes.rotation.z = lerpf(p.eyes.rotation.z, 0.0, clampf(delta * 10.0, 0.0, 1.0))
-		p._pocong_stare_intensity = move_toward(p._pocong_stare_intensity, 0.0, delta * 3.5)
+		var in_ward_calm: bool = p.is_in_lantern_sanity_ward()
+		var calm_rate: float = 6.3 if in_ward_calm else 3.5
+		p._pocong_stare_intensity = move_toward(p._pocong_stare_intensity, 0.0, delta * calm_rate)
 		set_dread_audio_active(false)
-		if p.is_in_lantern_sanity_ward() and p.sanity < p.MAX_SANITY:
+		if in_ward_calm and p.sanity < p.MAX_SANITY:
 			var regen: float = float(FLASHLIGHT_PROFILES.get_profile("lantern").get("ward_regen_rate", 3.5))
 			p.sanity = minf(p.MAX_SANITY, p.sanity + regen * delta)
 		update_sanity_overlay(delta)

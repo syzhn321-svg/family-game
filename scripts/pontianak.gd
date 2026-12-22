@@ -128,6 +128,11 @@ var relocate_count: int = 0
 
 var _flinch_timer: float = 0.0
 var _flinch_cooldown: float = 0.0
+const LANTERN_BAIT_SIGHT_RANGE: float = 16.0
+const LANTERN_BAIT_INSPECT_DURATION: float = 3.2
+const LANTERN_BAIT_COOLDOWN: float = 22.0
+var _lantern_bait_cooldowns: Dictionary = {}
+var _investigating_lantern_id: String = ""
 const UV_TRAIL_POOL_SIZE: int = 16
 const UV_TRAIL_STEP_DIST: float = 2.4
 var _uv_trail_pool: Array[MeshInstance3D] = []
@@ -152,6 +157,9 @@ func set_active(active: bool) -> void:
 	is_active = active
 	visible = active
 	set_physics_process(active)
+	if not active:
+		_lantern_bait_cooldowns.clear()
+		_investigating_lantern_id = ""
 	if audio_player:
 		if active and not audio_player.playing:
 			audio_player.play()
@@ -163,6 +171,7 @@ func reset_to_roam() -> void:
 	_target_player = null
 	chase_target_peer_id = 0
 	_has_investigate_pos = false
+	_investigating_lantern_id = ""
 	_catch_cooldown = 2.0
 	_compromised_hiders.clear()
 	_flinch_timer = 0.0
@@ -191,6 +200,7 @@ func alert_to_noise(world_pos: Vector3, strength: float = 1.0) -> void:
 	if dist <= NOISE_HEAR_RANGE * clampf(strength, 0.5, 1.5):
 		_investigate_pos = world_pos
 		_has_investigate_pos = true
+		_investigating_lantern_id = ""
 		_wait_timer = 0.0
 
 
@@ -331,6 +341,7 @@ func _run_ai(delta: float) -> void:
 			_los_ramp_timer = 0.0
 		_target_player = seen_player
 		chase_target_peer_id = _resolve_player_peer_id(_target_player)
+		_investigating_lantern_id = ""
 		_lose_timer = LOSE_TARGET_TIME
 		_set_chasing(true)
 	elif is_chasing:
@@ -339,6 +350,36 @@ func _run_ai(delta: float) -> void:
 			_target_player = null
 			chase_target_peer_id = 0
 			_set_chasing(false)
+
+	# Placed Kerosene Lantern bait / curiosity when roaming
+	if not is_chasing and not _has_investigate_pos and seen_player == null:
+		var best_ln: Node3D = null
+		var best_lid := ""
+		var best_ld := INF
+		for ln in get_tree().get_nodes_in_group("placed_lantern"):
+			if not (ln is Node3D) or not is_instance_valid(ln):
+				continue
+			if not bool(ln.get("is_lit")):
+				continue
+			var lid := str(ln.get("lantern_id"))
+			if lid.is_empty():
+				lid = str(ln.name)
+			if float(_lantern_bait_cooldowns.get(lid, 0.0)) > _hover_time:
+				continue
+			var ln_pos := (ln as Node3D).global_position
+			var ld := global_position.distance_to(ln_pos)
+			if ld > LANTERN_BAIT_SIGHT_RANGE or ld >= best_ld:
+				continue
+			if _has_line_of_sight_to_point(ln_pos):
+				best_ld = ld
+				best_ln = ln as Node3D
+				best_lid = lid
+		if best_ln != null:
+			_set_investigate_target(best_ln.global_position, self_inside, open_portals)
+			if _has_investigate_pos:
+				_investigating_lantern_id = best_lid
+				_lantern_bait_cooldowns[best_lid] = _hover_time + LANTERN_BAIT_COOLDOWN
+				_wait_timer = 0.0
 
 	var move_target := global_position
 	var speed := ROAM_SPEED
@@ -403,10 +444,15 @@ func _run_ai(delta: float) -> void:
 	elif _has_investigate_pos:
 		move_target = _compute_nav_target(_investigate_pos, self_inside, open_portals, delta)
 		speed = ROAM_SPEED * 1.25
-		if Vector2(global_position.x - _investigate_pos.x, global_position.z - _investigate_pos.z).length() < 1.3:
+		var arrive_dist := 1.6 if not _investigating_lantern_id.is_empty() else 1.3
+		if Vector2(global_position.x - _investigate_pos.x, global_position.z - _investigate_pos.z).length() < arrive_dist:
 			_has_investigate_pos = false
 			_nav_path.clear()
-			_wait_timer = 1.5
+			if not _investigating_lantern_id.is_empty():
+				_wait_timer = LANTERN_BAIT_INSPECT_DURATION
+				_investigating_lantern_id = ""
+			else:
+				_wait_timer = 1.5
 	else:
 		if _wait_timer > 0.0:
 			_wait_timer -= delta
@@ -512,6 +558,7 @@ func _get_active_patrol_pool(self_inside: bool, open_portals: Array[Dictionary])
 
 
 func _set_investigate_target(target_pos: Vector3, self_inside: bool, open_portals: Array[Dictionary]) -> void:
+	_investigating_lantern_id = ""
 	if not self_inside and is_point_inside_house(target_pos) and open_portals.is_empty():
 		var best_out := EXTERIOR_PORTALS[0]["outside"] as Vector3
 		var best_d := INF
