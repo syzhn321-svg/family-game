@@ -419,6 +419,7 @@ func _ready() -> void:
 	_setup_default_values()
 	_apply_horror_ui_theme()
 	_setup_vhs_menu_chrome()
+	_sync_vhs_chrome_visibility(_is_mobile_platform())
 	
 	var net := get_node_or_null("/root/NetworkManager")
 	var skip_startup: bool = false
@@ -812,6 +813,137 @@ func _apply_mobile_ui_scaling() -> void:
 			desc_lbl.add_theme_font_size_override("font_size", 20)
 
 	_updater().style_update_modal(true)
+	_style_mobile_main_menu()
+	_sync_vhs_chrome_visibility(true)
+
+
+func _sync_vhs_chrome_visibility(is_mobile: bool) -> void:
+	var vhs := get_node_or_null("VHSChromeOverlay") as Control
+	if vhs:
+		vhs.visible = not is_mobile
+
+
+func _make_borderless_mobile_menu_btn(btn: Button, font_sz: int, min_h: int, is_hero: bool, is_disabled: bool = false) -> void:
+	if btn == null or not is_instance_valid(btn):
+		return
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.custom_minimum_size = Vector2(0, min_h)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", font_sz)
+
+	var sb_n := StyleBoxFlat.new()
+	sb_n.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	sb_n.set_border_width_all(0)
+	sb_n.set_corner_radius_all(0)
+	sb_n.content_margin_left = 18
+	sb_n.content_margin_right = 18
+	sb_n.content_margin_top = 10
+	sb_n.content_margin_bottom = 10
+
+	var sb_h := StyleBoxFlat.new()
+	sb_h.bg_color = Color(1.0, 1.0, 1.0, 0.08)
+	sb_h.set_border_width_all(0)
+	sb_h.border_width_left = 3
+	sb_h.border_color = Color(1.0, 1.0, 1.0, 0.88)
+	sb_h.set_corner_radius_all(0)
+	sb_h.content_margin_left = 18
+	sb_h.content_margin_right = 18
+	sb_h.content_margin_top = 10
+	sb_h.content_margin_bottom = 10
+
+	var sb_p := StyleBoxFlat.new()
+	sb_p.bg_color = Color(1.0, 1.0, 1.0, 0.16)
+	sb_p.set_border_width_all(0)
+	sb_p.border_width_left = 3
+	sb_p.border_color = Color(1.0, 1.0, 1.0, 1.0)
+	sb_p.set_corner_radius_all(0)
+	sb_p.content_margin_left = 18
+	sb_p.content_margin_right = 18
+	sb_p.content_margin_top = 10
+	sb_p.content_margin_bottom = 10
+
+	var sb_d := StyleBoxFlat.new()
+	sb_d.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	sb_d.set_border_width_all(0)
+	sb_d.set_corner_radius_all(0)
+	sb_d.content_margin_left = 18
+	sb_d.content_margin_right = 18
+	sb_d.content_margin_top = 10
+	sb_d.content_margin_bottom = 10
+
+	btn.add_theme_stylebox_override("normal", sb_n)
+	btn.add_theme_stylebox_override("hover", sb_h)
+	btn.add_theme_stylebox_override("pressed", sb_p)
+	btn.add_theme_stylebox_override("disabled", sb_d)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+	if is_hero:
+		btn.add_theme_color_override("font_color", Color(0.98, 0.98, 0.98, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
+		btn.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0, 1.0))
+	else:
+		btn.add_theme_color_override("font_color", Color(0.80, 0.80, 0.80, 0.94))
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
+		btn.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0, 1.0))
+
+	if is_disabled:
+		btn.disabled = true
+		btn.add_theme_color_override("font_disabled_color", Color(0.42, 0.42, 0.42, 0.62))
+
+
+func _style_mobile_main_menu() -> void:
+	var ver_badge := get_node_or_null("MobileHeader/HeaderHBox/MobileVersionBadge") as Label
+	if ver_badge:
+		ver_badge.text = CURRENT_GAME_VERSION
+		ver_badge.add_theme_font_size_override("font_size", 14)
+		ver_badge.add_theme_color_override("font_color", Color(0.58, 0.58, 0.58, 0.68))
+
+	var story_brief := get_node_or_null("MobileMainLayout/SplitHBox/LeftDossier/MobileStoryBrief") as Control
+	if story_brief:
+		story_brief.visible = false
+
+	var split_hbox := get_node_or_null("MobileMainLayout/SplitHBox") as HBoxContainer
+	if split_hbox:
+		split_hbox.custom_minimum_size = Vector2(960, 420)
+		split_hbox.add_theme_constant_override("separation", 64)
+
+	var left_dossier := get_node_or_null("MobileMainLayout/SplitHBox/LeftDossier") as VBoxContainer
+	if left_dossier:
+		left_dossier.custom_minimum_size = Vector2(440, 0)
+		left_dossier.add_theme_constant_override("separation", 8)
+
+	var mobile_title := get_node_or_null("MobileMainLayout/SplitHBox/LeftDossier/MobileTitleBox/MobileTitle") as Label
+	if mobile_title:
+		mobile_title.add_theme_font_size_override("font_size", 74)
+		mobile_title.add_theme_color_override("font_color", Color(0.97, 0.97, 0.97, 1.0))
+
+	var mobile_sub := get_node_or_null("MobileMainLayout/SplitHBox/LeftDossier/MobileTitleBox/MobileSubtitle") as Label
+	if mobile_sub:
+		mobile_sub.text = "CO-OP SURVIVAL ESCAPE"
+		mobile_sub.add_theme_font_size_override("font_size", 16)
+		mobile_sub.add_theme_color_override("font_color", Color(0.64, 0.64, 0.64, 0.80))
+
+	var right_actions := get_node_or_null("MobileMainLayout/SplitHBox/RightActions") as VBoxContainer
+	if right_actions:
+		right_actions.custom_minimum_size = Vector2(420, 0)
+		right_actions.add_theme_constant_override("separation", 8)
+
+	if mobile_multiplayer_button:
+		mobile_multiplayer_button.text = "MULTIPLAYER"
+		_make_borderless_mobile_menu_btn(mobile_multiplayer_button, 30, 74, true, false)
+
+	if mobile_campaign_button:
+		mobile_campaign_button.text = "CAMPAIGN (COMING SOON)"
+		_make_borderless_mobile_menu_btn(mobile_campaign_button, 20, 62, false, true)
+
+	var mob_custom_btn := get_node_or_null("MobileMainLayout/SplitHBox/RightActions/MobileCustomizeButton") as Button
+	if mob_custom_btn:
+		mob_custom_btn.text = "CUSTOMIZE"
+		_make_borderless_mobile_menu_btn(mob_custom_btn, 26, 68, false, false)
+
+	if mobile_options_button:
+		mobile_options_button.text = "OPTIONS"
+		_make_borderless_mobile_menu_btn(mobile_options_button, 26, 68, false, false)
 
 
 func _on_mobile_back_pressed() -> void:
@@ -850,6 +982,7 @@ func _is_mobile_platform() -> bool:
 
 func _update_subpanel_layout() -> void:
 	var is_mobile := _is_mobile_platform()
+	_sync_vhs_chrome_visibility(is_mobile)
 	if center_container:
 		center_container.visible = true
 	if mobile_main_layout:
@@ -910,9 +1043,11 @@ func _hide_all_panels() -> void:
 func _show_main_buttons() -> void:
 	_hide_all_panels()
 	var is_mobile := _is_mobile_platform()
+	_sync_vhs_chrome_visibility(is_mobile)
 	
 	if is_mobile:
-		# --- Mobile Presentation: Ergonomic Split Thumb Layout ---
+		# --- Mobile Presentation: Clean Borderless Typographic Layout ---
+		_style_mobile_main_menu()
 		if center_container:
 			center_container.visible = false
 		if mobile_main_layout:
