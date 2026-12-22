@@ -98,15 +98,31 @@ var _last_chase_los_time: float = -99.0
 var _last_seen_player_time: Dictionary = {}
 var _was_hiding_prev: Dictionary = {}
 
+const INDOOR_GRID_MIN_X: float = -7.0
+const INDOOR_GRID_MAX_X: float = 40.0
+const INDOOR_GRID_MIN_Z: float = -15.0
+const INDOOR_GRID_MAX_Z: float = 23.0
+const INDOOR_GRID_CELL: float = 0.40
+const INDOOR_BAKE_RADIUS: float = 0.30
+
 var _astar: AStar3D = null
+var _indoor_grid: AStarGrid2D = null
+var _indoor_grid_baked: bool = false
+var _indoor_walkable_count: int = 0
+var _unlocked_int_door_rids: Array[RID] = []
 var _nav_path: PackedVector3Array = PackedVector3Array()
 var _nav_path_idx: int = 0
+var _nav_using_indoor: bool = false
 var _nav_repath_timer: float = 0.0
 var _nav_last_goal: Vector3 = Vector3.INF
 var _portal_edge_ids: Dictionary = {}
+var _smooth_move_dir: Vector3 = Vector3.ZERO
+var _steer_bias_side: float = 1.0
+var _steer_bias_timer: float = 0.0
 var _stuck_timer: float = 0.0
 var _stuck_anchor: Vector3 = Vector3.ZERO
 var _stuck_sidestep_dir: float = 1.0
+var relocate_count: int = 0
 
 
 func _ready() -> void:
@@ -143,6 +159,8 @@ func reset_to_roam() -> void:
 	_nav_path.clear()
 	_nav_path_idx = 0
 	_nav_repath_timer = 0.0
+	_smooth_move_dir = Vector3.ZERO
+	_steer_bias_timer = 0.0
 	_stuck_timer = 0.0
 	_set_chasing(false)
 	if not WAYPOINTS.is_empty():
@@ -202,7 +220,8 @@ func _run_ai(delta: float) -> void:
 	_nav_repath_timer = maxf(0.0, _nav_repath_timer - delta)
 	var players := get_tree().get_nodes_in_group("players")
 	if players.is_empty():
-		var p_root := get_tree().current_scene.get_node_or_null("Players")
+		var world_root := _get_world_root()
+		var p_root := world_root.get_node_or_null("Players") if world_root else null
 		if p_root:
 			for c in p_root.get_children():
 				if c is Node3D:
@@ -373,11 +392,12 @@ func _run_ai(delta: float) -> void:
 	var to_target := move_target - global_position
 	to_target.y = 0.0
 	if speed > 0.05 and to_target.length_squared() > 0.001:
-		var dir := _steer_around_obstacles(to_target.normalized())
+		var dir := _steer_around_obstacles(to_target.normalized(), delta)
 		var target_yaw := atan2(-dir.x, -dir.z)
 		rotation.y = lerp_angle(rotation.y, target_yaw, delta * (9.0 if is_chasing else 4.5))
 		velocity = dir * speed
 	else:
+		_smooth_move_dir = Vector3.ZERO
 		velocity = Vector3.ZERO
 
 	# Keep floating smoothly at ground/floor level
@@ -390,14 +410,22 @@ func _run_ai(delta: float) -> void:
 			_stuck_timer = 0.0
 		else:
 			_stuck_timer += delta
-			if _stuck_timer >= 1.2:
+			if _stuck_timer >= 1.4:
 				_nav_repath_timer = 0.0
 				_nav_path.clear()
 				_stuck_sidestep_dir = -_stuck_sidestep_dir
 				if self_inside:
 					_push_open_nearby_interior_doors()
-			if _stuck_timer >= 3.2:
+			if _stuck_timer >= 3.5:
 				_relocate_if_stuck(self_inside)
+
+
+func _get_world_root() -> Node:
+	if is_inside_tree():
+		var cs := get_tree().current_scene
+		if cs != null:
+			return cs
+	return get_parent()
 
 
 func is_point_inside_house(pos: Vector3) -> bool:
@@ -410,7 +438,7 @@ func is_point_inside_house(pos: Vector3) -> bool:
 
 func get_open_exterior_portals() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var scene := get_tree().current_scene if is_inside_tree() else null
+	var scene := _get_world_root()
 	if scene == null:
 		return result
 	var doors_root := scene.get_node_or_null("HouseDoors")
@@ -496,8 +524,33 @@ func _route_across_portals(goal: Vector3, self_inside: bool, open_portals: Array
 	return wp_exit
 
 
+func _refresh_unlocked_interior_door_rids() -> void:
+	_unlocked_int_door_rids.clear()
+	var scene := _get_world_root()
+	if scene == null:
+		return
+	var doors_root := scene.get_node_or_null("HouseDoors")
+	if doors_root == null:
+		return
+	for grp in doors_root.get_children():
+		if not str(grp.name).begins_with("Int_"):
+			continue
+		for leaf in grp.get_children():
+			if leaf is CollisionObject3D and leaf.has_method("open_for_enemy") and not bool(leaf.get("is_locked")):
+				_unlocked_int_door_rids.append((leaf as CollisionObject3D).get_rid())
+
+
+func _collect_nav_ignore_rids() -> Array[RID]:
+	var ex := _collect_player_rids()
+	if _unlocked_int_door_rids.is_empty() and is_inside_tree():
+		_refresh_unlocked_interior_door_rids()
+	for rid: RID in _unlocked_int_door_rids:
+		ex.append(rid)
+	return ex
+
+
 func _push_open_nearby_interior_doors() -> void:
-	var scene := get_tree().current_scene if is_inside_tree() else null
+	var scene := _get_world_root()
 	if scene == null:
 		return
 	var doors_root := scene.get_node_or_null("HouseDoors")
@@ -509,8 +562,9 @@ func _push_open_nearby_interior_doors() -> void:
 		for leaf in grp.get_children():
 			if leaf is Node3D and leaf.has_method("open_for_enemy"):
 				if not bool(leaf.get("is_locked")) and not bool(leaf.get("is_open")):
-					var leaf_pos := (leaf as Node3D).global_position
-					if Vector2(global_position.x - leaf_pos.x, global_position.z - leaf_pos.z).length() <= 2.15:
+					var dw: float = float(leaf.get("door_width")) if leaf.get("door_width") != null else 0.0
+					var leaf_center := (leaf as Node3D).to_global(Vector3(dw * 0.5, 0.0, 0.0))
+					if Vector2(global_position.x - leaf_center.x, global_position.z - leaf_center.z).length() <= 2.65:
 						leaf.open_for_enemy()
 
 
@@ -610,6 +664,127 @@ func _sync_portal_edges(open_portals: Array[Dictionary]) -> void:
 			_astar.disconnect_points(pair.x, pair.y, true)
 
 
+func _world_to_grid_cell(pos: Vector3) -> Vector2i:
+	var gx := int(floorf((pos.x - INDOOR_GRID_MIN_X) / INDOOR_GRID_CELL))
+	var gz := int(floorf((pos.z - INDOOR_GRID_MIN_Z) / INDOOR_GRID_CELL))
+	if _indoor_grid != null:
+		gx = clampi(gx, 0, _indoor_grid.region.size.x - 1)
+		gz = clampi(gz, 0, _indoor_grid.region.size.y - 1)
+	return Vector2i(gx, gz)
+
+
+func _grid_cell_to_world(cell: Vector2i) -> Vector3:
+	return Vector3(
+		INDOOR_GRID_MIN_X + (float(cell.x) + 0.5) * INDOOR_GRID_CELL,
+		0.2,
+		INDOOR_GRID_MIN_Z + (float(cell.y) + 0.5) * INDOOR_GRID_CELL
+	)
+
+
+func _find_nearest_walkable_cell(pos: Vector3, max_radius: int = 8) -> Vector2i:
+	if _indoor_grid == null:
+		return Vector2i(-1, -1)
+	var base := _world_to_grid_cell(pos)
+	if not _indoor_grid.is_point_solid(base):
+		return base
+	var w := _indoor_grid.region.size.x
+	var h := _indoor_grid.region.size.y
+	var best_cell := Vector2i(-1, -1)
+	var best_d2 := INF
+	for r: int in range(1, max_radius + 1):
+		for dx: int in range(-r, r + 1):
+			for dz: int in range(-r, r + 1):
+				if absi(dx) != r and absi(dz) != r:
+					continue
+				var cx := base.x + dx
+				var cz := base.y + dz
+				if cx < 0 or cx >= w or cz < 0 or cz >= h:
+					continue
+				var c := Vector2i(cx, cz)
+				if not _indoor_grid.is_point_solid(c):
+					var d2 := float(dx * dx + dz * dz)
+					if d2 < best_d2:
+						best_d2 = d2
+						best_cell = c
+		if best_cell.x >= 0:
+			return best_cell
+	return best_cell
+
+
+func _ensure_indoor_grid_baked() -> void:
+	if _indoor_grid_baked or not is_inside_tree():
+		return
+	_indoor_grid_baked = true
+	_indoor_walkable_count = 0
+	_refresh_unlocked_interior_door_rids()
+
+	var cols := int(ceilf((INDOOR_GRID_MAX_X - INDOOR_GRID_MIN_X) / INDOOR_GRID_CELL))
+	var rows := int(ceilf((INDOOR_GRID_MAX_Z - INDOOR_GRID_MIN_Z) / INDOOR_GRID_CELL))
+	_indoor_grid = AStarGrid2D.new()
+	_indoor_grid.region = Rect2i(0, 0, cols, rows)
+	_indoor_grid.cell_size = Vector2(INDOOR_GRID_CELL, INDOOR_GRID_CELL)
+	_indoor_grid.offset = Vector2(INDOOR_GRID_MIN_X + INDOOR_GRID_CELL * 0.5, INDOOR_GRID_MIN_Z + INDOOR_GRID_CELL * 0.5)
+	_indoor_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_indoor_grid.update()
+
+	var space := get_world_3d().direct_space_state
+	var player_rids := _collect_player_rids()
+	var nav_ignore := _collect_nav_ignore_rids()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = INDOOR_BAKE_RADIUS
+	cyl.height = 1.40
+	var shape_q := PhysicsShapeQueryParameters3D.new()
+	shape_q.shape = cyl
+	shape_q.collision_mask = 1
+	shape_q.exclude = nav_ignore
+
+	for gx: int in range(cols):
+		for gz: int in range(rows):
+			var cell := Vector2i(gx, gz)
+			var world_pt := _grid_cell_to_world(cell)
+			if not is_point_inside_house(world_pt):
+				_indoor_grid.set_point_solid(cell, true)
+				continue
+			var floor_q := PhysicsRayQueryParameters3D.create(
+				Vector3(world_pt.x, 0.65, world_pt.z),
+				Vector3(world_pt.x, -0.35, world_pt.z),
+				1
+			)
+			floor_q.exclude = player_rids
+			var floor_hit := space.intersect_ray(floor_q)
+			if floor_hit.is_empty():
+				_indoor_grid.set_point_solid(cell, true)
+				continue
+			var fy := (floor_hit["position"] as Vector3).y
+			if fy < -0.15 or fy > 0.35:
+				_indoor_grid.set_point_solid(cell, true)
+				continue
+			shape_q.transform = Transform3D(Basis.IDENTITY, Vector3(world_pt.x, 0.95, world_pt.z))
+			var hits := space.intersect_shape(shape_q, 1)
+			if not hits.is_empty():
+				_indoor_grid.set_point_solid(cell, true)
+			else:
+				_indoor_grid.set_point_solid(cell, false)
+				_indoor_walkable_count += 1
+
+	# Bias paths toward corridor and doorway centers by increasing weight on wall-adjacent cells
+	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for gx: int in range(cols):
+		for gz: int in range(rows):
+			var cell := Vector2i(gx, gz)
+			if _indoor_grid.is_point_solid(cell):
+				continue
+			var near_wall := false
+			for d: Vector2i in dirs:
+				var nx := gx + d.x
+				var nz := gz + d.y
+				if nx < 0 or nx >= cols or nz < 0 or nz >= rows or _indoor_grid.is_point_solid(Vector2i(nx, nz)):
+					near_wall = true
+					break
+			if near_wall:
+				_indoor_grid.set_point_weight_scale(cell, 2.2)
+
+
 func _compute_nav_target(goal: Vector3, self_inside: bool, open_portals: Array[Dictionary], _delta: float) -> Vector3:
 	if _astar == null:
 		return _route_across_portals(goal, self_inside, open_portals)
@@ -618,24 +793,92 @@ func _compute_nav_target(goal: Vector3, self_inside: bool, open_portals: Array[D
 	var effective_goal := goal
 	var effective_inside := goal_inside
 
-	if self_inside != goal_inside and open_portals.is_empty():
-		var best_edge_pt := (EXTERIOR_PORTALS[0]["inside"] if self_inside else EXTERIOR_PORTALS[0]["outside"]) as Vector3
-		var best_d := INF
-		for p_info: Dictionary in EXTERIOR_PORTALS:
-			var pt := (p_info["inside"] if self_inside else p_info["outside"]) as Vector3
-			var d := pt.distance_to(goal)
-			if d < best_d:
-				best_d = d
-				best_edge_pt = pt
-		effective_goal = best_edge_pt
-		effective_inside = self_inside
+	if self_inside != goal_inside:
+		if open_portals.is_empty():
+			var best_edge_pt := (EXTERIOR_PORTALS[0]["inside"] if self_inside else EXTERIOR_PORTALS[0]["outside"]) as Vector3
+			var best_d := INF
+			for p_info: Dictionary in EXTERIOR_PORTALS:
+				var pt := (p_info["inside"] if self_inside else p_info["outside"]) as Vector3
+				var d := pt.distance_to(goal)
+				if d < best_d:
+					best_d = d
+					best_edge_pt = pt
+			effective_goal = best_edge_pt
+			effective_inside = self_inside
+		else:
+			var chosen := open_portals[0]
+			var min_cost := INF
+			for p_info: Dictionary in open_portals:
+				var entry_pt := (p_info["inside"] if self_inside else p_info["outside"]) as Vector3
+				var exit_pt := (p_info["outside"] if self_inside else p_info["inside"]) as Vector3
+				var cost := global_position.distance_to(entry_pt) + exit_pt.distance_to(goal)
+				if cost < min_cost:
+					min_cost = cost
+					chosen = p_info
+			var wp_entry := (chosen["inside"] if self_inside else chosen["outside"]) as Vector3
+			var wp_exit := (chosen["outside"] if self_inside else chosen["inside"]) as Vector3
+			if Vector2(global_position.x - wp_entry.x, global_position.z - wp_entry.z).length() > 1.05:
+				effective_goal = wp_entry
+				effective_inside = self_inside
+			else:
+				_nav_path.clear()
+				return wp_exit
 
 	if self_inside == effective_inside and _has_clear_walk_segment(global_position, effective_goal):
 		_nav_path.clear()
 		return effective_goal
 
-	var need_repath := _nav_path.is_empty() or _nav_repath_timer <= 0.0 or _nav_last_goal.distance_to(effective_goal) > 1.5
+	if self_inside and effective_inside:
+		_ensure_indoor_grid_baked()
+		if _indoor_grid != null:
+			var need_grid_repath := (not _nav_using_indoor) or _nav_path.is_empty() or _nav_repath_timer <= 0.0 or _nav_last_goal.distance_to(effective_goal) > 1.0
+			if need_grid_repath:
+				_nav_using_indoor = true
+				var start_cell := _find_nearest_walkable_cell(global_position)
+				var end_cell := _find_nearest_walkable_cell(effective_goal)
+				_nav_path = PackedVector3Array()
+				if start_cell.x >= 0 and end_cell.x >= 0:
+					var cell_path: PackedVector2Array = _indoor_grid.get_point_path(start_cell, end_cell)
+					for pt2: Vector2 in cell_path:
+						_nav_path.append(Vector3(pt2.x, 0.2, pt2.y))
+				_nav_path_idx = 0
+				_nav_repath_timer = 0.28
+				_nav_last_goal = effective_goal
+				while _nav_path_idx < _nav_path.size():
+					var cur_pt := _nav_path[_nav_path_idx]
+					var flat_cur := Vector2(cur_pt.x - global_position.x, cur_pt.z - global_position.z)
+					if flat_cur.length() < 0.45:
+						_nav_path_idx += 1
+						continue
+					if _nav_path_idx + 1 < _nav_path.size():
+						var nxt_pt := _nav_path[_nav_path_idx + 1]
+						var to_next := Vector2(nxt_pt.x - cur_pt.x, nxt_pt.z - cur_pt.z)
+						if to_next.dot(flat_cur) < 0.0:
+							_nav_path_idx += 1
+							continue
+					break
+
+			while _nav_path_idx < _nav_path.size():
+				var pt := _nav_path[_nav_path_idx]
+				if Vector2(global_position.x - pt.x, global_position.z - pt.z).length() < 0.55:
+					_nav_path_idx += 1
+				else:
+					break
+
+			# String-pulling lookahead to walk smoothly through open doorways and wide rooms
+			var max_look := mini(_nav_path_idx + 6, _nav_path.size() - 1)
+			for look_i: int in range(max_look, _nav_path_idx, -1):
+				if _has_clear_walk_segment(global_position, _nav_path[look_i]):
+					_nav_path_idx = look_i
+					break
+
+			if _nav_path_idx < _nav_path.size():
+				return _nav_path[_nav_path_idx]
+			return effective_goal
+
+	var need_repath := _nav_using_indoor or _nav_path.is_empty() or _nav_repath_timer <= 0.0 or _nav_last_goal.distance_to(effective_goal) > 1.5
 	if need_repath:
+		_nav_using_indoor = false
 		var start_id := _find_best_graph_node(global_position, self_inside)
 		var end_id := _find_best_graph_node(effective_goal, effective_inside)
 		if start_id >= 0 and end_id >= 0:
@@ -706,10 +949,10 @@ func _has_clear_walk_segment(from_pos: Vector3, to_pos: Vector3) -> bool:
 	if flat_dist < 0.2:
 		return true
 	var space := get_world_3d().direct_space_state
-	var ex := _collect_player_rids()
+	var ex := _collect_nav_ignore_rids()
 	var dir_x := (to_pos.x - from_pos.x) / flat_dist
 	var dir_z := (to_pos.z - from_pos.z) / flat_dist
-	var side := Vector3(-dir_z, 0.0, dir_x) * 0.30
+	var side := Vector3(-dir_z, 0.0, dir_x) * 0.26
 	for off: Vector3 in [Vector3.ZERO, side, -side]:
 		var p_from := Vector3(from_pos.x + off.x, 0.85, from_pos.z + off.z)
 		var p_to := Vector3(to_pos.x + off.x, 0.85, to_pos.z + off.z)
@@ -720,31 +963,89 @@ func _has_clear_walk_segment(from_pos: Vector3, to_pos: Vector3) -> bool:
 	return true
 
 
-func _steer_around_obstacles(desired_dir: Vector3) -> Vector3:
+func _steer_around_obstacles(desired_dir: Vector3, delta: float = 0.016) -> Vector3:
 	if not is_inside_tree():
 		return desired_dir
+	_steer_bias_timer = maxf(0.0, _steer_bias_timer - delta)
 	var space := get_world_3d().direct_space_state
-	var ex := _collect_player_rids()
+	var ex := _collect_nav_ignore_rids()
 	var origin := Vector3(global_position.x, 0.85, global_position.z)
-	var probe_len := 1.25
+	var center_len := 0.78
+	var side_len := 0.60
+	var right := Vector3(-desired_dir.z, 0.0, desired_dir.x) * 0.22
 
-	var center_q := PhysicsRayQueryParameters3D.create(origin, origin + desired_dir * probe_len, 1)
-	center_q.exclude = ex
-	if space.intersect_ray(center_q).is_empty():
-		return desired_dir
+	var blocked := false
+	var c_q := PhysicsRayQueryParameters3D.create(origin, origin + desired_dir * center_len, 1)
+	c_q.exclude = ex
+	if not space.intersect_ray(c_q).is_empty():
+		blocked = true
+	else:
+		for off: Vector3 in [right, -right]:
+			var s_q := PhysicsRayQueryParameters3D.create(origin + off, origin + off + desired_dir * side_len, 1)
+			s_q.exclude = ex
+			if not space.intersect_ray(s_q).is_empty():
+				blocked = true
+				break
 
-	var s := _stuck_sidestep_dir
-	var angles: Array[float] = [32.0 * s, -32.0 * s, 64.0 * s, -64.0 * s, 90.0 * s, -90.0 * s]
-	for deg: float in angles:
-		var cand := desired_dir.rotated(Vector3.UP, deg_to_rad(deg)).normalized()
-		var q := PhysicsRayQueryParameters3D.create(origin, origin + cand * probe_len, 1)
-		q.exclude = ex
-		if space.intersect_ray(q).is_empty():
-			return cand
-	return desired_dir
+	var chosen := desired_dir
+	if blocked:
+		var s := _steer_bias_side
+		var angles: Array[float] = [24.0 * s, 48.0 * s, 72.0 * s, -24.0 * s, -48.0 * s, -72.0 * s]
+		for deg: float in angles:
+			var cand := desired_dir.rotated(Vector3.UP, deg_to_rad(deg)).normalized()
+			var q := PhysicsRayQueryParameters3D.create(origin, origin + cand * center_len, 1)
+			q.exclude = ex
+			if space.intersect_ray(q).is_empty():
+				chosen = cand
+				_steer_bias_side = 1.0 if deg >= 0.0 else -1.0
+				_steer_bias_timer = 0.45
+				break
+
+	if _smooth_move_dir.length_squared() < 0.001:
+		_smooth_move_dir = chosen
+	else:
+		_smooth_move_dir = _smooth_move_dir.lerp(chosen, clampf(delta * 11.0, 0.0, 1.0)).normalized()
+	return _smooth_move_dir
+
+
+func step_nav_chase_sim(goal_pos: Vector3, dt: float) -> void:
+	_nav_repath_timer = maxf(0.0, _nav_repath_timer - dt)
+	_ensure_indoor_grid_baked()
+	var self_inside := is_point_inside_house(global_position)
+	var open_portals := get_open_exterior_portals()
+	_sync_portal_edges(open_portals)
+	if self_inside:
+		_push_open_nearby_interior_doors()
+	var move_target := _compute_nav_target(goal_pos, self_inside, open_portals, dt)
+	var to_target := move_target - global_position
+	to_target.y = 0.0
+	if to_target.length_squared() > 0.001:
+		var dir := _steer_around_obstacles(to_target.normalized(), dt)
+		var target_yaw := atan2(-dir.x, -dir.z)
+		rotation.y = lerp_angle(rotation.y, target_yaw, dt * 9.0)
+		velocity = dir * CHASE_SPEED
+	else:
+		_smooth_move_dir = Vector3.ZERO
+		velocity = Vector3.ZERO
+	velocity.y = 0.0
+	move_and_slide()
+	if Vector2(global_position.x - _stuck_anchor.x, global_position.z - _stuck_anchor.z).length() >= 0.35:
+		_stuck_anchor = global_position
+		_stuck_timer = 0.0
+	else:
+		_stuck_timer += dt
+		if _stuck_timer >= 1.4:
+			_nav_repath_timer = 0.0
+			_nav_path.clear()
+			_stuck_sidestep_dir = -_stuck_sidestep_dir
+			if self_inside:
+				_push_open_nearby_interior_doors()
+		if _stuck_timer >= 3.5:
+			_relocate_if_stuck(self_inside)
 
 
 func _relocate_if_stuck(self_inside: bool) -> void:
+	relocate_count += 1
 	_stuck_timer = 0.0
 	_nav_path.clear()
 	_nav_repath_timer = 0.0
@@ -752,9 +1053,14 @@ func _relocate_if_stuck(self_inside: bool) -> void:
 		var pool := _get_active_patrol_pool(self_inside, get_open_exterior_portals())
 		if not pool.is_empty():
 			_waypoint_idx = (_waypoint_idx + 1) % pool.size()
-	var safe_id := _find_best_graph_node(global_position, self_inside)
-	if safe_id >= 0 and _astar != null:
-		global_position = _astar.get_point_position(safe_id)
+	if self_inside and _indoor_grid_baked and _indoor_grid != null:
+		var safe_cell := _find_nearest_walkable_cell(global_position)
+		if safe_cell.x >= 0:
+			global_position = _grid_cell_to_world(safe_cell)
+	else:
+		var safe_id := _find_best_graph_node(global_position, self_inside)
+		if safe_id >= 0 and _astar != null:
+			global_position = _astar.get_point_position(safe_id)
 	_stuck_anchor = global_position
 
 
@@ -795,7 +1101,7 @@ func _has_line_of_sight(target: Node3D) -> bool:
 		ex.append((target as CollisionObject3D).get_rid())
 	var from := global_position + Vector3(0.0, 1.50, 0.0)
 	var tgt_heights: Array[float] = [1.52, 1.12]
-	if int(target.get("hide_mode")) == 3 or bool(target.get("crouching")):
+	if (target.get("hide_mode") != null and int(target.get("hide_mode")) == 3) or (target.get("crouching") != null and bool(target.get("crouching"))):
 		tgt_heights.append(0.26)
 	for tgt_y: float in tgt_heights:
 		var to := target.global_position + Vector3(0.0, tgt_y, 0.0)

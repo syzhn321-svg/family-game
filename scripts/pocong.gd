@@ -46,7 +46,7 @@ const CORNER_BACK_MAX_DIST: float = 4.0
 const CORNER_RETRY_COOLDOWN: float = 6.0
 const CORNER_ANCHOR_MAX_DRIFT: float = 1.85
 const CORNER_PREWARM_WINDOW: float = 3.0
-const PONTIANAK_SAFE_DIST: float = 10.0
+const PONTIANAK_SAFE_DIST: float = 5.5
 
 const INDOOR_SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(-3.0, 0.2, -5.5),   # Room 1 Master Bedroom
@@ -55,9 +55,9 @@ const INDOOR_SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(7.0, 0.2, -6.5),    # Room 6 Living NW
 	Vector3(12.0, 0.2, 3.5),    # Room 6 Living Center
 	Vector3(6.5, 0.2, 11.2),    # Central Hallway
-	Vector3(21.5, 0.2, -6.5),   # Room 7 Guest Living
+	Vector3(23.0, 0.2, -5.5),   # Room 7 Guest Living
 	Vector3(31.5, 0.2, -6.5),   # Room 8 Guest Living
-	Vector3(32.5, 0.2, -13.0),  # Room 9 Guest Bay
+	Vector3(33.3, 0.2, -11.8),  # Room 9 Guest Bay
 	Vector3(24.5, 0.2, 2.0),    # Room 10 Dining Hall
 	Vector3(13.0, 0.2, 18.5),   # Room 12 Bedroom
 	Vector3(25.0, 0.2, 17.0),   # Room 15 Bedroom
@@ -79,9 +79,9 @@ const SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(7.0, 0.2, -6.5),
 	Vector3(12.0, 0.2, 3.5),
 	Vector3(6.5, 0.2, 11.2),
-	Vector3(21.5, 0.2, -6.5),
+	Vector3(23.0, 0.2, -5.5),
 	Vector3(31.5, 0.2, -6.5),
-	Vector3(32.5, 0.2, -13.0),
+	Vector3(33.3, 0.2, -11.8),
 	Vector3(24.5, 0.2, 2.0),
 	Vector3(13.0, 0.2, 18.5),
 	Vector3(25.0, 0.2, 17.0),
