@@ -762,7 +762,7 @@ func _apply_visibility_and_audio() -> void:
 			audio_player.stream = target_stream
 			if target_stream is AudioStreamWAV:
 				target_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		audio_player.volume_db = -3.0 if is_chasing else -16.0
+		audio_player.volume_db = -1.0 if is_chasing else -9.0
 		if not audio_player.playing:
 			audio_player.play()
 	else:
@@ -940,7 +940,7 @@ func _setup_audio() -> void:
 	audio_player.stream = sfx_hum
 	audio_player.unit_size = 5.5
 	audio_player.max_distance = 26.0
-	audio_player.volume_db = -14.0
+	audio_player.volume_db = -9.0
 	audio_player.position = Vector3(0.0, 1.5, 0.0)
 	add_child(audio_player)
 

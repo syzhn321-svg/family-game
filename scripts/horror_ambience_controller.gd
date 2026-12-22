@@ -7,10 +7,10 @@ extends Node3D
 const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 const ZONE_PEAK_DB := {
-	"outdoor": -15.0,
-	"indoor": -17.0,
-	"cellar": -14.0,
-	"attic": -16.0,
+	"outdoor": -9.0,
+	"indoor": -11.0,
+	"cellar": -8.5,
+	"attic": -10.0,
 }
 
 const ZONE_BASE_NAMES := {
@@ -46,6 +46,7 @@ var _cutoff_enemies: float = 20500.0
 
 var _was_pontianak_inside: bool = false
 var _stinger_cooldown: float = 0.0
+var _initialized_zone: bool = false
 
 
 static func classify_zone(pos: Vector3) -> String:
@@ -84,21 +85,21 @@ func _ready() -> void:
 	_oneshot_player = AudioStreamPlayer3D.new()
 	_oneshot_player.name = "AmbienceOneShot3D"
 	_oneshot_player.bus = amb_bus
-	_oneshot_player.unit_size = 5.0
-	_oneshot_player.max_distance = 24.0
-	_oneshot_player.volume_db = -10.0
+	_oneshot_player.unit_size = 9.0
+	_oneshot_player.max_distance = 28.0
+	_oneshot_player.volume_db = -2.0
 	add_child(_oneshot_player)
 
 	_stinger_player = AudioStreamPlayer.new()
 	_stinger_player.name = "TensionStingerPlayer"
 	_stinger_player.bus = AUDIO_BANK.resolve_bus(&"Enemies")
-	_stinger_player.volume_db = -8.0
+	_stinger_player.volume_db = -3.0
 	var stinger_stream: AudioStream = AUDIO_BANK.load_sound("sfx_stinger_breach", false)
 	if stinger_stream:
 		_stinger_player.stream = stinger_stream
 	add_child(_stinger_player)
 
-	_oneshot_timer = randf_range(15.0, 28.0)
+	_oneshot_timer = randf_range(7.0, 13.0)
 
 
 func _exit_tree() -> void:
@@ -150,7 +151,11 @@ func _process(delta: float) -> void:
 	var listen_pos := _get_listener_position(local_player)
 	var active_zone := classify_zone(listen_pos)
 
-	# 1. Smoothly crossfade the 4 ambient zone loops
+	# 1. Smoothly crossfade the 4 ambient zone loops (snap on first frame)
+	if not _initialized_zone:
+		_initialized_zone = true
+		for z_key in _zone_players.keys():
+			_zone_weights[z_key] = 1.0 if z_key == active_zone else 0.0
 	var fade_t := clampf(delta * 1.4, 0.0, 1.0)
 	for z_key in _zone_players.keys():
 		var target_w := 1.0 if z_key == active_zone else 0.0
@@ -159,7 +164,7 @@ func _process(delta: float) -> void:
 		_zone_weights[z_key] = cur_w
 		var pl := _zone_players[z_key] as AudioStreamPlayer
 		if pl and is_instance_valid(pl):
-			var peak_db := float(ZONE_PEAK_DB.get(z_key, -16.0))
+			var peak_db := float(ZONE_PEAK_DB.get(z_key, -10.0))
 			if cur_w <= 0.005:
 				pl.volume_db = -80.0
 			else:
@@ -205,7 +210,7 @@ func _process(delta: float) -> void:
 	if not intro_on and life_ok:
 		_oneshot_timer -= delta
 		if _oneshot_timer <= 0.0:
-			_oneshot_timer = randf_range(15.0, 28.0)
+			_oneshot_timer = randf_range(11.0, 20.0)
 			_play_zone_oneshot(active_zone, listen_pos)
 
 	# 4. Pontianak house breach detection -> tension stinger
@@ -235,12 +240,12 @@ func _play_zone_oneshot(zone: String, center_pos: Vector3) -> void:
 	if stream == null:
 		return
 	var angle := randf() * TAU
-	var dist := randf_range(5.0, 14.0)
+	var dist := randf_range(4.5, 10.5)
 	var y_off := 2.2 if zone == "attic" else (0.5 if zone == "cellar" else randf_range(0.6, 2.8))
 	_oneshot_player.global_position = center_pos + Vector3(cos(angle) * dist, y_off, sin(angle) * dist)
 	_oneshot_player.stream = stream
 	_oneshot_player.pitch_scale = randf_range(0.90, 1.12)
-	_oneshot_player.volume_db = randf_range(-14.0, -9.0)
+	_oneshot_player.volume_db = randf_range(-4.0, 0.0)
 	_oneshot_player.play()
 
 

@@ -667,6 +667,13 @@ func _check_horror_audio_system() -> void:
 		var st = ab_scr.call("load_sound", nm, true)
 		if st == null:
 			_failures.append("AudioBank failed to load looping sound: %s" % nm)
+		elif st is AudioStreamWAV:
+			var wav := st as AudioStreamWAV
+			var expected_frames: int = int(round(wav.get_length() * float(wav.mix_rate)))
+			if wav.loop_mode != AudioStreamWAV.LOOP_FORWARD:
+				_failures.append("Looping AudioStreamWAV '%s' missing LOOP_FORWARD" % nm)
+			elif expected_frames <= 0 or absi(wav.loop_end - expected_frames) > 16:
+				_failures.append("Looping AudioStreamWAV '%s' loop_end mismatch: got %d expected ~%d (len=%.3fs rate=%d fmt=%d)" % [nm, wav.loop_end, expected_frames, wav.get_length(), wav.mix_rate, wav.format])
 	var oneshot_names := [
 		"sfx_footstep_tile_1", "sfx_footstep_tile_2",
 		"sfx_footstep_wood_1", "sfx_footstep_wood_2",

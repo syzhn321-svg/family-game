@@ -7,11 +7,11 @@ extends RefCounted
 const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 const SURFACE_VOLUME_DB := {
-	"tile": 2.5,
-	"wood": 3.0,
-	"concrete": 2.0,
-	"gravel": 2.5,
-	"grass": -1.0,
+	"tile": 4.5,
+	"wood": 3.5,
+	"concrete": 4.0,
+	"gravel": 4.5,
+	"grass": 2.0,
 }
 
 var p: CharacterBody3D = null
@@ -86,7 +86,7 @@ func setup_players() -> void:
 	p.footstep_player_3d = AudioStreamPlayer3D.new()
 	p.footstep_player_3d.name = "FootstepPlayer3D"
 	p.footstep_player_3d.bus = sfx_bus
-	p.footstep_player_3d.unit_size = 5.0
+	p.footstep_player_3d.unit_size = 5.5
 	p.footstep_player_3d.max_distance = 20.0
 	p.footstep_player_3d.volume_db = +3.0
 	p.add_child(p.footstep_player_3d)

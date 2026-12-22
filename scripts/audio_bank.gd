@@ -34,12 +34,9 @@ static func load_sound(base_name: String, loop: bool = false) -> AudioStream:
 			var wav := stream as AudioStreamWAV
 			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			wav.loop_begin = 0
-			if wav.loop_end <= 0 and wav.data.size() > 0:
-				var bytes_per_sample := 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
-				var channels := 2 if wav.stereo else 1
-				var frame_bytes := bytes_per_sample * channels
-				if frame_bytes > 0:
-					wav.loop_end = wav.data.size() / frame_bytes
+			var expected_frames: int = int(round(wav.get_length() * float(wav.mix_rate)))
+			if expected_frames > 0:
+				wav.loop_end = expected_frames
 		elif "loop" in stream:
 			stream.set("loop", true)
 
