@@ -20,6 +20,7 @@ scratch/
 
 # Sensitive export keys/credentials (if any)
 *.keystore
+*.jks
 
 # System files
 .DS_Store
