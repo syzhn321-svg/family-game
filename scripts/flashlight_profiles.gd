@@ -40,7 +40,7 @@ const PROFILES := {
 		"has_secondary": true,
 		"secondary_mode": "hold",
 		"mobile_label": "BOOST",
-		"lobby_desc": "Long 18m beam. Hold secondary for High-Beam Overdrive that can briefly flinch the Pontianak. Refill with spare batteries.",
+		"lobby_desc": "Long 18m beam. Hold special action for High-Beam Overdrive that can briefly flinch the Pontianak. Refill with spare batteries.",
 	},
 	"crank": {
 		"display_name": "Hand-Crank",
@@ -57,7 +57,7 @@ const PROFILES := {
 		"has_secondary": true,
 		"secondary_mode": "hold",
 		"mobile_label": "CRANK",
-		"lobby_desc": "Hold secondary to wind infinite power and stabilize against haunt flicker. Makes loud cranking noise.",
+		"lobby_desc": "Hold special action to wind infinite power and stabilize against haunt flicker. Makes loud cranking noise.",
 	},
 	"lantern": {
 		"display_name": "Lantern",
@@ -76,7 +76,7 @@ const PROFILES := {
 		"has_secondary": true,
 		"secondary_mode": "tap",
 		"mobile_label": "PLACE",
-		"lobby_desc": "Warm 360 degree sanity ward for nearby teammates. Tap secondary to place on the floor. Easier to spot from afar.",
+		"lobby_desc": "Warm 360 degree sanity ward for nearby teammates. Trigger special action to place on the floor. Easier to spot from afar.",
 	},
 	"uv": {
 		"display_name": "UV Blacklight",
@@ -98,7 +98,7 @@ const PROFILES := {
 		"has_secondary": true,
 		"secondary_mode": "tap",
 		"mobile_label": "PULSE",
-		"lobby_desc": "Low-profile purple beam that resists Pocong gaze pull and reveals hidden trails and item residue. Tap secondary to pulse.",
+		"lobby_desc": "Low-profile purple beam that resists Pocong gaze pull and reveals hidden trails and item residue. Trigger special action to pulse.",
 	},
 }
 
@@ -137,31 +137,29 @@ static func is_draining_mode(mode: String) -> bool:
 
 static func get_tooltip_info(mode: String, is_touch: bool) -> Dictionary:
 	var light_action := "Tap LIGHT" if is_touch else "Left-Click or press [F]"
-	var crank_action := "Hold CRANK" if is_touch else "Hold [C] or [R]"
-	var boost_action := "Hold BOOST" if is_touch else "Hold [C] or [R]"
-	var place_action := "Tap PLACE" if is_touch else "Press [C] or [R]"
-	var pulse_action := "Tap PULSE" if is_touch else "Press [C] or [R]"
+	var hold_sec := "Hold LIGHT" if is_touch else "Hold Right-Click"
+	var tap_sec := "Hold LIGHT" if is_touch else "Right-Click"
 
 	match mode.to_lower():
 		"battery":
 			return {
 				"title": "BATTERY FLASHLIGHT",
-				"desc": "%s to toggle a focused 18m beam.\n%s for High-Beam Overdrive. Refill with spare batteries." % [light_action, boost_action],
+				"desc": "%s to toggle a focused 18m beam.\n%s for High-Beam Overdrive (can briefly flinch the Pontianak). Refill with spare batteries." % [light_action, hold_sec],
 			}
 		"crank":
 			return {
 				"title": "HAND-CRANK DYNAMO",
-				"desc": "%s to toggle light.\n%s to wind and recharge (makes loud noise, steadies flicker)." % [light_action, crank_action],
+				"desc": "%s to toggle light.\n%s to wind and recharge (makes loud noise, steadies haunt flicker)." % [light_action, hold_sec],
 			}
 		"lantern":
 			return {
 				"title": "KEROSENE LANTERN",
-				"desc": "%s for a 360 degree sanity ward with infinite fuel.\n%s to set it down as a lit camp light, easy to spot from afar." % [light_action, place_action],
+				"desc": "%s for a 360 degree sanity ward with infinite fuel.\n%s to place it on the floor as a lit camp light. Easier to spot from afar." % [light_action, tap_sec],
 			}
 		"uv":
 			return {
 				"title": "UV BLACKLIGHT",
-				"desc": "%s to shine ultraviolet light and reveal hidden traces.\n%s for a wide UV sweep pulse. Resists Pocong gaze pull." % [light_action, pulse_action],
+				"desc": "%s to shine ultraviolet light and reveal hidden trails and item residue.\n%s for a wide UV sweep pulse. Resists Pocong gaze pull." % [light_action, tap_sec],
 			}
 		_:
 			return {

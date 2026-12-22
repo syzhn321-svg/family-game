@@ -115,6 +115,7 @@ var voice_speaker: Node = null
 var touch_move_vector: Vector2 = Vector2.ZERO
 var touch_crouch_active: bool = false
 var touch_crank_held: bool = false
+var _rmb_secondary_held: bool = false
 var touch_interact_held: bool = false
 var is_pouring_petrol: bool = false
 var _pour_blend: float = 0.0
@@ -1801,6 +1802,15 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		if not event.pressed:
+			_rmb_secondary_held = false
+		elif Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED and not _is_mobile_profile() and flashlight_enabled_by_host and not is_tooltip_open and not is_lockpicking:
+			_rmb_secondary_held = true
+			_on_secondary_light_pressed()
+			get_viewport().set_input_as_handled()
+			return
+
 	if event is InputEventMouseButton and event.pressed and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if _use_carried_self_item():
@@ -2099,9 +2109,11 @@ func _physics_process(delta: float) -> void:
 	var is_paused: bool = is_lockpicking or is_tooltip_open or (mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open())
 
 	# Hand-crank flashlight 3-stage progression + Battery High-Beam Overdrive hold
+	if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED or is_paused or _is_mobile_profile():
+		_rmb_secondary_held = false
 	var wants_to_crank: bool = false
 	if is_multiplayer_authority() and not is_paused and is_flashlight_slot_active():
-		var sec_held: bool = Input.is_action_pressed("crank_flashlight") or touch_crank_held
+		var sec_held: bool = Input.is_action_pressed("crank_flashlight") or _rmb_secondary_held or touch_crank_held
 		is_high_beam = sec_held and flashlight_enabled_by_host and flashlight_mode == "battery" and flashlight_is_on and flashlight_battery > 1.0
 		wants_to_crank = sec_held \
 			and flashlight_enabled_by_host \

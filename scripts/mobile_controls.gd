@@ -73,6 +73,13 @@ var crouch_enabled: bool = false
 var is_more_options_expanded: bool = false
 var current_touch_size: String = "Normal"
 var is_touch_active: bool = false
+const FLASHLIGHT_HOLD_THRESHOLD: float = 0.24
+var _fl_down: bool = false
+var _fl_hold_time: float = 0.0
+var _fl_hold_triggered: bool = false
+var _fl_suppress_next_pressed: bool = false
+var _fl_last_is_on: bool = false
+
 var _external_interact_visible: bool = false
 var _external_drop_visible: bool = false
 var _external_use_item_visible: bool = false
@@ -107,6 +114,10 @@ func _ready() -> void:
 			flashlight_button.icon = fl_icon
 			flashlight_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			flashlight_button.expand_icon = true
+		if not flashlight_button.button_down.is_connected(_on_flashlight_button_down):
+			flashlight_button.button_down.connect(_on_flashlight_button_down)
+		if not flashlight_button.button_up.is_connected(_on_flashlight_button_up):
+			flashlight_button.button_up.connect(_on_flashlight_button_up)
 
 	if main_menu_button:
 		main_menu_button.text = "Main Menu"
@@ -159,12 +170,7 @@ func _check_platform_visibility() -> void:
 	if flashlight_button:
 		flashlight_button.visible = show_touch and has_light and light_enabled and (f_mode != "disabled")
 	if crank_button:
-		var prof: Dictionary = FLASHLIGHT_PROFILES.get_profile(f_mode)
-		var has_sec: bool = bool(prof.get("has_secondary", false))
-		crank_button.visible = show_unhidden_touch and has_light and light_enabled and has_sec and slot_is_light
-		var sec_label: String = str(prof.get("mobile_label", "CRANK"))
-		if not sec_label.is_empty() and crank_button.text != sec_label:
-			crank_button.text = sec_label
+		crank_button.visible = false
 
 	# Touch Controls Size options are only visible on mobile touch devices
 	if more_options_button:
@@ -659,6 +665,7 @@ func open_options_modal() -> void:
 	move_vector = Vector2.ZERO
 	move_vector_changed.emit(Vector2.ZERO)
 	_reset_joystick_visuals()
+	_cancel_flashlight_hold()
 	options_modal.visible = true
 	_apply_mobile_modal_typography()
 	_set_more_options_expanded(false)
@@ -1022,12 +1029,60 @@ func _on_use_item_button_pressed() -> void:
 	use_item_pressed.emit()
 
 
+func _process(delta: float) -> void:
+	if not _fl_down:
+		return
+	if is_menu_open() or not is_touch_active or flashlight_button == null or not flashlight_button.visible:
+		_cancel_flashlight_hold()
+		return
+	_fl_hold_time += delta
+	if not _fl_hold_triggered and _fl_hold_time >= FLASHLIGHT_HOLD_THRESHOLD:
+		var f_mode: String = str(player_ref.get("flashlight_mode")) if player_ref else ""
+		var prof: Dictionary = FLASHLIGHT_PROFILES.get_profile(f_mode)
+		var is_hiding_now: bool = (player_ref != null) and player_ref.has_method("is_under_bed_hiding") and bool(player_ref.is_under_bed_hiding())
+		if bool(prof.get("has_secondary", false)) and not is_hiding_now:
+			_fl_hold_triggered = true
+			_fl_suppress_next_pressed = true
+			if player_ref != null and bool(player_ref.get("has_flashlight")) and int(player_ref.get("active_slot")) != 0 and player_ref.has_method("select_slot"):
+				player_ref.select_slot(0)
+			crank_pressed.emit()
+			if str(prof.get("secondary_mode", "none")) == "hold":
+				crank_held.emit(true)
+			if flashlight_button:
+				flashlight_button.modulate = Color(0.82, 0.55, 1.0, 1.0) if f_mode == "uv" else Color(1.0, 0.88, 0.42, 1.0)
+
+
+func _on_flashlight_button_down() -> void:
+	_fl_down = true
+	_fl_hold_time = 0.0
+	_fl_hold_triggered = false
+	_fl_suppress_next_pressed = false
+
+
+func _on_flashlight_button_up() -> void:
+	if _fl_hold_triggered:
+		crank_held.emit(false)
+	_fl_down = false
+	_fl_hold_time = 0.0
+	_fl_hold_triggered = false
+	update_flashlight_ui(_fl_last_is_on)
+
+
+func _cancel_flashlight_hold() -> void:
+	_on_flashlight_button_up()
+	_fl_suppress_next_pressed = false
+
+
 func _on_flashlight_button_pressed() -> void:
+	if _fl_suppress_next_pressed:
+		_fl_suppress_next_pressed = false
+		return
 	flashlight_pressed.emit()
 
 
 func update_flashlight_ui(is_on: bool) -> void:
-	if flashlight_button:
+	_fl_last_is_on = is_on
+	if flashlight_button and not _fl_hold_triggered:
 		flashlight_button.modulate = Color(1.0, 0.95, 0.60, 1.0) if is_on else Color(0.85, 0.88, 0.95, 0.75)
 
 

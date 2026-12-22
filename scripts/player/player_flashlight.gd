@@ -202,7 +202,7 @@ func handle_secondary_pressed() -> void:
 		"crank":
 			pass
 		_:
-			p.show_hint_notice("Standard torch has unlimited power.")
+			pass
 
 
 func trigger_uv_sweep() -> void:

@@ -113,7 +113,7 @@ func show_flashlight_tooltip(mode: String) -> void:
 	if not is_touch:
 		p._queued_tooltip_pages.append({
 			"title": "FLASHLIGHT & INVENTORY CONTROLS",
-			"desc": "Left-Click or press [F] to toggle your light while holding it.\nPress [TAB] or [Q] to switch between your flashlight and inventory slot.",
+			"desc": "Left-Click or press [F] to toggle your light. Right-Click uses its special action.\nPress [TAB] or [Q] to switch between your flashlight and inventory slot.",
 			"page_tag": "2 / 2",
 		})
 

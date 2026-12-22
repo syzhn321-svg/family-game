@@ -534,10 +534,10 @@ func _check_mobile_view_mode() -> void:
 			var labels: Array[String] = []
 			_collect_label_texts(t_layer, labels)
 			var combined := "\n".join(labels)
-			for expected_txt in ["Tap anywhere to continue", "Tap LIGHT", "Hold CRANK"]:
+			for expected_txt in ["Tap anywhere to continue", "Tap LIGHT", "Hold LIGHT"]:
 				if not combined.contains(expected_txt):
 					_failures.append("Mobile crank tooltip missing expected text: '%s'" % expected_txt)
-			for forbidden_txt in ["[F]", "[SPACE]", "[ENTER]", "[TAB]", "[Q]", "Left-Click"]:
+			for forbidden_txt in ["[F]", "[SPACE]", "[ENTER]", "[TAB]", "[Q]", "Left-Click", "Right-Click"]:
 				if combined.contains(forbidden_txt):
 					_failures.append("Mobile tooltip leaked PC hint: '%s'" % forbidden_txt)
 
@@ -854,6 +854,62 @@ func _check_flashlight_roles() -> void:
 			_failures.append("UV reveal strength in front of cone should be > 0")
 		if float(player.call("get_uv_reveal_strength_at", behind)) > 0.01:
 			_failures.append("UV reveal strength behind cone should be 0")
+
+	# 6. Tooltip hints (PC Right-Click vs Mobile Tap/Hold LIGHT) + unified MobileControls tap/hold
+	for r_mode in ["battery", "crank", "lantern", "uv"]:
+		var pc_tip: Dictionary = prof_scr.call("get_tooltip_info", r_mode, false)
+		var pc_desc := str(pc_tip.get("desc", ""))
+		if not pc_desc.contains("Right-Click"):
+			_failures.append("PC tooltip for '%s' missing 'Right-Click'" % r_mode)
+		var mob_tip: Dictionary = prof_scr.call("get_tooltip_info", r_mode, true)
+		var mob_desc := str(mob_tip.get("desc", ""))
+		if not mob_desc.contains("Tap LIGHT") or not mob_desc.contains("Hold LIGHT"):
+			_failures.append("Mobile tooltip for '%s' missing 'Tap LIGHT'/'Hold LIGHT'" % r_mode)
+		for bad in ["Right-Click", "Left-Click", "[C]", "[R]"]:
+			if mob_desc.contains(bad):
+				_failures.append("Mobile tooltip for '%s' leaked PC hint '%s'" % [r_mode, bad])
+
+	var mc_ps := ResourceLoader.load("res://scenes/mobile_controls.tscn") as PackedScene
+	if mc_ps != null:
+		var mc := mc_ps.instantiate()
+		root.add_child(mc)
+		mc.set("is_touch_active", true)
+		mc.set("player_ref", player)
+		player.set("flashlight_mode", "crank")
+		player.set("has_flashlight", true)
+		player.set("active_slot", 0)
+		mc.call("_check_platform_visibility")
+		var cbtn := mc.get("crank_button") as Control
+		if cbtn != null and cbtn.visible:
+			_failures.append("MobileControls crank_button should remain hidden with unified Tap/Hold LIGHT button")
+		var ev := {"fl": 0, "sec": 0, "held_on": 0, "held_off": 0}
+		mc.connect("flashlight_pressed", func(): ev["fl"] = int(ev["fl"]) + 1)
+		mc.connect("crank_pressed", func(): ev["sec"] = int(ev["sec"]) + 1)
+		mc.connect("crank_held", func(active: bool):
+			if active:
+				ev["held_on"] = int(ev["held_on"]) + 1
+			else:
+				ev["held_off"] = int(ev["held_off"]) + 1
+		)
+		# Quick tap -> flashlight_pressed only
+		mc.call("_on_flashlight_button_down")
+		mc.call("_on_flashlight_button_up")
+		mc.call("_on_flashlight_button_pressed")
+		if int(ev["fl"]) != 1 or int(ev["sec"]) != 0 or int(ev["held_on"]) != 0:
+			_failures.append("MobileControls quick tap failed: %s" % str(ev))
+		# Hold >= threshold -> crank_pressed + crank_held(true/false), suppresses flashlight_pressed
+		mc.set("is_touch_active", true)
+		var fbtn := mc.get("flashlight_button") as Control
+		if fbtn:
+			fbtn.visible = true
+		mc.call("_on_flashlight_button_down")
+		mc.call("_process", 0.30)
+		mc.call("_on_flashlight_button_up")
+		mc.call("_on_flashlight_button_pressed")
+		if int(ev["fl"]) != 1 or int(ev["sec"]) != 1 or int(ev["held_on"]) != 1 or int(ev["held_off"]) != 1:
+			_failures.append("MobileControls hold-for-secondary failed: %s" % str(ev))
+		root.remove_child(mc)
+		mc.free()
 
 	# Restore player state
 	player.set("is_uv_sweeping", false)
