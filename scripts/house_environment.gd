@@ -152,6 +152,7 @@ func build(main_node: Node3D) -> void:
 	_attach_slice3_interactables(main_node)
 	var interior_furn := HOUSE_INTERIOR_FURNISHINGS_SCRIPT.new()
 	interior_furn.build(main_node)
+	interior_furn.free()
 
 
 func _attach_slice3_interactables(main_node: Node3D) -> void:
