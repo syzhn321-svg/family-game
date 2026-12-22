@@ -922,26 +922,31 @@ func _sync_state(pos: Vector3, yaw: float, chasing: bool, active: bool, manifest
 	_apply_visibility_and_audio()
 
 
+const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
+
 func _setup_audio() -> void:
-	sfx_hum = load("res://assets/audio/sfx_pontianak_hum.wav") as AudioStream
-	sfx_chase = load("res://assets/audio/sfx_pontianak_chase.wav") as AudioStream
-	sfx_jumpscare = load("res://assets/audio/sfx_pocong_jumpscare.wav") as AudioStream
-	sfx_hop_thud = _make_hop_thud_wav()
+	sfx_hum = AUDIO_BANK.load_sound("sfx_pocong_lurk", true)
+	sfx_chase = AUDIO_BANK.load_sound("sfx_pocong_stare", true)
+	sfx_jumpscare = AUDIO_BANK.load_sound("sfx_pocong_jumpscare", false)
+	sfx_hop_thud = AUDIO_BANK.load_sound("sfx_pocong_hop", false)
+	if sfx_hop_thud == null:
+		sfx_hop_thud = _make_hop_thud_wav()
+
+	var enemies_bus := AUDIO_BANK.resolve_bus(&"Enemies")
 
 	audio_player = AudioStreamPlayer3D.new()
 	audio_player.name = "PocongAudio3D"
-	var s := sfx_hum
-	if s is AudioStreamWAV:
-		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	audio_player.stream = s
+	audio_player.bus = enemies_bus
+	audio_player.stream = sfx_hum
 	audio_player.unit_size = 5.5
 	audio_player.max_distance = 26.0
-	audio_player.volume_db = -16.0
+	audio_player.volume_db = -14.0
 	audio_player.position = Vector3(0.0, 1.5, 0.0)
 	add_child(audio_player)
 
 	_scare_player = AudioStreamPlayer3D.new()
 	_scare_player.name = "PocongScare3D"
+	_scare_player.bus = enemies_bus
 	_scare_player.stream = sfx_jumpscare
 	_scare_player.unit_size = 7.0
 	_scare_player.max_distance = 26.0
@@ -951,6 +956,7 @@ func _setup_audio() -> void:
 
 	_thud_player = AudioStreamPlayer3D.new()
 	_thud_player.name = "PocongHopThud3D"
+	_thud_player.bus = enemies_bus
 	_thud_player.stream = sfx_hop_thud
 	_thud_player.unit_size = 5.0
 	_thud_player.max_distance = 20.0

@@ -354,6 +354,11 @@ func _run_ai(delta: float) -> void:
 			_catch_cooldown = 2.5
 			if target_hiding and target_spot and is_instance_valid(target_spot) and target_spot.has_method("force_open_by_enemy"):
 				target_spot.force_open_by_enemy()
+				var cur_scene := get_tree().current_scene
+				if cur_scene:
+					var amb := cur_scene.get_node_or_null("HorrorAmbienceController")
+					if amb and amb.has_method("play_tension_stinger"):
+						amb.play_tension_stinger()
 			_compromised_hiders.erase(t_pid)
 			var caught := _target_player
 			var target_pid := chase_target_peer_id
@@ -1265,15 +1270,15 @@ func _sync_state(pos: Vector3, yaw: float, chasing: bool, active: bool, target_p
 	_set_chasing(chasing)
 
 
+const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
+
 func _setup_audio() -> void:
-	sfx_hum = load("res://assets/audio/sfx_pontianak_hum.wav") as AudioStream
-	sfx_chase = load("res://assets/audio/sfx_pontianak_chase.wav") as AudioStream
+	sfx_hum = AUDIO_BANK.load_sound("sfx_pontianak_hum", true)
+	sfx_chase = AUDIO_BANK.load_sound("sfx_pontianak_chase", true)
 	audio_player = AudioStreamPlayer3D.new()
 	audio_player.name = "PontianakAudio3D"
-	var s := sfx_hum
-	if s is AudioStreamWAV:
-		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	audio_player.stream = s
+	audio_player.bus = AUDIO_BANK.resolve_bus(&"Enemies")
+	audio_player.stream = sfx_hum
 	audio_player.unit_size = 5.5
 	audio_player.max_distance = 26.0
 	audio_player.volume_db = -10.0

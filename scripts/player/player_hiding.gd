@@ -5,6 +5,7 @@ extends RefCounted
 
 const HIDE_ENTER_DURATION: float = 0.72
 const HIDE_EXIT_DURATION: float = 0.62
+const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 static var _cached_heartbeat_wav: AudioStreamWAV = null
 
@@ -485,6 +486,7 @@ func play_hide_heartbeat(danger: float) -> void:
 	if not _hide_heartbeat_player or not is_instance_valid(_hide_heartbeat_player):
 		_hide_heartbeat_player = AudioStreamPlayer.new()
 		_hide_heartbeat_player.name = "HideHeartbeatAudio"
+		_hide_heartbeat_player.bus = AUDIO_BANK.resolve_bus(&"SFX")
 		_hide_heartbeat_player.stream = get_or_build_heartbeat_wav()
 		p.add_child(_hide_heartbeat_player)
 	_hide_heartbeat_player.volume_db = lerpf(-16.0, -3.5, danger)

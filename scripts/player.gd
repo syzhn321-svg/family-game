@@ -59,12 +59,6 @@ var fp_sway_timer: float = 0.0
 var fp_bob_timer: float = 0.0
 
 # --- Proximity Voice Chat & Audio Nodes ---
-const SFX_CLICK: AudioStream = preload("res://assets/audio/sfx_click_switch.wav")
-const SFX_CROUCH: AudioStream = preload("res://assets/audio/sfx_crouch.wav")
-const SFX_CRANK: AudioStream = preload("res://assets/audio/sfx_crank_tick.wav")
-const SFX_STEP_1: AudioStream = preload("res://assets/audio/sfx_footstep_wood_1.wav")
-const SFX_STEP_2: AudioStream = preload("res://assets/audio/sfx_footstep_wood_2.wav")
-
 @onready var voice_player_3d: AudioStreamPlayer3D = $nek/head/VoicePlayer3D
 @onready var voice_indicator: Label3D = $VoiceIndicator
 @onready var voice_hud: CanvasLayer = $VoiceHUD
@@ -95,12 +89,14 @@ const PLAYER_FLASHLIGHT_SCRIPT := preload("res://scripts/player/player_flashligh
 const PLAYER_HIDING_SCRIPT := preload("res://scripts/player/player_hiding.gd")
 const PLAYER_PARANOIA_SCRIPT := preload("res://scripts/player/player_paranoia.gd")
 const PLAYER_SPECTATE_SCRIPT := preload("res://scripts/player/player_spectate.gd")
+const PLAYER_AUDIO_SCRIPT := preload("res://scripts/player/player_audio.gd")
 
 var _hud_ctrl = null
 var _flash_ctrl = null
 var _hide_ctrl = null
 var _paranoia_ctrl = null
 var _spectate_ctrl = null
+var _audio_ctrl = null
 
 # --- Flashlight HUD Nodes ---
 @onready var flashlight_hud: CanvasLayer = $FlashlightHUD
@@ -401,6 +397,12 @@ func _spectate():
 	return _spectate_ctrl
 
 
+func _audio():
+	if _audio_ctrl == null:
+		_audio_ctrl = PLAYER_AUDIO_SCRIPT.new(self)
+	return _audio_ctrl
+
+
 func _enter_tree() -> void:
 	var id := name.to_int()
 	if id != 0:
@@ -424,37 +426,8 @@ func _ready() -> void:
 		beam_ray_cast.collision_mask = 1 | 2 | 4 | 8
 		beam_ray_cast.add_exception(self)
 
-	# Positional Audio Players for Flashlight Click, Crouch Rustle, Cranking Ratchet, and Footsteps
-	click_player_3d = AudioStreamPlayer3D.new()
-	click_player_3d.name = "ClickPlayer3D"
-	click_player_3d.stream = SFX_CLICK
-	click_player_3d.unit_size = 5.0
-	click_player_3d.max_distance = 18.0
-	click_player_3d.volume_db = +2.0
-	add_child(click_player_3d)
-
-	crouch_player_3d = AudioStreamPlayer3D.new()
-	crouch_player_3d.name = "CrouchPlayer3D"
-	crouch_player_3d.stream = SFX_CROUCH
-	crouch_player_3d.unit_size = 4.5
-	crouch_player_3d.max_distance = 16.0
-	crouch_player_3d.volume_db = +4.0
-	add_child(crouch_player_3d)
-
-	crank_player_3d = AudioStreamPlayer3D.new()
-	crank_player_3d.name = "CrankPlayer3D"
-	crank_player_3d.stream = SFX_CRANK
-	crank_player_3d.unit_size = 6.0
-	crank_player_3d.max_distance = 22.0
-	crank_player_3d.volume_db = +5.0
-	add_child(crank_player_3d)
-
-	footstep_player_3d = AudioStreamPlayer3D.new()
-	footstep_player_3d.name = "FootstepPlayer3D"
-	footstep_player_3d.unit_size = 5.0
-	footstep_player_3d.max_distance = 20.0
-	footstep_player_3d.volume_db = +3.0
-	add_child(footstep_player_3d)
+	# Positional Audio Players for Flashlight Click, Crouch Rustle, Cranking Ratchet, and 5-Surface Footsteps
+	_audio().setup_players()
 
 	var net := get_node_or_null("/root/NetworkManager")
 	crosshair_enabled = false
@@ -2427,6 +2400,9 @@ func _exit_tree() -> void:
 	if _hud_ctrl != null:
 		_hud_ctrl.cleanup()
 		_hud_ctrl = null
+	if _audio_ctrl != null:
+		_audio_ctrl.cleanup()
+		_audio_ctrl = null
 
 func _on_voip_peer_connected(peer_id: int) -> void:
 	if not is_inside_tree() or not is_multiplayer_authority() or not voice_transmitter:
@@ -2572,29 +2548,19 @@ func _update_voice_hud_status(is_transmitting: bool, _volume: float) -> void:
 
 
 func _play_footstep_sfx() -> void:
-	if footstep_player_3d:
-		footstep_player_3d.stream = SFX_STEP_1 if (step_counter % 2 == 0) else SFX_STEP_2
-		step_counter += 1
-		footstep_player_3d.pitch_scale = randf_range(0.95, 1.05)
-		footstep_player_3d.play()
+	_audio().play_footstep_sfx()
 
 
 func _play_click_sfx() -> void:
-	if click_player_3d:
-		click_player_3d.pitch_scale = randf_range(0.96, 1.04)
-		click_player_3d.play()
+	_audio().play_click_sfx()
 
 
 func _play_crouch_sfx() -> void:
-	if crouch_player_3d:
-		crouch_player_3d.pitch_scale = randf_range(0.94, 1.06)
-		crouch_player_3d.play()
+	_audio().play_crouch_sfx()
 
 
 func _play_crank_sfx() -> void:
-	if crank_player_3d:
-		crank_player_3d.pitch_scale = randf_range(0.95, 1.05)
-		crank_player_3d.play()
+	_audio().play_crank_sfx()
 
 
 func _ensure_noise_waveform_bars() -> void:

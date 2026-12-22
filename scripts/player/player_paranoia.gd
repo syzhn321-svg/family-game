@@ -4,6 +4,7 @@ extends RefCounted
 ## dread audio, paranoid scream audio, and local Mindscape arena lifecycle.
 
 const MINDSCAPE_REALM_SCRIPT := preload("res://scripts/mindscape_realm.gd")
+const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 static var _cached_scream_wav: AudioStreamWAV = null
 static var _cached_pocong_dread_wav: AudioStreamWAV = null
@@ -53,6 +54,7 @@ func ensure_scream_player() -> void:
 		return
 	_scream_player_3d = AudioStreamPlayer3D.new()
 	_scream_player_3d.name = "ParanoidScreamPlayer3D"
+	_scream_player_3d.bus = AUDIO_BANK.resolve_bus(&"SFX")
 	_scream_player_3d.position = Vector3(0.0, 1.4, 0.0)
 	_scream_player_3d.max_distance = 18.0
 	_scream_player_3d.unit_size = 3.5
@@ -453,6 +455,7 @@ func set_dread_audio_active(active: bool) -> void:
 		if not _sanity_dread_player or not is_instance_valid(_sanity_dread_player):
 			_sanity_dread_player = AudioStreamPlayer.new()
 			_sanity_dread_player.name = "PocongDreadAudio"
+			_sanity_dread_player.bus = AUDIO_BANK.resolve_bus(&"Enemies")
 			_sanity_dread_player.stream = get_or_build_pocong_dread_wav()
 			_sanity_dread_player.volume_db = -8.0
 			p.add_child(_sanity_dread_player)

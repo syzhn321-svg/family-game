@@ -609,6 +609,7 @@ func _run_escape_routes_stage1() -> void:
 		return
 
 	_check_match_loot_spawns()
+	_check_horror_audio_system()
 	var ponti_pre := _main_inst.get_node_or_null("Pontianak")
 	if ponti_pre == null:
 		_failures.append("Pontianak missing from main.tscn")
@@ -638,6 +639,98 @@ func _clear_spawned_world_items() -> void:
 	for child in to_remove:
 		_main_inst.remove_child(child)
 		child.free()
+
+
+func _check_horror_audio_system() -> void:
+	# 1. Audio bus layout
+	for bus_name in ["Master", "Ambience", "SFX", "Enemies", "Voice", "Music"]:
+		if AudioServer.get_bus_index(bus_name) < 0:
+			_failures.append("Missing required audio bus: %s" % bus_name)
+
+	# 2. AudioBank loads every starter asset cleanly
+	var ab_scr := ResourceLoader.load("res://scripts/audio_bank.gd") as Script
+	if ab_scr == null:
+		_failures.append("Could not load res://scripts/audio_bank.gd")
+		return
+	var loop_names := [
+		"ambience_outdoor_night",
+		"ambience_indoor_house",
+		"ambience_cellar_tunnel",
+		"ambience_attic",
+		"sfx_pocong_lurk",
+		"sfx_pocong_stare",
+		"sfx_pontianak_hum",
+		"sfx_pontianak_chase",
+	]
+	for nm in loop_names:
+		var st = ab_scr.call("load_sound", nm, true)
+		if st == null:
+			_failures.append("AudioBank failed to load looping sound: %s" % nm)
+	var oneshot_names := [
+		"sfx_footstep_tile_1", "sfx_footstep_tile_2",
+		"sfx_footstep_wood_1", "sfx_footstep_wood_2",
+		"sfx_footstep_concrete_1", "sfx_footstep_concrete_2",
+		"sfx_footstep_grass_1", "sfx_footstep_grass_2",
+		"sfx_footstep_gravel_1", "sfx_footstep_gravel_2",
+		"sfx_amb_wood_creak", "sfx_amb_water_drip", "sfx_amb_night_animal",
+		"sfx_pocong_hop", "sfx_pocong_jumpscare", "sfx_stinger_breach",
+	]
+	for nm in oneshot_names:
+		var st = ab_scr.call("load_sound", nm, false)
+		if st == null:
+			_failures.append("AudioBank failed to load one-shot sound: %s" % nm)
+
+	# 3. HorrorAmbienceController presence & zone classification
+	var amb_ctrl := _main_inst.get_node_or_null("HorrorAmbienceController")
+	if amb_ctrl == null:
+		_failures.append("HorrorAmbienceController missing from main.tscn")
+	else:
+		var amb_scr := amb_ctrl.get_script() as Script
+		var zone_cases := [
+			[Vector3(16.0, 0.2, -30.0), "outdoor"],
+			[Vector3(12.0, 0.2, 4.0), "indoor"],
+			[Vector3(6.0, -3.1, 14.0), "cellar"],
+			[Vector3(15.0, 5.2, 4.0), "attic"],
+		]
+		for zc in zone_cases:
+			var got_z: String = str(amb_scr.call("classify_zone", zc[0]))
+			if got_z != str(zc[1]):
+				_failures.append("HorrorAmbienceController.classify_zone(%s) returned '%s', expected '%s'" % [str(zc[0]), got_z, str(zc[1])])
+
+	# 4. PlayerAudio 5-surface detection
+	var pa_scr := ResourceLoader.load("res://scripts/player/player_audio.gd") as Script
+	if pa_scr == null:
+		_failures.append("Could not load res://scripts/player/player_audio.gd")
+	else:
+		var surf_cases := [
+			[Vector3(12.0, 0.2, 4.0), "tile"],
+			[Vector3(15.0, 5.2, 4.0), "wood"],
+			[Vector3(44.0, 0.2, -8.0), "concrete"],
+			[Vector3(6.0, -3.1, 14.0), "concrete"],
+			[Vector3(16.0, 0.2, -50.0), "gravel"],
+			[Vector3(-8.0, 0.2, 10.0), "grass"],
+		]
+		for sc in surf_cases:
+			var got_s: String = str(pa_scr.call("detect_surface", sc[0]))
+			if got_s != str(sc[1]):
+				_failures.append("PlayerAudio.detect_surface(%s) returned '%s', expected '%s'" % [str(sc[0]), got_s, str(sc[1])])
+
+	# 5. Distinct Pocong vs Pontianak audio & Enemies bus routing
+	var ponti := _main_inst.get_node_or_null("Pontianak")
+	var poc := _main_inst.get_node_or_null("Pocong")
+	if ponti != null and poc != null:
+		if poc.get("sfx_hum") == ponti.get("sfx_hum"):
+			_failures.append("Pocong.sfx_hum is still identical to Pontianak.sfx_hum")
+		if poc.get("sfx_chase") == ponti.get("sfx_chase"):
+			_failures.append("Pocong.sfx_chase is still identical to Pontianak.sfx_chase")
+		var ponti_ap := ponti.get("audio_player") as AudioStreamPlayer3D
+		if ponti_ap == null or ponti_ap.bus != &"Enemies":
+			_failures.append("Pontianak audio_player is not routed to Enemies bus")
+		var poc_ap := poc.get("audio_player") as AudioStreamPlayer3D
+		if poc_ap == null or poc_ap.bus != &"Enemies":
+			_failures.append("Pocong audio_player is not routed to Enemies bus")
+
+	print("[CI] Horror audio verified (6 buses, 24 AudioBank assets, 4 ambience zones, 5 footstep surfaces, distinct ghost audio).")
 
 
 func _check_match_loot_spawns() -> void:

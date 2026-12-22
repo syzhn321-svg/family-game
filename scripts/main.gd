@@ -148,7 +148,7 @@ var _victory_layer: CanvasLayer = null
 
 func _ready() -> void:
 	# Clean up any previous editor preview children if reopening/reloading
-	for old_name in ["HouseEnvironment", "HouseDoors", "GarageBackShack", "UndergroundTunnel", "RaisedAnimalBarn", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot", "GarageCar", "StoneWellCrank"]:
+	for old_name in ["HouseEnvironment", "HouseDoors", "GarageBackShack", "UndergroundTunnel", "RaisedAnimalBarn", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot", "GarageCar", "StoneWellCrank", "HorrorAmbienceController", "HouseAmbiencePlayer"]:
 		var old_node := get_node_or_null(old_name)
 		if old_node and is_instance_valid(old_node):
 			old_node.queue_free()

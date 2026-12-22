@@ -24,6 +24,7 @@ const HIDING_SPOT_SCRIPT := preload("res://scripts/hiding_spot.gd")
 const SEARCHABLE_CONTAINER_SCRIPT := preload("res://scripts/searchable_container.gd")
 const STONE_WELL_SCRIPT := preload("res://scripts/stone_well.gd")
 const HOUSE_INTERIOR_FURNISHINGS_SCRIPT := preload("res://scripts/house_interior_furnishings.gd")
+const HORROR_AMBIENCE_SCRIPT := preload("res://scripts/horror_ambience_controller.gd")
 
 static var _texture_cache: Dictionary = {}
 
@@ -1782,17 +1783,10 @@ func _setup_mood_lighting(parent: Node3D) -> void:
 		moon.shadow_enabled = true
 		moon.rotation_degrees = Vector3(-45.0, 35.0, 0.0)
 
-	if not Engine.is_editor_hint() and not parent.has_node("HouseAmbiencePlayer"):
-		var amb_stream := load("res://assets/audio/ambience_house_wind.wav") as AudioStreamWAV
-		if amb_stream:
-			amb_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			var amb_player := AudioStreamPlayer.new()
-			amb_player.name = "HouseAmbiencePlayer"
-			amb_player.stream = amb_stream
-			amb_player.volume_db = -19.0
-			amb_player.autoplay = true
-			parent.add_child(amb_player)
-			amb_player.play()
+	if not Engine.is_editor_hint() and not parent.has_node("HorrorAmbienceController"):
+		var amb_ctrl := HORROR_AMBIENCE_SCRIPT.new()
+		amb_ctrl.name = "HorrorAmbienceController"
+		parent.add_child(amb_ctrl)
 
 
 # ==============================================================================
