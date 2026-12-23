@@ -1175,6 +1175,70 @@ func _check_match_loot_spawns() -> void:
 	if well == null:
 		_failures.append("StoneWellCrank missing from main.tscn")
 
+	# Audit all 16 UvSafeClues.CLUE_SPOTS for solid wall backing, front clearance, and walkable floor
+	var clues_node := _main_inst.get_node_or_null("UvSafeClues") as Node3D
+	var safe_node := _main_inst.get_node_or_null("HouseAttic/UnderStairSafe")
+	var clue_spots: Array = []
+	var clue_spots_ok := 0
+	if clues_node == null or safe_node == null:
+		_failures.append("Missing UvSafeClues or HouseAttic/UnderStairSafe for 25-roll stress check")
+	else:
+		var c_scr := clues_node.get_script() as Script
+		if c_scr != null:
+			clue_spots = c_scr.get_script_constant_map().get("CLUE_SPOTS", [])
+		var space := _main_inst.get_world_3d().direct_space_state if _main_inst.get_world_3d() else null
+		if clue_spots.size() < 4:
+			_failures.append("UvSafeClues.CLUE_SPOTS has only %d spots (expected >= 4)" % clue_spots.size())
+		elif space != null:
+			for si in range(clue_spots.size()):
+				var sp: Dictionary = clue_spots[si]
+				var pos: Vector3 = sp.get("pos", Vector3.ZERO)
+				var rot_y: float = float(sp.get("rot_y", 0.0))
+				var room: String = str(sp.get("room", "Spot_%d" % si))
+				var nrm := (Basis(Vector3.UP, deg_to_rad(rot_y)) * Vector3(0.0, 0.0, 1.0)).normalized()
+				var spot_ok := true
+
+				# 1. Wall-backing check (solid wall within 0.15m behind clue pos)
+				var q_back := PhysicsRayQueryParameters3D.create(pos + nrm * 0.12, pos - nrm * 0.35, 1)
+				var h_back := space.intersect_ray(q_back)
+				if h_back.is_empty():
+					_failures.append("UV clue spot %d (%s) has no solid wall backing at %s" % [si, room, str(pos)])
+					spot_ok = false
+				else:
+					var back_dist := (h_back.get("position", pos) as Vector3).distance_to(pos)
+					if back_dist > 0.15:
+						_failures.append("UV clue spot %d (%s) floats %.2fm off wall at %s" % [si, room, back_dist, str(pos)])
+						spot_ok = false
+
+				# 2. Front-clearance check (unobstructed 1.30m in front of clue)
+				var q_fwd := PhysicsRayQueryParameters3D.create(pos + nrm * 0.05, pos + nrm * 1.30, 1)
+				var h_fwd := space.intersect_ray(q_fwd)
+				if not h_fwd.is_empty():
+					var fwd_dist := (h_fwd.get("position", pos) as Vector3).distance_to(pos)
+					var hit_col: Variant = h_fwd.get("collider", null)
+					var hit_name: String = str((hit_col as Node).name) if hit_col is Node else "unknown"
+					_failures.append("UV clue spot %d (%s) blocked %.2fm in front by '%s' at %s" % [si, room, fwd_dist, hit_name, str(pos)])
+					spot_ok = false
+
+				# 3. Walkable-floor check (1.0m in front of clue)
+				var view_pos := pos + nrm * 1.0
+				var q_flr := PhysicsRayQueryParameters3D.create(view_pos, view_pos - Vector3(0.0, 2.30, 0.0), 1)
+				var h_flr := space.intersect_ray(q_flr)
+				if h_flr.is_empty():
+					_failures.append("UV clue spot %d (%s) has no floor beneath viewing spot %s" % [si, room, str(view_pos)])
+					spot_ok = false
+				else:
+					var floor_y := (h_flr.get("position", view_pos) as Vector3).y
+					var height_above := pos.y - floor_y
+					if height_above < 0.90 or height_above > 2.10:
+						_failures.append("UV clue spot %d (%s) height above floor=%.2fm (expected 0.90..2.10m)" % [si, room, height_above])
+						spot_ok = false
+
+				if spot_ok:
+					clue_spots_ok += 1
+
+	var seen_safe_codes: Dictionary = {}
+	var seen_clue_spots: Dictionary = {}
 	var min_pills := 999
 	var max_pills := -1
 	var rolls_passed := 0
@@ -1184,6 +1248,7 @@ func _check_match_loot_spawns() -> void:
 			_clear_spawned_world_items()
 			_main_inst.call("_spawn_escape_items")
 			_main_inst.call("_spawn_sanity_pills")
+			_main_inst.call("_init_easter_egg_safe_puzzle")
 
 		var roll_errors: Array[String] = []
 		var item_counts: Dictionary = {}
@@ -1243,6 +1308,28 @@ func _check_match_loot_spawns() -> void:
 		if pill_count < min_pill_bound or pill_count > max_pill_bound:
 			roll_errors.append("Sanity Pills spawned %d time(s), expected %d..%d" % [pill_count, min_pill_bound, max_pill_bound])
 
+		if clues_node != null and safe_node != null:
+			var scode := str(safe_node.get("safe_code"))
+			var ccode := str(clues_node.call("get_active_code"))
+			if scode != ccode or scode.length() != 4 or not scode.is_valid_int() or scode.to_int() < 1000 or scode.to_int() > 9999:
+				roll_errors.append("Safe code mismatch/invalid: safe='%s' clues='%s'" % [scode, ccode])
+			else:
+				seen_safe_codes[scode] = true
+			var active_idxs: Array = clues_node.get("_active_indices")
+			var active_nodes: Array = clues_node.call("get_clue_nodes")
+			if active_idxs.size() != 4 or active_nodes.size() != 4:
+				roll_errors.append("Expected 4 active UV clues, found idxs=%d nodes=%d" % [active_idxs.size(), active_nodes.size()])
+			else:
+				var uniq_check: Dictionary = {}
+				for idx_v in active_idxs:
+					var iv := int(idx_v)
+					if iv < 0 or iv >= clue_spots.size():
+						roll_errors.append("UV clue index %d out of range 0..%d" % [iv, clue_spots.size() - 1])
+					elif uniq_check.has(iv):
+						roll_errors.append("Duplicate UV clue index %d in same match" % iv)
+					uniq_check[iv] = true
+					seen_clue_spots[iv] = true
+
 		min_pills = mini(min_pills, pill_count)
 		max_pills = maxi(max_pills, pill_count)
 
@@ -1252,8 +1339,14 @@ func _check_match_loot_spawns() -> void:
 			break
 		rolls_passed += 1
 
+	if clues_node != null and safe_node != null and rolls_passed == LOOT_STRESS_ROLLS:
+		if seen_safe_codes.size() < 10:
+			_failures.append("Safe code randomization too low across %d rolls: %d unique (expected >= 10)" % [LOOT_STRESS_ROLLS, seen_safe_codes.size()])
+		if seen_clue_spots.size() < 10:
+			_failures.append("UV clue spot randomization too low across %d rolls: %d unique spots (expected >= 10)" % [LOOT_STRESS_ROLLS, seen_clue_spots.size()])
+
 	if rolls_passed == LOOT_STRESS_ROLLS:
-		print("[CI] Loot spawns stress-tested across %d random rolls (%d/%d unique items, indoor grille keys & bulky-size rules, pills %d..%d, %d containers, %d+%d+%d tables)." % [LOOT_STRESS_ROLLS, expected_items.size(), expected_items.size(), min_pills, max_pills, containers.size(), indoor_spots.size(), garage_spots.size(), barn_spots.size()])
+		print("[CI] Loot spawns stress-tested across %d random rolls (%d/%d unique items, indoor grille keys & bulky-size rules, pills %d..%d, %d containers, %d+%d+%d tables, %d/%d UV clue spots verified, %d unique safe codes across %d spots)." % [LOOT_STRESS_ROLLS, expected_items.size(), expected_items.size(), min_pills, max_pills, containers.size(), indoor_spots.size(), garage_spots.size(), barn_spots.size(), clue_spots_ok, clue_spots.size(), seen_safe_codes.size(), seen_clue_spots.size()])
 
 
 func _collect_house_doors_recursive(node: Node, out: Array[Node]) -> void:
@@ -1571,6 +1664,52 @@ func _check_easter_egg_safe_puzzle() -> void:
 			if cn is CanvasItem or cn is Node3D:
 				if (cn as Node3D).visible:
 					_failures.append("UvSafeClue '%s' must be invisible without UV Blacklight" % cn.name)
+
+		# Verify active UV Blacklight actually reveals UvClue_1 from in front of its wall normal
+		var players_grp := get_nodes_in_group("players")
+		if not players_grp.is_empty() and players_grp[0] is Node3D:
+			var pl := players_grp[0] as Node3D
+			var fl := pl.get("flashlight") as Node3D
+			var clue1 := clue_nodes[0] as Node3D
+			if fl != null and is_instance_valid(fl) and is_instance_valid(clue1):
+				var saved_pos := pl.global_position
+				var saved_rot := pl.global_rotation
+				var saved_fl_rot := fl.rotation
+				var saved_has := bool(pl.get("has_flashlight"))
+				var saved_mode := str(pl.get("flashlight_mode"))
+				var saved_on := bool(pl.get("flashlight_is_on"))
+				var saved_energy := float(pl.get("flashlight_energy"))
+				var saved_slot := int(pl.get("active_slot"))
+				var saved_life := int(pl.get("life_state"))
+
+				var c_pos := clue1.global_position
+				var c_nrm := clue1.global_basis.z.normalized()
+				pl.set("life_state", 0)
+				pl.set("has_flashlight", true)
+				pl.set("flashlight_mode", "uv")
+				pl.set("flashlight_is_on", true)
+				pl.set("flashlight_energy", 1.8)
+				pl.set("active_slot", 0)
+				pl.global_position = c_pos + c_nrm * 1.15 - Vector3(0.0, 1.40, 0.0)
+				pl.call("_update_light_visibility")
+				fl.look_at(c_pos, Vector3.UP)
+				clues.call("update_visibility_now", 1.0)
+				if not clue1.visible:
+					_failures.append("UvClue_1 stayed hidden even when illuminated directly by UV Blacklight at %s" % str(c_pos))
+
+				pl.global_position = saved_pos
+				pl.global_rotation = saved_rot
+				fl.rotation = saved_fl_rot
+				pl.set("has_flashlight", saved_has)
+				pl.set("flashlight_mode", saved_mode)
+				pl.set("flashlight_is_on", saved_on)
+				pl.set("flashlight_energy", saved_energy)
+				pl.set("active_slot", saved_slot)
+				pl.set("life_state", saved_life)
+				pl.call("_update_light_visibility")
+				clues.call("update_visibility_now", 2.0)
+				if clue1.visible:
+					_failures.append("UvClue_1 failed to hide again after UV Blacklight moved away")
 
 	# Verify wrong code alerts noise, right code unlocks & grants reusable keyring
 	var code := str(safe.get("safe_code"))
