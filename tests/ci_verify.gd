@@ -410,6 +410,89 @@ func _check_core_invariants() -> void:
 		if not presets_txt.contains('name="Windows Desktop"'):
 			_failures.append('export_presets.cfg missing name="Windows Desktop" preset')
 
+	_check_branding_and_intro_logo()
+
+
+func _check_branding_and_intro_logo() -> void:
+	var png_specs := {
+		"res://assets/branding/family_logo_master.png": Vector2i(1024, 1024),
+		"res://assets/branding/family_icon.png": Vector2i(512, 512),
+		"res://assets/branding/android_icon_192.png": Vector2i(192, 192),
+		"res://assets/branding/android_adaptive_fg_432.png": Vector2i(432, 432),
+		"res://assets/branding/android_adaptive_bg_432.png": Vector2i(432, 432),
+		"res://assets/branding/boot_splash.png": Vector2i(1280, 720),
+	}
+	for path_var in png_specs.keys():
+		var path_str: String = str(path_var)
+		var want_sz: Vector2i = png_specs[path_var]
+		if not FileAccess.file_exists(path_str):
+			_failures.append("Missing branding PNG: %s" % path_str)
+			continue
+		var img := Image.load_from_file(ProjectSettings.globalize_path(path_str))
+		if img == null or img.is_empty():
+			_failures.append("Failed to load branding PNG: %s" % path_str)
+			continue
+		if img.get_width() != want_sz.x or img.get_height() != want_sz.y:
+			_failures.append("Branding PNG %s size %dx%d != expected %dx%d" % [path_str, img.get_width(), img.get_height(), want_sz.x, want_sz.y])
+		if path_str.ends_with("android_adaptive_fg_432.png"):
+			var corner_a := img.get_pixel(4, 4).a
+			var center_a := img.get_pixel(216, 216).a
+			if corner_a >= 0.05:
+				_failures.append("android_adaptive_fg_432.png corner pixel alpha %.2f not transparent" % corner_a)
+			if center_a <= 0.90:
+				_failures.append("android_adaptive_fg_432.png center pixel alpha %.2f not opaque" % center_a)
+
+	var ico_path := "res://assets/branding/family_icon.ico"
+	if not FileAccess.file_exists(ico_path):
+		_failures.append("Missing Windows icon: %s" % ico_path)
+	else:
+		var ico_bytes := FileAccess.get_file_as_bytes(ico_path)
+		if ico_bytes.size() < 22 or ico_bytes[0] != 0 or ico_bytes[1] != 0 or ico_bytes[2] != 1 or ico_bytes[3] != 0:
+			_failures.append("family_icon.ico has invalid Windows ICO header")
+		else:
+			var ico_count := int(ico_bytes[4]) | (int(ico_bytes[5]) << 8)
+			if ico_count < 5:
+				_failures.append("family_icon.ico has only %d icon entries (expected >= 5)" % ico_count)
+
+	if str(ProjectSettings.get_setting("application/config/icon", "")) != "res://assets/branding/family_icon.png":
+		_failures.append("project.godot application/config/icon not wired to family_icon.png")
+	if str(ProjectSettings.get_setting("application/config/windows_native_icon", "")) != "res://assets/branding/family_icon.ico":
+		_failures.append("project.godot application/config/windows_native_icon not wired to family_icon.ico")
+	if str(ProjectSettings.get_setting("application/boot_splash/image", "")) != "res://assets/branding/boot_splash.png":
+		_failures.append("project.godot application/boot_splash/image not wired to boot_splash.png")
+	if not bool(ProjectSettings.get_setting("application/boot_splash/show_image", false)):
+		_failures.append("project.godot application/boot_splash/show_image must be true")
+
+	var presets_txt := FileAccess.get_file_as_string("res://export_presets.cfg")
+	for req_line: String in [
+		'launcher_icons/main_192x192="res://assets/branding/android_icon_192.png"',
+		'launcher_icons/adaptive_foreground_432x432="res://assets/branding/android_adaptive_fg_432.png"',
+		'launcher_icons/adaptive_background_432x432="res://assets/branding/android_adaptive_bg_432.png"',
+		'application/modify_resources=true',
+		'application/icon="res://assets/branding/family_icon.ico"',
+	]:
+		if not presets_txt.contains(req_line):
+			_failures.append("export_presets.cfg missing expected branding entry: %s" % req_line)
+
+	var intro_scr := ResourceLoader.load("res://scripts/menu/intro_logo_overlay.gd") as Script
+	if intro_scr == null:
+		_failures.append("Could not load res://scripts/menu/intro_logo_overlay.gd")
+		return
+	intro_scr.call("reset_session_flag")
+	var overlay := intro_scr.new() as CanvasLayer
+	if overlay == null:
+		_failures.append("IntroLogoOverlay failed to instantiate")
+		return
+	root.add_child(overlay)
+	var logo_rect := overlay.find_child("IntroLogoTexture", true, false) as TextureRect
+	if logo_rect == null or logo_rect.texture == null:
+		_failures.append("IntroLogoOverlay missing loaded IntroLogoTexture")
+	overlay.call("dismiss", true)
+	if not bool(intro_scr.call("has_played_session")):
+		_failures.append("IntroLogoOverlay.dismiss() did not set session flag")
+	intro_scr.call("reset_session_flag")
+	print("[CI] Branding & intro logo verified (7 assets, multi-res ICO, Android adaptive alpha, project/export wiring, IntroLogoOverlay).")
+
 
 func _collect_label_texts(node: Node, out: Array[String]) -> void:
 	if node is Label:

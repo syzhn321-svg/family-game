@@ -19,7 +19,14 @@ run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 run/flush_stdout_on_print=true
 run/max_fps=60
-config/icon="res://icon.svg"
+config/icon="res://assets/branding/family_icon.png"
+config/windows_native_icon="res://assets/branding/family_icon.ico"
+boot_splash/bg_color=Color(0.0235294, 0.0196078, 0.027451, 1)
+boot_splash/show_image=true
+boot_splash/image="res://assets/branding/boot_splash.png"
+boot_splash/fullsize=false
+boot_splash/use_filter=true
+boot_splash/stretch_mode=1
 
 [audio]
 

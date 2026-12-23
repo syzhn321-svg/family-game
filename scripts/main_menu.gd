@@ -78,6 +78,7 @@ var vhs_preset_option: OptionButton = null
 const MENU_CUSTOMIZE_SCRIPT := preload("res://scripts/menu/menu_customize.gd")
 const MENU_LOBBY_SCRIPT := preload("res://scripts/menu/menu_lobby.gd")
 const MENU_OPTIONS_SCRIPT := preload("res://scripts/menu/menu_options.gd")
+const INTRO_LOGO_OVERLAY_SCRIPT := preload("res://scripts/menu/intro_logo_overlay.gd")
 const MENU_MIC_CALIB_SCRIPT := preload("res://scripts/menu/menu_mic_calib.gd")
 const MENU_UPDATER_SCRIPT := preload("res://scripts/menu/menu_updater.gd")
 
@@ -467,6 +468,11 @@ func _ready() -> void:
 		_show_first_launch_name_modal()
 	else:
 		_show_main_buttons()
+
+	if DisplayServer.get_name() != "headless" and not INTRO_LOGO_OVERLAY_SCRIPT.has_played_session():
+		var intro_overlay := INTRO_LOGO_OVERLAY_SCRIPT.new()
+		intro_overlay.name = "IntroLogoOverlay"
+		add_child(intro_overlay)
 
 
 func _setup_default_values() -> void:

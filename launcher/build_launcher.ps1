@@ -40,6 +40,7 @@ foreach ($r in $refs) {
 
 $srcFile = Join-Path $scriptDir "FamilyLauncher.cs"
 $manifestFile = Join-Path $scriptDir "FamilyLauncher.manifest"
+$iconFile = Join-Path $repoRoot "assets\branding\family_icon.ico"
 $argsList = @(
     "/nologo",
     "/target:winexe",
@@ -47,6 +48,9 @@ $argsList = @(
     "/platform:anycpu",
     "/out:`"$OutPath`""
 )
+if (Test-Path $iconFile) {
+    $argsList += "/win32icon:`"$iconFile`""
+}
 if (Test-Path $manifestFile) {
     $argsList += "/win32manifest:`"$manifestFile`""
 }
