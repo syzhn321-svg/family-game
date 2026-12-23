@@ -263,15 +263,16 @@ func _build_west_mini_zoo(parent: Node3D) -> void:
 	_add_box(zoo, Vector3(found_t + 0.04, 0.045, e_s_len), mat_cement_brick, Vector3(x_e, found_h + 0.015, door_z1 + e_s_len * 0.5), false, false)
 
 	# Thin wooden poles/pillars rising from cement-brick foundation to roof eaves
+	# Aligned with internal partition walls at Z = 4.7 (Bird Aviary) & Z = 8.3 (Guinea Pigs)
 	var pole_sz := 0.085
-	var east_zs := [z_n, 3.85, door_z0, door_z1, 9.25, z_s]
+	var east_zs := [z_n, 4.7, door_z0, door_z1, 8.3, z_s]
 	for pz in east_zs:
 		var is_door_post: bool = (absf(pz - door_z0) < 0.02 or absf(pz - door_z1) < 0.02)
 		var base_y: float = 0.025 if is_door_post else found_h
 		var ph: float = eave_e - base_y
 		_add_box(zoo, Vector3(pole_sz, ph, pole_sz), mat_wood_thin, Vector3(x_e, base_y + ph * 0.5, pz), is_door_post, true)
 
-	var west_zs := [z_n, 4.0, 6.5, 9.0, z_s]
+	var west_zs := [z_n, 4.7, 8.3, z_s]
 	for pz in west_zs:
 		var ph := eave_w - found_h
 		_add_box(zoo, Vector3(pole_sz, ph, pole_sz), mat_wood_thin, Vector3(x_w, found_h + ph * 0.5, pz), false, true)
@@ -289,7 +290,7 @@ func _build_west_mini_zoo(parent: Node3D) -> void:
 
 	var slope_len := sqrt(bw * bw + (eave_e - eave_w) * (eave_e - eave_w))
 	var slope_ang := atan2(eave_e - eave_w, bw)
-	for rz in [z_n, 4.0, 6.5, 9.0, z_s]:
+	for rz in [z_n, 4.7, 8.3, z_s]:
 		var rafter := _add_box(zoo, Vector3(slope_len + 0.50, 0.08, 0.07), mat_wood_thin, Vector3(cx, mid_eave, rz), false, false)
 		rafter.rotation.z = slope_ang
 
@@ -305,29 +306,32 @@ func _build_west_mini_zoo(parent: Node3D) -> void:
 	_add_wire_panel(zoo, Vector3(x_e, 0.0, door_z1), Vector3(x_e, 0.0, z_s), found_h, eave_e, 0.25, true)
 	_add_wire_panel(zoo, Vector3(x_e, 0.0, door_z0), Vector3(x_e, 0.0, door_z1), 2.24, eave_e, 0.24, false)
 
-	# Simple 4-wooden-bar framed main door into the Mini Zoo
+	# Simple 4-wooden-bar framed main door swinging cleanly outward East (+X)
 	var door = HOUSE_DOOR_SCRIPT.new()
 	door.name = "MiniZooDoor"
 	door.position = Vector3(x_e, 0.025, door_z0 + 0.05)
 	door.rotation.y = -PI * 0.5
 	zoo.add_child(door)
-	door.setup_wire_frame_door_swing(1.20, 2.15, -1.0, "Mini Zoo Door", mat_wood_thin, mat_iron_wire, mat_iron_wire, false)
+	door.setup_wire_frame_door_swing(1.20, 2.15, 1.0, "Mini Zoo Door", mat_wood_thin, mat_iron_wire, mat_iron_wire, false)
 
-	# === INSIDE: 3 SEPARATED MULTI-LEVEL ANIMAL CAGES ===
-	# Walk-in aisle stays spacious at X = -14.6 .. -11.8 (2.8m wide)
-	_build_bird_aviary(zoo, -17.0, -14.8, 1.9, 4.6)
-	_build_rabbit_cage(zoo, -17.0, -15.1, 5.4, 7.8)
-	_build_guinea_pig_cage(zoo, -17.0, -15.1, 8.6, 11.0)
+	# === INTEGRATED WALL-SHARING ANIMAL SECTIONS ===
+	# Walk-in entry hall stays open right inside MiniZooDoor: X = -14.8..-11.6, Z = 4.7..8.3
+	_build_bird_aviary_section(zoo, x_w, x_e, z_n, 4.7, eave_w, eave_e)
+	_build_rabbit_section(zoo, x_w, -14.8, 4.7, 8.3)
+	_build_guinea_pig_section(zoo, x_w, x_e, 8.3, z_s)
 
-	# Dim hanging warm bulb inside the Mini Zoo aisle (non-shadow for mobile perf)
-	_add_box(zoo, Vector3(0.03, 0.22, 0.03), mat_iron_wire, Vector3(-14.2, 2.48, cz), false, false)
-	_add_box(zoo, Vector3(0.14, 0.06, 0.14), mat_iron_wire, Vector3(-14.2, 2.36, cz), false, false)
+	# Single feed bucket tucked neatly in entry-hall North-East corner
+	_add_cyl(zoo, 0.14, 0.11, 0.26, mat_utility_blue, Vector3(-12.05, 0.155, 5.05), false, false, 8)
+
+	# Dim hanging warm bulb centered inside the walk-in entry hall (non-shadow for mobile perf)
+	_add_box(zoo, Vector3(0.03, 0.22, 0.03), mat_iron_wire, Vector3(-13.2, 2.52, cz), false, false)
+	_add_box(zoo, Vector3(0.14, 0.06, 0.14), mat_iron_wire, Vector3(-13.2, 2.40, cz), false, false)
 	var bulb := OmniLight3D.new()
 	bulb.name = "MiniZooLight"
-	bulb.position = Vector3(-14.2, 2.26, cz)
+	bulb.position = Vector3(-13.2, 2.30, cz)
 	bulb.light_color = Color(1.0, 0.86, 0.62)
 	bulb.light_energy = 0.85
-	bulb.omni_range = 8.5
+	bulb.omni_range = 9.0
 	bulb.shadow_enabled = false
 	bulb.distance_fade_enabled = true
 	bulb.distance_fade_begin = 16.0
@@ -335,173 +339,150 @@ func _build_west_mini_zoo(parent: Node3D) -> void:
 	zoo.add_child(bulb)
 
 
-func _build_bird_aviary(parent: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
-	## Tall walk-height Bird Aviary (2.28m tall — visibly taller than Rabbit & Guinea Pig cages) with 3 vertical levels.
-	var cage := Node3D.new()
-	cage.name = "BirdAviary"
-	parent.add_child(cage)
+func _build_bird_aviary_section(parent: Node3D, x0: float, x1: float, z0: float, z1: float, eave_w: float, eave_e: float) -> void:
+	## Integrated full-height Bird Aviary sharing the Mini Zoo's North, West, and East outer walls
+	## and sloped zinc roof — towering noticeably taller than the Rabbit & Guinea Pig sections.
+	var sec := Node3D.new()
+	sec.name = "BirdAviarySection"
+	parent.add_child(sec)
 
-	var w := x1 - x0
-	var d := z1 - z0
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
-	var plinth_h := 0.16
-	var top_y := 2.28
+	var floor_y := 0.04
 
-	# Cement brick plinth base
-	_add_box(cage, Vector3(w, plinth_h, d), mat_cement_brick, Vector3(cx, plinth_h * 0.5, cz), true, false)
+	# Single interior partition wall along Z = 4.7 (bolted directly into outer West & East poles)
+	for px: float in [-14.8, -13.2]:
+		var t_x: float = (px - x0) / (x1 - x0)
+		var top_x: float = lerpf(eave_w, eave_e, t_x)
+		_add_box(sec, Vector3(0.06, top_x - floor_y, 0.06), mat_wood_thin, Vector3(px, floor_y + (top_x - floor_y) * 0.5, z1), false, true)
+	for py in [floor_y + 0.02, 1.05, 1.72]:
+		_add_box(sec, Vector3((x1 - x0) - 0.10, 0.04, 0.04), mat_wood_thin, Vector3(cx, py, z1), false, false)
 
-	# 4 thin wooden corner poles + top frame bars
-	var ps := 0.055
-	for px in [x0, x1]:
-		for pz in [z0, z1]:
-			_add_box(cage, Vector3(ps, top_y - plinth_h, ps), mat_wood_thin, Vector3(px, plinth_h + (top_y - plinth_h) * 0.5, pz), false, true)
-	for py in [plinth_h + 0.03, 1.05, 1.72, top_y]:
-		_add_box(cage, Vector3(w, 0.04, 0.04), mat_wood_thin, Vector3(cx, py, z0), false, false)
-		_add_box(cage, Vector3(w, 0.04, 0.04), mat_wood_thin, Vector3(cx, py, z1), false, false)
-		_add_box(cage, Vector3(0.04, 0.04, d), mat_wood_thin, Vector3(x0, py, cz), false, false)
-		_add_box(cage, Vector3(0.04, 0.04, d), mat_wood_thin, Vector3(x1, py, cz), false, false)
+	_add_wire_panel(sec, Vector3(x0 + 0.05, 0.0, z1), Vector3(-14.8, 0.0, z1), floor_y, lerpf(eave_w, eave_e, (-14.8 - x0) / (x1 - x0)) - 0.04, 0.22, true)
+	_add_wire_panel(sec, Vector3(-14.8, 0.0, z1), Vector3(-13.2, 0.0, z1), floor_y, lerpf(eave_w, eave_e, (-13.2 - x0) / (x1 - x0)) - 0.04, 0.22, true)
+	_add_wire_panel(sec, Vector3(-13.2, 0.0, z1), Vector3(x1 - 0.05, 0.0, z1), floor_y, eave_e - 0.06, 0.22, true)
 
-	# Iron wire mesh walls + wire top cap
-	_add_wire_panel(cage, Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), plinth_h, top_y, 0.20, true)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z0), Vector3(x0, 0.0, z1), plinth_h, top_y, 0.20, false)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z0), Vector3(x1, 0.0, z0), plinth_h, top_y, 0.20, true)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z1), Vector3(x1, 0.0, z1), plinth_h, top_y, 0.20, true)
-	_add_wire_roof_cap(cage, x0, x1, z0, z1, top_y, 0.22)
+	# Small keeper-hatch wooden frame on front wire divider (facing entry hall)
+	_add_box(sec, Vector3(0.035, 0.68, 0.035), mat_wood_thin, Vector3(-13.95, 1.38, z1 + 0.015), false, false)
+	_add_box(sec, Vector3(0.035, 0.68, 0.035), mat_wood_thin, Vector3(-13.35, 1.38, z1 + 0.015), false, false)
+	_add_box(sec, Vector3(0.63, 0.035, 0.035), mat_wood_thin, Vector3(-13.65, 1.04, z1 + 0.015), false, false)
+	_add_box(sec, Vector3(0.63, 0.035, 0.035), mat_wood_thin, Vector3(-13.65, 1.72, z1 + 0.015), false, false)
 
-	# Small front wire hatch frame detail on East face
-	var dz := cz
-	_add_box(cage, Vector3(0.03, 0.68, 0.035), mat_wood_thin, Vector3(x1 + 0.015, 0.88, dz - 0.30), false, false)
-	_add_box(cage, Vector3(0.03, 0.68, 0.035), mat_wood_thin, Vector3(x1 + 0.015, 0.88, dz + 0.30), false, false)
-	_add_box(cage, Vector3(0.03, 0.035, 0.63), mat_wood_thin, Vector3(x1 + 0.015, 0.54, dz), false, false)
-	_add_box(cage, Vector3(0.03, 0.035, 0.63), mat_wood_thin, Vector3(x1 + 0.015, 1.22, dz), false, false)
+	# Level 1 (cement floor): feeding board, hay scatter, seed & water bowls
+	_add_box(sec, Vector3(1.50, 0.03, 0.90), mat_wood_thin, Vector3(cx - 1.15, floor_y, cz + 0.35), false, false)
+	_add_box(sec, Vector3(2.20, 0.02, 1.30), mat_hay_bedding, Vector3(cx + 0.85, floor_y - 0.005, cz - 0.25), false, false)
+	_add_cyl(sec, 0.10, 0.08, 0.06, mat_cloth_white, Vector3(cx - 0.75, floor_y + 0.04, cz + 0.35), false, false, 8)
+	_add_cyl(sec, 0.09, 0.07, 0.055, mat_utility_blue, Vector3(cx - 1.15, floor_y + 0.038, cz + 0.20), false, false, 8)
 
-	# Level 1 (ground floor): wooden tray, hay scatter, seed & water bowls
-	_add_box(cage, Vector3(w - 0.14, 0.03, d - 0.14), mat_wood_thin, Vector3(cx, plinth_h + 0.015, cz), false, false)
-	_add_box(cage, Vector3(w * 0.55, 0.02, d * 0.55), mat_hay_bedding, Vector3(cx - 0.18, plinth_h + 0.035, cz - 0.20), false, false)
-	_add_cyl(cage, 0.09, 0.07, 0.06, mat_cloth_white, Vector3(cx + 0.35, plinth_h + 0.06, cz + 0.45), false, false, 8)
-	_add_cyl(cage, 0.08, 0.06, 0.05, mat_utility_blue, Vector3(cx + 0.35, plinth_h + 0.055, cz + 0.15), false, false, 8)
+	# Level 2 (mid perches spanning outer walls + feeding shelf anchored to West outer poles)
+	_add_box(sec, Vector3((x1 - x0) - 0.28, 0.04, 0.045), mat_wood_thin, Vector3(cx, 1.05, z0 + 0.75), false, false)
+	_add_box(sec, Vector3(3.20, 0.04, 0.045), mat_wood_thin, Vector3(cx + 0.85, 1.05, z1 - 0.85), false, false)
+	_add_box(sec, Vector3(0.62, 0.035, 1.40), mat_wood_thin, Vector3(x0 + 0.42, 1.05, cz), false, false)
+	_add_cyl(sec, 0.08, 0.065, 0.05, mat_cloth_white, Vector3(x0 + 0.42, 1.095, cz), false, false, 8)
 
-	# Level 2 (mid perches + feeding shelf)
-	for pz in [z0 + 0.65, z1 - 0.65]:
-		_add_box(cage, Vector3(w - 0.10, 0.04, 0.04), mat_wood_thin, Vector3(cx, 1.05, pz), false, false)
-	_add_box(cage, Vector3(0.55, 0.035, d * 0.48), mat_wood_thin, Vector3(x0 + 0.35, 1.05, cz), false, false)
-	_add_cyl(cage, 0.075, 0.06, 0.05, mat_cloth_white, Vector3(x0 + 0.35, 1.095, cz), false, false, 8)
-
-	# Level 3 (high perch swing + 2 wooden nesting boxes mounted on back wire)
-	_add_box(cage, Vector3(0.04, 0.04, d - 0.18), mat_wood_thin, Vector3(cx + 0.20, 1.72, cz), false, false)
-	for nz in [z0 + 0.72, z1 - 0.72]:
-		_add_box(cage, Vector3(0.28, 0.30, 0.28), mat_wood_thin, Vector3(x0 + 0.22, 1.88, nz), false, false)
-		_add_cyl(cage, 0.045, 0.045, 0.02, mat_iron_wire, Vector3(x0 + 0.365, 1.90, nz), false, false, 8).rotation_degrees.z = 90.0
-		_add_box(cage, Vector3(0.10, 0.025, 0.03), mat_wood_thin, Vector3(x0 + 0.40, 1.79, nz), false, false)
+	# Level 3 (high cross perch + 3 wooden nesting boxes anchored straight onto North & West outer walls)
+	_add_box(sec, Vector3(0.045, 0.045, (z1 - z0) - 0.30), mat_wood_thin, Vector3(-14.6, 1.82, cz), false, false)
+	_add_box(sec, Vector3(2.80, 0.045, 0.045), mat_wood_thin, Vector3(-13.6, 1.92, z0 + 1.05), false, false)
+	for nb_pos in [
+		Vector3(x0 + 0.28, 1.90, z0 + 0.85),
+		Vector3(-15.5, 1.92, z0 + 0.28),
+		Vector3(-13.3, 1.98, z0 + 0.28),
+	]:
+		_add_box(sec, Vector3(0.28, 0.30, 0.28), mat_wood_thin, nb_pos, false, false)
+		_add_box(sec, Vector3(0.10, 0.025, 0.04), mat_wood_thin, nb_pos + Vector3(0.0, -0.09, 0.16), false, false)
 
 
-func _build_rabbit_cage(parent: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
-	## Multi-level Rabbit cage (1.65m tall — shorter than Bird Aviary) with 3 floor levels + ramps.
-	var cage := Node3D.new()
-	cage.name = "RabbitCage"
-	parent.add_child(cage)
+func _build_rabbit_section(parent: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
+	## Integrated 3-level Rabbit section (1.65m tall) directly ahead of MiniZooDoor,
+	## using the Mini Zoo's West outer wall (X = x0) and the Bird Aviary divider (Z = z0).
+	var sec := Node3D.new()
+	sec.name = "RabbitSection"
+	parent.add_child(sec)
 
-	var w := x1 - x0
-	var d := z1 - z0
+	var w := x1 - x0     # 2.6m
+	var d := z1 - z0     # 3.6m
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
-	var plinth_h := 0.14
+	var floor_y := 0.04
+	var levels := [floor_y, 0.60, 1.14]
 	var top_y := 1.65
-	var levels := [0.16, 0.66, 1.16]
 
-	_add_box(cage, Vector3(w, plinth_h, d), mat_cement_brick, Vector3(cx, plinth_h * 0.5, cz), true, false)
+	# Front wire-and-wood partition wall along X = x1 (facing walk-in entry hall)
+	for pz in [cz]:
+		_add_box(sec, Vector3(0.055, top_y - floor_y, 0.055), mat_wood_thin, Vector3(x1, floor_y + (top_y - floor_y) * 0.5, pz), false, true)
+	for py in [levels[1], levels[2], top_y]:
+		_add_box(sec, Vector3(0.045, 0.04, d), mat_wood_thin, Vector3(x1, py, cz), false, false)
+		_add_box(sec, Vector3(w - 0.10, 0.035, 0.035), mat_wood_thin, Vector3(cx, py, z1), false, false)
+	_add_wire_panel(sec, Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), floor_y, top_y, 0.20, true)
+	# Partial wire side divider separating Rabbit & Guinea Pig ends inside West wall
+	_add_wire_panel(sec, Vector3(x0 + 0.05, 0.0, z1), Vector3(x1, 0.0, z1), 1.48, top_y, 0.20, false)
 
-	var ps := 0.055
-	for px in [x0, x1]:
-		for pz in [z0, z1]:
-			_add_box(cage, Vector3(ps, top_y - plinth_h, ps), mat_wood_thin, Vector3(px, plinth_h + (top_y - plinth_h) * 0.5, pz), false, true)
-	for py in levels:
-		_add_box(cage, Vector3(w, 0.035, 0.035), mat_wood_thin, Vector3(cx, py, z0), false, false)
-		_add_box(cage, Vector3(w, 0.035, 0.035), mat_wood_thin, Vector3(cx, py, z1), false, false)
-		_add_box(cage, Vector3(0.035, 0.035, d), mat_wood_thin, Vector3(x1, py, cz), false, false)
-	# Solid wooden top lid
-	_add_box(cage, Vector3(w + 0.06, 0.045, d + 0.06), mat_wood_thin, Vector3(cx, top_y, cz), false, true)
+	# Solid wooden top deck at Y = 1.65 (leaves clear headroom below the 2.5m Mini Zoo roof)
+	_add_box(sec, Vector3(w - 0.04, 0.045, d - 0.04), mat_wood_thin, Vector3(cx + 0.02, top_y, cz), false, true)
 
-	# 3 wooden cage floor levels (cutaway on upper floors so sloped ramps connect all 3 tiers)
-	_add_box(cage, Vector3(w - 0.08, 0.035, d - 0.08), mat_wood_thin, Vector3(cx, levels[0], cz), false, false)
-	_add_box(cage, Vector3(w - 0.08, 0.035, d * 0.66), mat_wood_thin, Vector3(cx, levels[1], z0 + d * 0.34), false, false)
-	_add_box(cage, Vector3(w - 0.08, 0.035, d * 0.66), mat_wood_thin, Vector3(cx, levels[2], z1 - d * 0.34), false, false)
+	# 3 integrated wooden gallery floor levels anchored straight to West outer wall
+	_add_box(sec, Vector3(w - 0.16, 0.035, d * 0.72), mat_wood_thin, Vector3(cx + 0.04, levels[1], z0 + d * 0.36), false, false)
+	_add_box(sec, Vector3(w - 0.16, 0.035, d * 0.72), mat_wood_thin, Vector3(cx + 0.04, levels[2], z1 - d * 0.36), false, false)
 
-	# Sloped wooden ramps connecting Level 1 -> 2 and Level 2 -> 3
-	var ramp1 := _add_box(cage, Vector3(0.38, 0.028, 0.96), mat_wood_thin, Vector3(cx + 0.36, 0.41, z1 - 0.56), false, false)
-	ramp1.rotation_degrees.x = 30.0
-	var ramp2 := _add_box(cage, Vector3(0.38, 0.028, 0.96), mat_wood_thin, Vector3(cx - 0.32, 0.91, z0 + 0.62), false, false)
-	ramp2.rotation_degrees.x = -30.0
+	# Sloped wooden ramps connecting Level 1 -> Level 2 and Level 2 -> Level 3
+	var ramp1 := _add_box(sec, Vector3(0.42, 0.028, 1.15), mat_wood_thin, Vector3(x1 - 0.45, 0.32, z1 - 0.56), false, false)
+	ramp1.rotation_degrees.x = 29.0
+	var ramp2 := _add_box(sec, Vector3(0.42, 0.028, 1.12), mat_wood_thin, Vector3(x0 + 0.62, 0.87, z0 + 0.62), false, false)
+	ramp2.rotation_degrees.x = -29.0
 
-	# Hay bedding pads, wooden sleeping hutch, food dishes, and hanging water bottle
-	_add_box(cage, Vector3(w * 0.58, 0.025, d * 0.42), mat_hay_bedding, Vector3(cx - 0.16, levels[0] + 0.03, z0 + 0.60), false, false)
-	_add_box(cage, Vector3(0.55, 0.32, 0.52), mat_wood_thin, Vector3(x0 + 0.38, levels[1] + 0.18, z0 + 0.42), false, false)
-	_add_box(cage, Vector3(w * 0.48, 0.025, 0.58), mat_hay_bedding, Vector3(cx + 0.22, levels[2] + 0.03, z1 - 0.52), false, false)
-	_add_cyl(cage, 0.085, 0.068, 0.055, mat_cloth_white, Vector3(x1 - 0.32, levels[0] + 0.045, z0 + 0.55), false, false, 8)
-	_add_cyl(cage, 0.075, 0.060, 0.050, mat_cloth_white, Vector3(x1 - 0.32, levels[2] + 0.042, z1 - 0.98), false, false, 8)
-	_add_cyl(cage, 0.042, 0.042, 0.20, mat_cloth_white, Vector3(x1 + 0.03, levels[1] + 0.26, cz), false, false, 8)
-
-	# Iron wire mesh walls on all 4 sides
-	_add_wire_panel(cage, Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), plinth_h, top_y, 0.20, true)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z0), Vector3(x0, 0.0, z1), plinth_h, top_y, 0.20, false)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z0), Vector3(x1, 0.0, z0), plinth_h, top_y, 0.20, true)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z1), Vector3(x1, 0.0, z1), plinth_h, top_y, 0.20, true)
+	# Hay bedding, sleeping hutches tucked against West outer wall, food bowls, hanging water bottle
+	_add_box(sec, Vector3(1.25, 0.025, 1.25), mat_hay_bedding, Vector3(cx - 0.22, floor_y + 0.01, z0 + 1.05), false, false)
+	_add_box(sec, Vector3(0.56, 0.34, 0.60), mat_wood_thin, Vector3(x0 + 0.45, floor_y + 0.17, cz + 0.45), false, false)
+	_add_box(sec, Vector3(0.54, 0.32, 0.54), mat_wood_thin, Vector3(x0 + 0.45, levels[1] + 0.18, z0 + 0.48), false, false)
+	_add_box(sec, Vector3(1.15, 0.025, 1.10), mat_hay_bedding, Vector3(cx + 0.25, levels[2] + 0.03, z1 - 0.72), false, false)
+	_add_cyl(sec, 0.09, 0.072, 0.055, mat_cloth_white, Vector3(x1 - 0.42, floor_y + 0.028, z0 + 0.85), false, false, 8)
+	_add_cyl(sec, 0.08, 0.064, 0.050, mat_cloth_white, Vector3(x1 - 0.42, levels[2] + 0.042, z1 - 1.15), false, false, 8)
+	_add_cyl(sec, 0.042, 0.042, 0.22, mat_cloth_white, Vector3(x1 + 0.03, levels[1] + 0.28, cz), false, false, 8)
 
 
-func _build_guinea_pig_cage(parent: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
-	## Multi-level Guinea Pig cage (1.48m tall — shortest of the 3 cages) with 3 floor levels + ramps.
-	var cage := Node3D.new()
-	cage.name = "GuineaPigCage"
-	parent.add_child(cage)
+func _build_guinea_pig_section(parent: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
+	## Integrated 3-level Guinea Pig section (1.48m tall — shortest section) sharing the Mini Zoo's
+	## South, West, and East outer walls. Front wire divider faces the walk-in entry hall.
+	var sec := Node3D.new()
+	sec.name = "GuineaPigSection"
+	parent.add_child(sec)
 
-	var w := x1 - x0
-	var d := z1 - z0
+	var w := x1 - x0     # 5.8m
+	var d := z1 - z0     # 3.2m
 	var cx := (x0 + x1) * 0.5
-	var cz := (z0 + z1) * 0.5
-	var plinth_h := 0.14
+	var floor_y := 0.04
+	var levels := [floor_y, 0.56, 1.02]
 	var top_y := 1.48
-	var levels := [0.16, 0.60, 1.04]
 
-	_add_box(cage, Vector3(w, plinth_h, d), mat_cement_brick, Vector3(cx, plinth_h * 0.5, cz), true, false)
+	# Continuous front wire-and-wood partition wall along Z = 8.3 (bolted to West & East outer poles)
+	for px in [-14.8, -13.2]:
+		_add_box(sec, Vector3(0.055, top_y - floor_y, 0.055), mat_wood_thin, Vector3(px, floor_y + (top_y - floor_y) * 0.5, z0), false, true)
+	for py in [levels[1], levels[2], top_y]:
+		_add_box(sec, Vector3(w - 0.10, 0.038, 0.042), mat_wood_thin, Vector3(cx, py, z0), false, false)
 
-	var ps := 0.055
-	for px in [x0, x1]:
-		for pz in [z0, z1]:
-			_add_box(cage, Vector3(ps, top_y - plinth_h, ps), mat_wood_thin, Vector3(px, plinth_h + (top_y - plinth_h) * 0.5, pz), false, true)
-	for py in levels:
-		_add_box(cage, Vector3(w, 0.032, 0.032), mat_wood_thin, Vector3(cx, py, z0), false, false)
-		_add_box(cage, Vector3(w, 0.032, 0.032), mat_wood_thin, Vector3(cx, py, z1), false, false)
-		_add_box(cage, Vector3(0.032, 0.032, d), mat_wood_thin, Vector3(x1, py, cz), false, false)
-	_add_wire_roof_cap(cage, x0, x1, z0, z1, top_y, 0.20)
-	_add_box(cage, Vector3(w + 0.04, 0.038, 0.045), mat_wood_thin, Vector3(cx, top_y, z0), false, false)
-	_add_box(cage, Vector3(w + 0.04, 0.038, 0.045), mat_wood_thin, Vector3(cx, top_y, z1), false, false)
-	_add_box(cage, Vector3(0.045, 0.038, d + 0.04), mat_wood_thin, Vector3(x1, top_y, cz), false, false)
+	_add_wire_panel(sec, Vector3(x0 + 0.05, 0.0, z0), Vector3(-14.8, 0.0, z0), floor_y, top_y, 0.18, true)
+	_add_wire_panel(sec, Vector3(-14.8, 0.0, z0), Vector3(-13.2, 0.0, z0), floor_y, top_y, 0.18, true)
+	_add_wire_panel(sec, Vector3(-13.2, 0.0, z0), Vector3(x1 - 0.05, 0.0, z0), floor_y, top_y, 0.18, true)
+	_add_wire_roof_cap(sec, x0 + 0.08, x1 - 0.08, z0 + 0.02, z1 - 0.08, top_y, 0.22)
 
-	# 3 wooden cage floor levels (staggered openings for ramps)
-	_add_box(cage, Vector3(w - 0.08, 0.032, d - 0.08), mat_wood_thin, Vector3(cx, levels[0], cz), false, false)
-	_add_box(cage, Vector3(w - 0.08, 0.032, d * 0.66), mat_wood_thin, Vector3(cx, levels[1], z1 - d * 0.34), false, false)
-	_add_box(cage, Vector3(w - 0.08, 0.032, d * 0.66), mat_wood_thin, Vector3(cx, levels[2], z0 + d * 0.34), false, false)
+	# 3 integrated wooden gallery decks anchored along the South outer wall
+	_add_box(sec, Vector3(4.05, 0.032, 1.98), mat_wood_thin, Vector3(-15.22, levels[1], 10.35), false, false)
+	_add_box(sec, Vector3(3.85, 0.032, 1.90), mat_wood_thin, Vector3(-13.68, levels[2], 10.40), false, false)
 
-	# Sloped ramps connecting Level 1 -> 2 and Level 2 -> 3
-	var ramp1 := _add_box(cage, Vector3(0.32, 0.025, 0.88), mat_wood_thin, Vector3(cx + 0.34, 0.38, z0 + 0.54), false, false)
-	ramp1.rotation_degrees.x = -29.0
-	var ramp2 := _add_box(cage, Vector3(0.32, 0.025, 0.88), mat_wood_thin, Vector3(cx - 0.30, 0.82, z1 - 0.56), false, false)
-	ramp2.rotation_degrees.x = 29.0
+	# Sloped wooden ramps connecting Level 1 -> Level 2 and Level 2 -> Level 3
+	var ramp1 := _add_box(sec, Vector3(0.98, 0.026, 0.36), mat_wood_thin, Vector3(-12.78, 0.30, 10.65), false, false)
+	ramp1.rotation_degrees.z = -31.0
+	var ramp2 := _add_box(sec, Vector3(0.94, 0.026, 0.36), mat_wood_thin, Vector3(-16.00, 0.79, 10.60), false, false)
+	ramp2.rotation_degrees.z = 29.0
 
-	# Cozy hidey houses, hay bedding, and food dishes
-	_add_box(cage, Vector3(0.38, 0.24, 0.38), mat_wood_thin, Vector3(x0 + 0.34, levels[0] + 0.14, z1 - 0.42), false, false)
-	_add_box(cage, Vector3(0.36, 0.22, 0.36), mat_wood_thin, Vector3(x0 + 0.34, levels[2] + 0.13, z0 + 0.42), false, false)
-	_add_box(cage, Vector3(w * 0.56, 0.022, 0.56), mat_hay_bedding, Vector3(cx - 0.10, levels[1] + 0.028, z1 - 0.56), false, false)
-	_add_box(cage, Vector3(w * 0.44, 0.022, 0.48), mat_hay_bedding, Vector3(cx + 0.24, levels[0] + 0.028, z1 - 0.65), false, false)
-	_add_cyl(cage, 0.072, 0.058, 0.045, mat_cloth_white, Vector3(x1 - 0.32, levels[1] + 0.04, z1 - 0.45), false, false, 8)
-	_add_cyl(cage, 0.070, 0.056, 0.042, mat_cloth_white, Vector3(x1 - 0.30, levels[2] + 0.038, z0 + 0.85), false, false, 8)
-
-	# Finer iron wire mesh walls on all 4 sides
-	_add_wire_panel(cage, Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), plinth_h, top_y, 0.18, true)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z0), Vector3(x0, 0.0, z1), plinth_h, top_y, 0.18, false)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z0), Vector3(x1, 0.0, z0), plinth_h, top_y, 0.18, true)
-	_add_wire_panel(cage, Vector3(x0, 0.0, z1), Vector3(x1, 0.0, z1), plinth_h, top_y, 0.18, true)
+	# Cozy wooden hidey houses tucked against South brick foundation, hay bedding & food dishes
+	_add_box(sec, Vector3(0.42, 0.26, 0.40), mat_wood_thin, Vector3(-16.65, floor_y + 0.13, 10.95), false, false)
+	_add_box(sec, Vector3(0.40, 0.24, 0.38), mat_wood_thin, Vector3(-14.25, floor_y + 0.12, 10.98), false, false)
+	_add_box(sec, Vector3(0.38, 0.24, 0.38), mat_wood_thin, Vector3(-12.15, levels[2] + 0.14, 10.96), false, false)
+	_add_box(sec, Vector3(1.85, 0.022, 1.05), mat_hay_bedding, Vector3(-15.55, levels[1] + 0.028, 10.30), false, false)
+	_add_box(sec, Vector3(1.55, 0.022, 1.00), mat_hay_bedding, Vector3(-13.30, floor_y + 0.01, 9.45), false, false)
+	_add_cyl(sec, 0.075, 0.060, 0.045, mat_cloth_white, Vector3(-14.20, levels[1] + 0.04, 9.75), false, false, 8)
+	_add_cyl(sec, 0.072, 0.058, 0.045, mat_cloth_white, Vector3(-13.20, levels[2] + 0.04, 9.85), false, false, 8)
 
 
 # ==============================================================================
