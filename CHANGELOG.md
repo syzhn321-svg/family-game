@@ -6,6 +6,13 @@
 
 # Changelog
 
+## [v0.2.4-pre-alpha]
+- **Classic Flashlight & Hurricane Lantern Overhaul**: Rebuilt all 5 lighting tools (Normal, Heavy-Duty Battery, Hand-Crank Dynamo, UV Blacklight, and Hurricane Kerosene Lantern) with realistic classic silhouettes, recessed reflectors/bulbs, flush floor placement, and a live animated flickering kerosene flame inside the lantern.
+- **Mobile Performance & Shadow Optimizations**: Enabled structural occlusion culling, chunked static mesh batching, parked-car distance culling, idle container gating, and Dual Paraboloid lantern shadows, cutting gameplay shadow casters by ~66% and draw calls by ~48% while preventing lantern self-shadows and keeping dynamic teammate flashlight shadows intact.
+- **Kerosene Lantern Depth & Polish**: Added two-phase placement preview (hold to quick-place or tap/click to confirm), split Held vs. Placed Sanity Ward tiers, Pontianak bait curiosity around placed lanterns, Safe-Haven downed/revive support, and immediate mobile icon sync on placement.
+- **Refined Controls & Mobile UI**: Bound PC flashlight secondary actions to Right-Click (with `[C]`/`[R]` fallback), unified mobile onto Tap/Hold `LIGHT` with free thumb-aiming while holding, decluttered the mobile main menu with borderless typography, and slimmed down export packages by excluding dev files.
+- **Real CC0 Ambience & Footstep Recordings**: Replaced noisy synthetic wind/starter loops with real outdoor night, indoor room tone, wood creak, and 5-surface footstep recordings rebalanced for mobile and PC.
+
 ## [v0.2.3-pre-alpha]
 - **4 Distinct Flashlight Roles**: Each lighting tool now has its own behavior and secondary ability (including battery refills, hand-crank stabilization, placeable lantern light, and UV scanning/pulses) with updated HUD and mobile controls.
 - **Horror Audio Overhaul**: Added a 6-bus audio mix, 4-zone dynamic ambient soundscapes (outdoor, indoor, cellar, attic), 5 surface-specific footstep types (tile, wood, concrete, gravel, grass), spatial horror one-shots, dynamic hiding and cellar audio effects, and distinct enemy audio cues, rebalanced for clarity on phone speakers and PC alike.
