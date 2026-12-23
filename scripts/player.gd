@@ -820,6 +820,9 @@ func _update_fp_item_model() -> void:
 			if fp_right_arm:
 				fp_right_arm.position = Vector3(0.20, -0.22, -0.36)
 				fp_right_arm.rotation_degrees = Vector3(10.0, -10.0, 2.0)
+				var item_piv := fp_right_arm.get_node_or_null("ForearmPivot") as Node3D
+				if item_piv:
+					item_piv.rotation_degrees = item_piv.get_meta("default_rot", Vector3(26.0, 12.0, 10.0))
 		return
 
 	if not has_flashlight or not flashlight_enabled_by_host or flashlight_mode == "disabled":
@@ -840,18 +843,23 @@ func _update_fp_item_model() -> void:
 		ITEM_MODELS_SCRIPT.set_item_light_state(fp_item_model, flashlight_is_on and flashlight_enabled_by_host and (flashlight_energy > 0.05), flashlight_mode)
 
 		# Position item container and arms in camera screen view
+		var fp_piv := fp_right_arm.get_node_or_null("ForearmPivot") as Node3D if fp_right_arm else null
 		if flashlight_mode == "lantern":
-			fp_item_container.position = Vector3(0.26, 0.03, -0.45)
-			fp_item_container.rotation_degrees = Vector3(3.0, -10.0, 0.0)
+			fp_item_container.position = Vector3(0.305, 0.015, -0.37)
+			fp_item_container.rotation_degrees = Vector3(3.0, -54.0, 0.0)
 			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.262, 0.022, -0.422)
-				fp_right_arm.rotation_degrees = Vector3(12.0, -10.0, 4.0)
+				fp_right_arm.position = Vector3(0.315, 0.012, -0.342)
+				fp_right_arm.rotation_degrees = Vector3(8.0, 22.0, -8.0)
+				if fp_piv:
+					fp_piv.rotation_degrees = Vector3(52.0, -8.0, 6.0)
 		elif flashlight_mode == "crank":
 			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
 			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)
 			if fp_right_arm:
 				fp_right_arm.position = Vector3(0.218, -0.198, -0.376)
 				fp_right_arm.rotation_degrees = Vector3(10.0, -7.0, 2.0)
+				if fp_piv:
+					fp_piv.rotation_degrees = fp_piv.get_meta("default_rot", Vector3(26.0, 12.0, 10.0))
 		else:
 			# Normal flashlight, UV flashlight, Battery
 			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
@@ -859,6 +867,8 @@ func _update_fp_item_model() -> void:
 			if fp_right_arm:
 				fp_right_arm.position = Vector3(0.218, -0.198, -0.376)
 				fp_right_arm.rotation_degrees = Vector3(10.0, -7.0, 2.0)
+				if fp_piv:
+					fp_piv.rotation_degrees = fp_piv.get_meta("default_rot", Vector3(26.0, 12.0, 10.0))
 
 		# Align dynamic light sources to match lens or lantern mantle
 		var offset: Vector3 = fp_item_model.get_meta("light_offset") if fp_item_model.has_meta("light_offset") else Vector3(0, 0, -0.1)
