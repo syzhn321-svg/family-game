@@ -761,16 +761,35 @@ func _setup_fp_rig() -> void:
 	_update_fp_item_model()
 
 
+func _rebuild_fp_right_arm(grip_style: String) -> void:
+	if not fp_rig or not is_instance_valid(fp_rig):
+		return
+	if fp_right_arm and is_instance_valid(fp_right_arm):
+		fp_right_arm.queue_free()
+		fp_right_arm = null
+	_lockpick_fp_tool_r = null
+	var fp_profile: Dictionary = {}
+	if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.has_method("get_fp_arm_profile"):
+		fp_profile = (retro_skeleton.get_fp_arm_profile() as Dictionary).duplicate()
+	var palette: Dictionary = RETRO_SKELETON_SCRIPT.get_character_palette(character_name)
+	var skin_col: Color = fp_profile.get("skin", palette.get("skin", Color(0.80, 0.62, 0.48)))
+	var sleeve_col: Color = fp_profile.get("sleeve", palette.get("shirt", Color(0.25, 0.25, 0.30)))
+	fp_profile["grip_style"] = grip_style
+	fp_right_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, false, fp_profile)
+	fp_rig.add_child(fp_right_arm)
+	_disable_shadows_recursive(fp_right_arm)
+
+
 func _update_fp_arm_models() -> void:
 	if not fp_rig or not is_instance_valid(fp_rig):
 		return
 
-	if fp_right_arm and is_instance_valid(fp_right_arm):
-		fp_right_arm.queue_free()
-		fp_right_arm = null
 	if fp_left_arm and is_instance_valid(fp_left_arm):
 		fp_left_arm.queue_free()
 		fp_left_arm = null
+
+	var desired_grip: String = "fist" if (active_slot == HotbarSlot.FLASHLIGHT and flashlight_mode == "lantern") else "tube"
+	_rebuild_fp_right_arm(desired_grip)
 
 	var fp_profile: Dictionary = {}
 	if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.has_method("get_fp_arm_profile"):
@@ -778,9 +797,6 @@ func _update_fp_arm_models() -> void:
 	var palette: Dictionary = RETRO_SKELETON_SCRIPT.get_character_palette(character_name)
 	var skin_col: Color = fp_profile.get("skin", palette.get("skin", Color(0.80, 0.62, 0.48)))
 	var sleeve_col: Color = fp_profile.get("sleeve", palette.get("shirt", Color(0.25, 0.25, 0.30)))
-
-	fp_right_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, false, fp_profile)
-	fp_rig.add_child(fp_right_arm)
 
 	fp_left_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, true, fp_profile)
 	fp_left_arm.visible = false
@@ -810,6 +826,8 @@ func _update_fp_item_model() -> void:
 			if fp_right_arm:
 				fp_right_arm.visible = false
 			return
+		if fp_right_arm and str(fp_right_arm.get_meta("grip_style", "tube")) != "tube":
+			_rebuild_fp_right_arm("tube")
 		if fp_right_arm:
 			fp_right_arm.visible = true
 		fp_item_model = ITEM_MODELS_SCRIPT.create_item(carried_item_id, true, false)
@@ -832,6 +850,10 @@ func _update_fp_item_model() -> void:
 			fp_left_arm.visible = false
 		return
 
+	var need_grip: String = "fist" if flashlight_mode == "lantern" else "tube"
+	if fp_right_arm and str(fp_right_arm.get_meta("grip_style", "tube")) != need_grip:
+		_rebuild_fp_right_arm(need_grip)
+
 	if fp_right_arm:
 		fp_right_arm.visible = true
 
@@ -845,13 +867,13 @@ func _update_fp_item_model() -> void:
 		# Position item container and arms in camera screen view
 		var fp_piv := fp_right_arm.get_node_or_null("ForearmPivot") as Node3D if fp_right_arm else null
 		if flashlight_mode == "lantern":
-			fp_item_container.position = Vector3(0.245, 0.005, -0.30)
-			fp_item_container.rotation_degrees = Vector3(2.0, -74.0, 0.0)
+			fp_item_container.position = Vector3(0.240, 0.005, -0.305)
+			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0)
 			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.256, 0.002, -0.260)
-				fp_right_arm.rotation_degrees = Vector3(10.0, -4.0, -72.0)
+				fp_right_arm.position = Vector3(0.227, 0.002, -0.251)
+				fp_right_arm.rotation_degrees = Vector3(10.0, -14.0, 4.0)
 				if fp_piv:
-					fp_piv.rotation_degrees = Vector3(-5.0, 22.0, 72.0)
+					fp_piv.rotation_degrees = Vector3(16.0, 20.0, 4.0)
 		elif flashlight_mode == "crank":
 			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
 			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)

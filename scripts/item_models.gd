@@ -822,6 +822,8 @@ static func build_fp_arm(skin_col: Color, sleeve_col: Color, is_left: bool = fal
 	var long_sleeve: bool = bool(options.get("long_sleeve", true))
 	var arm_slim: float = clampf(float(options.get("arm_slim", 1.0)), 0.72, 1.15)
 	var r_sc: float = 0.78 * arm_slim
+	var grip_style: String = str(options.get("grip_style", "tube"))
+	arm_root.set_meta("grip_style", grip_style)
 	var watch_style: String = str(options.get("watch_style", ""))
 	var has_bracelet: bool = bool(options.get("bracelet", false))
 	var has_lace_cuff: bool = bool(options.get("lace_cuff", false))
@@ -928,40 +930,77 @@ static func build_fp_arm(skin_col: Color, sleeve_col: Color, is_left: bool = fal
 	wrist_ball.position = Vector3(0.0, -0.002, -0.010)
 	arm_root.add_child(wrist_ball)
 
-	var palm := _create_sphere(0.034 * r_sc, mat_skin, 14, 10)
-	palm.scale = Vector3(0.82, 0.84, 1.08)
-	palm.position = Vector3(sx * 0.003, -0.002, -0.039)
-	arm_root.add_child(palm)
+	if grip_style == "fist":
+		# Forward-facing punching fist enclosing a horizontal bar along X
+		var palm := _create_sphere(0.032 * r_sc, mat_skin, 14, 10)
+		palm.scale = Vector3(1.18, 0.58, 1.15)
+		palm.position = Vector3(0.0, 0.004, -0.036)
+		arm_root.add_child(palm)
 
-	# 4 smoothly tapered curved gripping fingers wrapping inward around the handle
-	var f_z_offsets := [-0.024, -0.035, -0.046, -0.056]
-	var f_radii := [0.0080 * r_sc, 0.0082 * r_sc, 0.0078 * r_sc, 0.0070 * r_sc]
-	var f_lengths := [0.044, 0.048, 0.046, 0.039]
-	for fi in range(4):
-		var fz: float = f_z_offsets[fi]
-		var fr: float = f_radii[fi]
-		var fl: float = f_lengths[fi]
+		var f_x_offsets := [-0.021, -0.007, 0.007, 0.020]
+		var f_radii := [0.0080 * r_sc, 0.0082 * r_sc, 0.0078 * r_sc, 0.0070 * r_sc]
+		for fi in range(4):
+			var fx: float = sx * f_x_offsets[fi] * arm_slim
+			var fr: float = f_radii[fi]
+			var arch: float = absf(float(fi) - 1.2)
+			var ky: float = 0.009 - arch * 0.0015
+			var kz: float = -0.056 + arch * 0.003
 
-		var knuckle := _create_sphere(fr * 1.10, mat_skin, 10, 6)
-		knuckle.position = Vector3(sx * -0.012, 0.013 - float(fi) * 0.0017, fz)
-		arm_root.add_child(knuckle)
+			var knuckle := _create_sphere(fr * 1.12, mat_skin, 10, 6)
+			knuckle.position = Vector3(fx, ky, kz)
+			arm_root.add_child(knuckle)
 
-		var finger_pts: Array[Vector3] = [
-			Vector3(sx * -0.012, 0.013 - float(fi) * 0.0017, fz),
-			Vector3(sx * -0.022, -0.003 - float(fi) * 0.0017, fz),
-			Vector3(sx * -0.017, -0.022 - float(fi) * 0.0009, fz),
-			Vector3(sx * -0.003, -0.025 - float(fi) * 0.0009, fz),
+			var finger_pts: Array[Vector3] = [
+				Vector3(fx, ky, kz),
+				Vector3(fx, ky - 0.002, kz - 0.016),
+				Vector3(fx, ky - 0.020, kz - 0.017),
+				Vector3(fx, ky - 0.027, kz - 0.002),
+			]
+			var finger_mesh := _create_tube_path(finger_pts, fr, mat_skin_shade if fi % 2 == 1 else mat_skin, 8)
+			arm_root.add_child(finger_mesh)
+
+		# Thumb wrapping along inner side and curling across front fingers
+		var thumb_pts: Array[Vector3] = [
+			Vector3(sx * -0.024 * arm_slim, 0.000, -0.028),
+			Vector3(sx * -0.031 * arm_slim, -0.006, -0.046),
+			Vector3(sx * -0.020 * arm_slim, -0.014, -0.062),
 		]
-		var finger_mesh := _create_tube_path(finger_pts, fr * (fl / 0.046), mat_skin_shade if fi % 2 == 1 else mat_skin, 8)
-		arm_root.add_child(finger_mesh)
+		arm_root.add_child(_create_tube_path(thumb_pts, 0.0088 * r_sc, mat_skin, 8))
+	else:
+		var palm := _create_sphere(0.034 * r_sc, mat_skin, 14, 10)
+		palm.scale = Vector3(0.82, 0.84, 1.08)
+		palm.position = Vector3(sx * 0.003, -0.002, -0.039)
+		arm_root.add_child(palm)
 
-	# Sculpted opposable thumb angled along the upper inner grip
-	var thumb_pts: Array[Vector3] = [
-		Vector3(sx * 0.014, 0.003, -0.020),
-		Vector3(sx * 0.021, 0.016, -0.035),
-		Vector3(sx * 0.018, 0.022, -0.052),
-	]
-	arm_root.add_child(_create_tube_path(thumb_pts, 0.0088 * r_sc, mat_skin, 8))
+		# 4 smoothly tapered curved gripping fingers wrapping inward around the handle
+		var f_z_offsets := [-0.024, -0.035, -0.046, -0.056]
+		var f_radii := [0.0080 * r_sc, 0.0082 * r_sc, 0.0078 * r_sc, 0.0070 * r_sc]
+		var f_lengths := [0.044, 0.048, 0.046, 0.039]
+		for fi in range(4):
+			var fz: float = f_z_offsets[fi]
+			var fr: float = f_radii[fi]
+			var fl: float = f_lengths[fi]
+
+			var knuckle := _create_sphere(fr * 1.10, mat_skin, 10, 6)
+			knuckle.position = Vector3(sx * -0.012, 0.013 - float(fi) * 0.0017, fz)
+			arm_root.add_child(knuckle)
+
+			var finger_pts: Array[Vector3] = [
+				Vector3(sx * -0.012, 0.013 - float(fi) * 0.0017, fz),
+				Vector3(sx * -0.022, -0.003 - float(fi) * 0.0017, fz),
+				Vector3(sx * -0.017, -0.022 - float(fi) * 0.0009, fz),
+				Vector3(sx * -0.003, -0.025 - float(fi) * 0.0009, fz),
+			]
+			var finger_mesh := _create_tube_path(finger_pts, fr * (fl / 0.046), mat_skin_shade if fi % 2 == 1 else mat_skin, 8)
+			arm_root.add_child(finger_mesh)
+
+		# Sculpted opposable thumb angled along the upper inner grip
+		var thumb_pts: Array[Vector3] = [
+			Vector3(sx * 0.014, 0.003, -0.020),
+			Vector3(sx * 0.021, 0.016, -0.035),
+			Vector3(sx * 0.018, 0.022, -0.052),
+		]
+		arm_root.add_child(_create_tube_path(thumb_pts, 0.0088 * r_sc, mat_skin, 8))
 
 	return arm_root
 
