@@ -772,14 +772,17 @@ func _update_fp_arm_models() -> void:
 		fp_left_arm.queue_free()
 		fp_left_arm = null
 
+	var fp_profile: Dictionary = {}
+	if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.has_method("get_fp_arm_profile"):
+		fp_profile = retro_skeleton.get_fp_arm_profile()
 	var palette: Dictionary = RETRO_SKELETON_SCRIPT.get_character_palette(character_name)
-	var skin_col: Color = palette.get("skin", Color(0.80, 0.62, 0.48))
-	var sleeve_col: Color = palette.get("shirt", Color(0.25, 0.25, 0.30))
+	var skin_col: Color = fp_profile.get("skin", palette.get("skin", Color(0.80, 0.62, 0.48)))
+	var sleeve_col: Color = fp_profile.get("sleeve", palette.get("shirt", Color(0.25, 0.25, 0.30)))
 
-	fp_right_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, false)
+	fp_right_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, false, fp_profile)
 	fp_rig.add_child(fp_right_arm)
 
-	fp_left_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, true)
+	fp_left_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, true, fp_profile)
 	fp_left_arm.visible = false
 	fp_rig.add_child(fp_left_arm)
 	_disable_shadows_recursive(fp_rig)

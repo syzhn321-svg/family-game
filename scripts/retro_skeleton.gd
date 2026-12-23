@@ -205,27 +205,39 @@ func _build_skeleton() -> void:
 	add_child(pelvis_node)
 
 	var pelvis_mat := shirt_mat if is_female else pants_mat
-	var pelvis_mesh := _create_box(
-		Vector3(chest_w * 0.92, 0.16 * height_mult, chest_d * 0.94),
+	var pelvis_mesh := _create_superellipse_column(
+		chest_w * 0.90, chest_d * 0.92,
+		chest_w * 0.93, chest_d * 0.95,
+		chest_w * 0.91, chest_d * 0.93,
+		0.16 * height_mult,
 		pelvis_mat,
-		Vector3(0.0, 0.0, 0.0)
+		Vector3(0.0, 0.0, 0.0),
+		3.2, 16
 	)
 	pelvis_node.add_child(pelvis_mesh)
 
 	if is_female:
 		# Baju Kurung long tunic hem falling gracefully over hips/upper thighs
-		var tunic_hem := _create_box(
-			Vector3(chest_w * 1.00, 0.24 * height_mult, chest_d * 1.02),
+		var tunic_hem := _create_superellipse_column(
+			chest_w * 0.95, chest_d * 0.96,
+			chest_w * 1.01, chest_d * 1.02,
+			chest_w * 1.06, chest_d * 1.06,
+			0.24 * height_mult,
 			shirt_mat,
-			Vector3(0.0, -0.10 * height_mult, 0.0)
+			Vector3(0.0, -0.10 * height_mult, 0.0),
+			3.2, 16
 		)
 		pelvis_node.add_child(tunic_hem)
 	else:
 		# Male belt & subtle buckle (front -Z)
-		var belt_mesh := _create_box(
-			Vector3(chest_w * 0.94, 0.036, chest_d * 0.96),
+		var belt_mesh := _create_superellipse_column(
+			chest_w * 0.94, chest_d * 0.96,
+			chest_w * 0.95, chest_d * 0.97,
+			chest_w * 0.94, chest_d * 0.96,
+			0.038,
 			_make_mat(Color(0.11, 0.09, 0.08)),
-			Vector3(0.0, 0.07 * height_mult, 0.0)
+			Vector3(0.0, 0.07 * height_mult, 0.0),
+			3.2, 16
 		)
 		pelvis_node.add_child(belt_mesh)
 
@@ -242,10 +254,14 @@ func _build_skeleton() -> void:
 	chest_node.position.y = 0.08 * height_mult
 	pelvis_node.add_child(chest_node)
 
-	var torso_mesh := _create_box(
-		Vector3(chest_w, chest_h, chest_d),
+	var torso_mesh := _create_superellipse_column(
+		chest_w * 1.02, chest_d * 1.00,
+		chest_w * 0.98, chest_d * 1.02,
+		chest_w * 0.90, chest_d * 0.93,
+		chest_h,
 		shirt_mat,
-		Vector3(0.0, chest_h * 0.5, 0.0)
+		Vector3(0.0, chest_h * 0.5, 0.0),
+		3.2, 16
 	)
 	chest_node.add_child(torso_mesh)
 
@@ -532,18 +548,18 @@ func _build_skeleton() -> void:
 	left_shoulder.add_child(left_upper_arm)
 
 	if is_female:
-		var l_sleeve := _create_box(Vector3(0.092 * limb_thickness, arm_len * 1.03, 0.092 * limb_thickness), shirt_mat, Vector3(0.0, -arm_len * 0.50, 0.0))
+		var l_sleeve := _create_tapered_limb(0.048 * limb_thickness, 0.048 * limb_thickness, 0.042 * limb_thickness, 0.042 * limb_thickness, arm_len * 1.04, shirt_mat, Vector3(0.0, -arm_len * 0.50, 0.0))
 		left_upper_arm.add_child(l_sleeve)
 	else:
-		var l_sleeve := _create_box(Vector3(0.096 * limb_thickness, arm_len * 0.55, 0.096 * limb_thickness), shirt_mat, Vector3(0.0, -arm_len * 0.27, 0.0))
-		var l_uarm_skin := _create_box(Vector3(0.084 * limb_thickness, arm_len * 0.52, 0.084 * limb_thickness), skin_mat, Vector3(0.0, -arm_len * 0.76, 0.0))
+		var l_sleeve := _create_tapered_limb(0.052 * limb_thickness, 0.052 * limb_thickness, 0.048 * limb_thickness, 0.048 * limb_thickness, arm_len * 0.56, shirt_mat, Vector3(0.0, -arm_len * 0.27, 0.0))
+		var l_uarm_skin := _create_tapered_limb(0.043 * limb_thickness, 0.043 * limb_thickness, 0.039 * limb_thickness, 0.039 * limb_thickness, arm_len * 0.54, skin_mat, Vector3(0.0, -arm_len * 0.76, 0.0))
 		left_upper_arm.add_child(l_sleeve)
 		left_upper_arm.add_child(l_uarm_skin)
 		if is_syazril:
 			# 3 white Adidas stripes running down outer sleeve
 			var white_mat := _make_mat(Color(0.93, 0.93, 0.93))
 			for s in range(3):
-				var str_l := _create_box(Vector3(0.008 * limb_thickness, arm_len * 0.50, 0.015 * limb_thickness), white_mat, Vector3(-0.050 * limb_thickness, -arm_len * 0.27, (-0.026 + s * 0.026) * limb_thickness))
+				var str_l := _create_box(Vector3(0.008 * limb_thickness, arm_len * 0.44, 0.014 * limb_thickness), white_mat, Vector3(-0.049 * limb_thickness, -arm_len * 0.28, (-0.022 + s * 0.022) * limb_thickness))
 				left_upper_arm.add_child(str_l)
 
 	left_elbow = Node3D.new()
@@ -556,26 +572,26 @@ func _build_skeleton() -> void:
 	left_elbow.add_child(left_forearm)
 
 	if is_aleysa:
-		var l_farm_mesh := _create_box(Vector3(0.084 * limb_thickness, forearm_len * 1.06, 0.084 * limb_thickness), shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
+		var l_farm_mesh := _create_tapered_limb(0.042 * limb_thickness, 0.042 * limb_thickness, 0.036 * limb_thickness, 0.036 * limb_thickness, forearm_len * 1.06, shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
 		left_forearm.add_child(l_farm_mesh)
 	elif is_amelya:
-		var l_farm_mesh := _create_box(Vector3(0.084 * limb_thickness, forearm_len * 1.06, 0.084 * limb_thickness), shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
-		var lace_cuff := _create_box(Vector3(0.092 * limb_thickness, 0.056, 0.092 * limb_thickness), _make_mat(Color(0.91, 0.89, 0.88)), Vector3(0.0, -forearm_len * 0.80, 0.0))
+		var l_farm_mesh := _create_tapered_limb(0.042 * limb_thickness, 0.042 * limb_thickness, 0.036 * limb_thickness, 0.036 * limb_thickness, forearm_len * 1.06, shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
+		var lace_cuff := _create_cylinder(0.042 * limb_thickness, 0.040 * limb_thickness, 0.056, _make_mat(Color(0.91, 0.89, 0.88)), Vector3(0.0, -forearm_len * 0.80, 0.0))
 		left_forearm.add_child(l_farm_mesh)
 		left_forearm.add_child(lace_cuff)
 	else:
-		var l_farm_mesh := _create_box(Vector3(0.075 * limb_thickness, forearm_len * 1.06, 0.075 * limb_thickness), skin_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
+		var l_farm_mesh := _create_tapered_limb(0.039 * limb_thickness, 0.039 * limb_thickness, 0.032 * limb_thickness, 0.032 * limb_thickness, forearm_len * 1.06, skin_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
 		left_forearm.add_child(l_farm_mesh)
 
 	# Syazril G-Shock Watch on Left Wrist / Dad Gold Watch on Left Wrist
 	if is_syazril:
-		var watch_mesh := _create_box(Vector3(0.088, 0.032, 0.088), _make_mat(Color(0.11, 0.11, 0.13)), Vector3(0.0, -forearm_len * 0.85, 0.0))
-		var watch_dial := _create_box(Vector3(0.038, 0.034, 0.015), _make_mat(Color(0.62, 0.66, 0.68)), Vector3(0.0, -forearm_len * 0.85, -0.046))
+		var watch_mesh := _create_cylinder(0.036 * limb_thickness, 0.036 * limb_thickness, 0.028, _make_mat(Color(0.11, 0.11, 0.13)), Vector3(0.0, -forearm_len * 0.85, 0.0))
+		var watch_dial := _create_box(Vector3(0.032, 0.030, 0.012), _make_mat(Color(0.62, 0.66, 0.68)), Vector3(0.0, -forearm_len * 0.85, -0.036 * limb_thickness))
 		left_forearm.add_child(watch_mesh)
 		left_forearm.add_child(watch_dial)
 	elif is_dad:
-		var watch_mesh := _create_box(Vector3(0.084, 0.025, 0.084), _make_mat(Color(0.20, 0.18, 0.15)), Vector3(0.0, -forearm_len * 0.88, 0.0))
-		var watch_face := _create_box(Vector3(0.034, 0.028, 0.014), _make_mat(Color(0.85, 0.70, 0.30)), Vector3(0.0, -forearm_len * 0.88, -0.044))
+		var watch_mesh := _create_cylinder(0.035 * limb_thickness, 0.035 * limb_thickness, 0.022, _make_mat(Color(0.20, 0.18, 0.15)), Vector3(0.0, -forearm_len * 0.88, 0.0))
+		var watch_face := _create_box(Vector3(0.028, 0.024, 0.012), _make_mat(Color(0.85, 0.70, 0.30)), Vector3(0.0, -forearm_len * 0.88, -0.035 * limb_thickness))
 		left_forearm.add_child(watch_mesh)
 		left_forearm.add_child(watch_face)
 
@@ -583,7 +599,7 @@ func _build_skeleton() -> void:
 	left_hand.name = "LeftHand"
 	left_hand.position.y = -forearm_len
 	left_forearm.add_child(left_hand)
-	left_hand.add_child(_create_box(Vector3(0.065 * limb_thickness, 0.085, 0.045 * limb_thickness), skin_mat, Vector3(0.0, -0.042, 0.0)))
+	left_hand.add_child(_create_sculpted_hand_mesh(limb_thickness, skin_mat))
 
 	# Right Arm (+X)
 	right_shoulder = Node3D.new()
@@ -597,17 +613,17 @@ func _build_skeleton() -> void:
 	right_shoulder.add_child(right_upper_arm)
 
 	if is_female:
-		var r_sleeve := _create_box(Vector3(0.092 * limb_thickness, arm_len * 1.03, 0.092 * limb_thickness), shirt_mat, Vector3(0.0, -arm_len * 0.50, 0.0))
+		var r_sleeve := _create_tapered_limb(0.048 * limb_thickness, 0.048 * limb_thickness, 0.042 * limb_thickness, 0.042 * limb_thickness, arm_len * 1.04, shirt_mat, Vector3(0.0, -arm_len * 0.50, 0.0))
 		right_upper_arm.add_child(r_sleeve)
 	else:
-		var r_sleeve := _create_box(Vector3(0.096 * limb_thickness, arm_len * 0.55, 0.096 * limb_thickness), shirt_mat, Vector3(0.0, -arm_len * 0.27, 0.0))
-		var r_uarm_skin := _create_box(Vector3(0.084 * limb_thickness, arm_len * 0.52, 0.084 * limb_thickness), skin_mat, Vector3(0.0, -arm_len * 0.76, 0.0))
+		var r_sleeve := _create_tapered_limb(0.052 * limb_thickness, 0.052 * limb_thickness, 0.048 * limb_thickness, 0.048 * limb_thickness, arm_len * 0.56, shirt_mat, Vector3(0.0, -arm_len * 0.27, 0.0))
+		var r_uarm_skin := _create_tapered_limb(0.043 * limb_thickness, 0.043 * limb_thickness, 0.039 * limb_thickness, 0.039 * limb_thickness, arm_len * 0.54, skin_mat, Vector3(0.0, -arm_len * 0.76, 0.0))
 		right_upper_arm.add_child(r_sleeve)
 		right_upper_arm.add_child(r_uarm_skin)
 		if is_syazril:
 			var white_mat := _make_mat(Color(0.93, 0.93, 0.93))
 			for s in range(3):
-				var str_r := _create_box(Vector3(0.008 * limb_thickness, arm_len * 0.50, 0.015 * limb_thickness), white_mat, Vector3(0.050 * limb_thickness, -arm_len * 0.27, (-0.026 + s * 0.026) * limb_thickness))
+				var str_r := _create_box(Vector3(0.008 * limb_thickness, arm_len * 0.44, 0.014 * limb_thickness), white_mat, Vector3(0.049 * limb_thickness, -arm_len * 0.28, (-0.022 + s * 0.022) * limb_thickness))
 				right_upper_arm.add_child(str_r)
 
 	right_elbow = Node3D.new()
@@ -620,25 +636,25 @@ func _build_skeleton() -> void:
 	right_elbow.add_child(right_forearm)
 
 	if is_aleysa:
-		var r_farm_mesh := _create_box(Vector3(0.084 * limb_thickness, forearm_len * 1.06, 0.084 * limb_thickness), shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
+		var r_farm_mesh := _create_tapered_limb(0.042 * limb_thickness, 0.042 * limb_thickness, 0.036 * limb_thickness, 0.036 * limb_thickness, forearm_len * 1.06, shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
 		right_forearm.add_child(r_farm_mesh)
 		# Subtle gold bracelet on right wrist matching Aleysa.png
-		var bracelet := _create_box(Vector3(0.088 * limb_thickness, 0.016, 0.088 * limb_thickness), _make_mat(Color(0.86, 0.70, 0.28)), Vector3(0.0, -forearm_len * 0.92, 0.0))
+		var bracelet := _create_cylinder(0.039 * limb_thickness, 0.039 * limb_thickness, 0.016, _make_mat(Color(0.86, 0.70, 0.28)), Vector3(0.0, -forearm_len * 0.92, 0.0))
 		right_forearm.add_child(bracelet)
 	elif is_amelya:
-		var r_farm_mesh := _create_box(Vector3(0.084 * limb_thickness, forearm_len * 1.06, 0.084 * limb_thickness), shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
-		var lace_cuff := _create_box(Vector3(0.092 * limb_thickness, 0.056, 0.092 * limb_thickness), _make_mat(Color(0.91, 0.89, 0.88)), Vector3(0.0, -forearm_len * 0.80, 0.0))
+		var r_farm_mesh := _create_tapered_limb(0.042 * limb_thickness, 0.042 * limb_thickness, 0.036 * limb_thickness, 0.036 * limb_thickness, forearm_len * 1.06, shirt_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
+		var lace_cuff := _create_cylinder(0.042 * limb_thickness, 0.040 * limb_thickness, 0.056, _make_mat(Color(0.91, 0.89, 0.88)), Vector3(0.0, -forearm_len * 0.80, 0.0))
 		right_forearm.add_child(r_farm_mesh)
 		right_forearm.add_child(lace_cuff)
 	else:
-		var r_farm_mesh := _create_box(Vector3(0.075 * limb_thickness, forearm_len * 1.06, 0.075 * limb_thickness), skin_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
+		var r_farm_mesh := _create_tapered_limb(0.039 * limb_thickness, 0.039 * limb_thickness, 0.032 * limb_thickness, 0.032 * limb_thickness, forearm_len * 1.06, skin_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
 		right_forearm.add_child(r_farm_mesh)
 
 	right_hand = Node3D.new()
 	right_hand.name = "RightHand"
 	right_hand.position.y = -forearm_len
 	right_forearm.add_child(right_hand)
-	right_hand.add_child(_create_box(Vector3(0.065 * limb_thickness, 0.085, 0.045 * limb_thickness), skin_mat, Vector3(0.0, -0.042, 0.0)))
+	right_hand.add_child(_create_sculpted_hand_mesh(limb_thickness, skin_mat))
 
 	# Mount point for held 3D light sources / items in right hand
 	held_item_mount = Node3D.new()
@@ -659,7 +675,7 @@ func _build_skeleton() -> void:
 	left_thigh = Node3D.new()
 	left_thigh.name = "LeftThigh"
 	left_hip.add_child(left_thigh)
-	left_thigh.add_child(_create_box(Vector3((0.145 if is_female else 0.128) * limb_thickness, thigh_len * 1.06, (0.148 if is_female else 0.135) * limb_thickness), pants_mat, Vector3(0.0, -thigh_len * 0.50, 0.0)))
+	left_thigh.add_child(_create_tapered_limb((0.074 if is_female else 0.068) * limb_thickness, (0.076 if is_female else 0.071) * limb_thickness, (0.068 if is_female else 0.058) * limb_thickness, (0.070 if is_female else 0.061) * limb_thickness, thigh_len * 1.06, pants_mat, Vector3(0.0, -thigh_len * 0.50, 0.0)))
 
 	left_knee = Node3D.new()
 	left_knee.name = "LeftKnee"
@@ -669,15 +685,14 @@ func _build_skeleton() -> void:
 	left_shin = Node3D.new()
 	left_shin.name = "LeftShin"
 	left_knee.add_child(left_shin)
-	left_shin.add_child(_create_box(Vector3((0.138 if is_female else 0.108) * limb_thickness, shin_len * 1.08, (0.140 if is_female else 0.115) * limb_thickness), pants_mat, Vector3(0.0, -shin_len * 0.48, 0.0)))
+	left_shin.add_child(_create_tapered_limb((0.069 if is_female else 0.058) * limb_thickness, (0.071 if is_female else 0.061) * limb_thickness, (0.066 if is_female else 0.047) * limb_thickness, (0.068 if is_female else 0.050) * limb_thickness, shin_len * 1.08, pants_mat, Vector3(0.0, -shin_len * 0.48, 0.0)))
 
 	left_foot = Node3D.new()
 	left_foot.name = "LeftFoot"
 	left_foot.position.y = -shin_len
 	left_shin.add_child(left_foot)
 	var sole_col := Color(0.12, 0.08, 0.06) if (is_dad or is_amelya) else Color(0.84, 0.84, 0.84)
-	left_foot.add_child(_create_box(Vector3(0.11 * limb_thickness, 0.085, 0.22 * limb_thickness), shoes_mat, Vector3(0.0, -0.042, -0.04)))
-	left_foot.add_child(_create_box(Vector3(0.115 * limb_thickness, 0.025, 0.23 * limb_thickness), _make_mat(sole_col), Vector3(0.0, -0.085, -0.04)))
+	left_foot.add_child(_create_sculpted_shoe(limb_thickness, shoes_mat, _make_mat(sole_col)))
 
 	# Right Leg (+X)
 	right_hip = Node3D.new()
@@ -688,7 +703,7 @@ func _build_skeleton() -> void:
 	right_thigh = Node3D.new()
 	right_thigh.name = "RightThigh"
 	right_hip.add_child(right_thigh)
-	right_thigh.add_child(_create_box(Vector3((0.145 if is_female else 0.128) * limb_thickness, thigh_len * 1.06, (0.148 if is_female else 0.135) * limb_thickness), pants_mat, Vector3(0.0, -thigh_len * 0.50, 0.0)))
+	right_thigh.add_child(_create_tapered_limb((0.074 if is_female else 0.068) * limb_thickness, (0.076 if is_female else 0.071) * limb_thickness, (0.068 if is_female else 0.058) * limb_thickness, (0.070 if is_female else 0.061) * limb_thickness, thigh_len * 1.06, pants_mat, Vector3(0.0, -thigh_len * 0.50, 0.0)))
 
 	right_knee = Node3D.new()
 	right_knee.name = "RightKnee"
@@ -698,14 +713,13 @@ func _build_skeleton() -> void:
 	right_shin = Node3D.new()
 	right_shin.name = "RightShin"
 	right_knee.add_child(right_shin)
-	right_shin.add_child(_create_box(Vector3((0.138 if is_female else 0.108) * limb_thickness, shin_len * 1.08, (0.140 if is_female else 0.115) * limb_thickness), pants_mat, Vector3(0.0, -shin_len * 0.48, 0.0)))
+	right_shin.add_child(_create_tapered_limb((0.069 if is_female else 0.058) * limb_thickness, (0.071 if is_female else 0.061) * limb_thickness, (0.066 if is_female else 0.047) * limb_thickness, (0.068 if is_female else 0.050) * limb_thickness, shin_len * 1.08, pants_mat, Vector3(0.0, -shin_len * 0.48, 0.0)))
 
 	right_foot = Node3D.new()
 	right_foot.name = "RightFoot"
 	right_foot.position.y = -shin_len
 	right_shin.add_child(right_foot)
-	right_foot.add_child(_create_box(Vector3(0.11 * limb_thickness, 0.085, 0.22 * limb_thickness), shoes_mat, Vector3(0.0, -0.042, -0.04)))
-	right_foot.add_child(_create_box(Vector3(0.115 * limb_thickness, 0.025, 0.23 * limb_thickness), _make_mat(sole_col), Vector3(0.0, -0.085, -0.04)))
+	right_foot.add_child(_create_sculpted_shoe(limb_thickness, shoes_mat, _make_mat(sole_col)))
 
 	if is_custom:
 		_build_custom_limb_details(height_mult, limb_thickness, arm_len, forearm_len, thigh_len, shin_len)
@@ -2563,12 +2577,211 @@ func _create_cylinder(r_top: float, r_bot: float, height: float, mat: Material, 
 	cyl.top_radius = r_top
 	cyl.bottom_radius = r_bot
 	cyl.height = height
-	cyl.radial_segments = 8
+	cyl.radial_segments = 14
 	cyl.material = mat
 	mi.mesh = cyl
 	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return mi
+
+
+func get_fp_arm_profile() -> Dictionary:
+	## Returns matching colors and wrist/sleeve cosmetic details for the 1st-person arm viewmodel.
+	var norm := character_name.to_lower()
+	var is_aleysa := ("aleysa" in norm)
+	var is_amelya := ("amelya" in norm)
+	var is_syazril := ("syazril" in norm)
+	var is_syahirul := ("syahirul" in norm)
+	var is_dad_char := ("dad" in norm or "ayah" in norm)
+	var is_custom := (norm == "custom" or norm == "survivor") or (not (is_aleysa or is_amelya or is_syazril or is_syahirul or is_dad_char))
+	var pal: Dictionary = _get_custom_palette() if is_custom else _get_palette()
+	var top_style: int = int(custom_avatar.get("top_style", 0)) if is_custom else 0
+	var long_sleeve: bool = is_aleysa or is_amelya or (is_custom and ((not is_male) or (top_style in [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])))
+	var watch_style: String = "gshock" if is_syazril else ("gold" if is_dad_char else "")
+	var cuff_band_col := Color(0.0, 0.0, 0.0, 0.0)
+	if is_custom and top_style == 7:
+		cuff_band_col = Color(0.86, 0.88, 0.90, 1.0)
+	elif is_custom and top_style == 8:
+		cuff_band_col = Color(0.84, 0.94, 0.22, 1.0)
+	return {
+		"skin": pal.get("skin", Color(0.80, 0.62, 0.48)),
+		"sleeve": pal.get("shirt", Color(0.25, 0.25, 0.30)),
+		"long_sleeve": long_sleeve,
+		"watch_style": watch_style,
+		"bracelet": is_aleysa,
+		"lace_cuff": is_amelya,
+		"cuff_band_col": cuff_band_col,
+	}
+
+
+func _add_tri_outward_raw(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ref_center: Vector3) -> void:
+	var desired := ((a + b + c) / 3.0 - ref_center).normalized()
+	var n_ac_ab := (c - a).cross(b - a)
+	if n_ac_ab.dot(desired) >= 0.0:
+		st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
+	else:
+		st.add_vertex(a); st.add_vertex(c); st.add_vertex(b)
+
+
+func _create_superellipse_column(w_top: float, d_top: float, w_mid: float, d_mid: float, w_bot: float, d_bot: float, height: float, mat: Material, pos: Vector3, exponent: float = 3.2, segs: int = 16) -> MeshInstance3D:
+	## Smoothly beveled superellipse column keeping front/back faces nearly flat
+	## so existing chest badges, hijabs, collars, and vests remain 100% flush.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hh := height * 0.5
+	var p_exp: float = 2.0 / maxf(exponent, 1.0)
+	var ring_specs := [
+		[-hh, w_bot * 0.88, d_bot * 0.88],
+		[-hh * 0.72, w_bot, d_bot],
+		[0.0, w_mid, d_mid],
+		[hh * 0.72, w_top, d_top],
+		[hh, w_top * 0.88, d_top * 0.88],
+	]
+	var rings: Array = []
+	for sp in ring_specs:
+		var ry: float = float(sp[0])
+		var rx: float = float(sp[1]) * 0.5
+		var rz: float = float(sp[2]) * 0.5
+		var ring: Array[Vector3] = []
+		for s in range(segs):
+			var a: float = TAU * float(s) / float(segs)
+			var ca := cos(a)
+			var sa := sin(a)
+			var sx: float = signf(ca) * pow(absf(ca), p_exp) * rx
+			var sz: float = signf(sa) * pow(absf(sa), p_exp) * rz
+			ring.append(Vector3(sx, ry, sz))
+		rings.append(ring)
+
+	var center := Vector3.ZERO
+	for r_i in range(rings.size() - 1):
+		var r0: Array[Vector3] = rings[r_i]
+		var r1: Array[Vector3] = rings[r_i + 1]
+		for s in range(segs):
+			var sn := (s + 1) % segs
+			_add_tri_outward_raw(st, r0[s], r0[sn], r1[sn], center)
+			_add_tri_outward_raw(st, r0[s], r1[sn], r1[s], center)
+
+	var bot_c := Vector3(0.0, -hh, 0.0)
+	var top_c := Vector3(0.0, hh, 0.0)
+	var r_bot: Array[Vector3] = rings[0]
+	var r_top: Array[Vector3] = rings[rings.size() - 1]
+	for s in range(segs):
+		var sn := (s + 1) % segs
+		_add_tri_outward_raw(st, r_bot[s], bot_c, r_bot[sn], center)
+		_add_tri_outward_raw(st, r_top[s], r_top[sn], top_c, center)
+
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return mi
+
+
+func _create_tapered_limb(rx_top: float, rz_top: float, rx_bot: float, rz_bot: float, height: float, mat: Material, pos: Vector3, segs: int = 12) -> MeshInstance3D:
+	## Smooth tapered elliptical limb with rounded dome caps at joints.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hh := height * 0.5
+	var cap_top := minf(hh * 0.32, (rx_top + rz_top) * 0.42)
+	var cap_bot := minf(hh * 0.32, (rx_bot + rz_bot) * 0.42)
+	var ring_specs := [
+		[-hh, rx_bot * 0.42, rz_bot * 0.42],
+		[-hh + cap_bot * 0.45, rx_bot * 0.88, rz_bot * 0.88],
+		[-hh + cap_bot, rx_bot, rz_bot],
+		[0.0, (rx_top + rx_bot) * 0.51, (rz_top + rz_bot) * 0.51],
+		[hh - cap_top, rx_top, rz_top],
+		[hh - cap_top * 0.45, rx_top * 0.88, rz_top * 0.88],
+		[hh, rx_top * 0.42, rz_top * 0.42],
+	]
+	var rings: Array = []
+	for sp in ring_specs:
+		var ry: float = float(sp[0])
+		var rx: float = float(sp[1])
+		var rz: float = float(sp[2])
+		var ring: Array[Vector3] = []
+		for s in range(segs):
+			var a: float = TAU * float(s) / float(segs)
+			ring.append(Vector3(cos(a) * rx, ry, sin(a) * rz))
+		rings.append(ring)
+
+	var center := Vector3.ZERO
+	for r_i in range(rings.size() - 1):
+		var r0: Array[Vector3] = rings[r_i]
+		var r1: Array[Vector3] = rings[r_i + 1]
+		for s in range(segs):
+			var sn := (s + 1) % segs
+			_add_tri_outward_raw(st, r0[s], r0[sn], r1[sn], center)
+			_add_tri_outward_raw(st, r0[s], r1[sn], r1[s], center)
+
+	var bot_c := Vector3(0.0, -hh - cap_bot * 0.14, 0.0)
+	var top_c := Vector3(0.0, hh + cap_top * 0.14, 0.0)
+	var r_bot: Array[Vector3] = rings[0]
+	var r_top: Array[Vector3] = rings[rings.size() - 1]
+	for s in range(segs):
+		var sn := (s + 1) % segs
+		_add_tri_outward_raw(st, r_bot[s], bot_c, r_bot[sn], center)
+		_add_tri_outward_raw(st, r_top[s], r_top[sn], top_c, center)
+
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return mi
+
+
+func _create_sculpted_hand_mesh(limb_thickness: float, skin_mat: Material) -> Node3D:
+	var hand_root := Node3D.new()
+	var palm := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.036
+	sm.height = 0.072
+	sm.radial_segments = 10
+	sm.rings = 6
+	sm.material = skin_mat
+	palm.mesh = sm
+	palm.scale = Vector3(0.92 * limb_thickness, 1.05, 0.66 * limb_thickness)
+	palm.position = Vector3(0.0, -0.036, 0.0)
+	palm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	hand_root.add_child(palm)
+
+	var fingers := MeshInstance3D.new()
+	var fm := SphereMesh.new()
+	fm.radius = 0.028
+	fm.height = 0.056
+	fm.radial_segments = 10
+	fm.rings = 5
+	fm.material = skin_mat
+	fingers.mesh = fm
+	fingers.scale = Vector3(1.06 * limb_thickness, 0.90, 0.72 * limb_thickness)
+	fingers.position = Vector3(0.0, -0.068, -0.008 * limb_thickness)
+	fingers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	hand_root.add_child(fingers)
+	return hand_root
+
+
+func _create_sculpted_shoe(limb_thickness: float, shoes_mat: Material, sole_mat: Material) -> Node3D:
+	var shoe_root := Node3D.new()
+	var upper := _create_superellipse_column(
+		0.098 * limb_thickness, 0.195 * limb_thickness,
+		0.112 * limb_thickness, 0.222 * limb_thickness,
+		0.110 * limb_thickness, 0.220 * limb_thickness,
+		0.082, shoes_mat, Vector3(0.0, -0.042, -0.04),
+		2.6, 14
+	)
+	shoe_root.add_child(upper)
+	var sole := _create_superellipse_column(
+		0.114 * limb_thickness, 0.230 * limb_thickness,
+		0.116 * limb_thickness, 0.234 * limb_thickness,
+		0.114 * limb_thickness, 0.230 * limb_thickness,
+		0.025, sole_mat, Vector3(0.0, -0.085, -0.04),
+		2.6, 14
+	)
+	shoe_root.add_child(sole)
+	return shoe_root
 
 
 func _reset_cosmetic_tracking() -> void:

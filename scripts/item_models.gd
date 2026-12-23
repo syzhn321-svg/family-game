@@ -812,42 +812,151 @@ static func set_item_light_state(item_root: Node3D, is_active: bool, mode: Strin
 					bulb_mat.emission = Color(1.0, 0.94, 0.76) * 2.6
 
 
-static func build_fp_arm(skin_col: Color, sleeve_col: Color, is_left: bool = false) -> Node3D:
+static func build_fp_arm(skin_col: Color, sleeve_col: Color, is_left: bool = false, options: Dictionary = {}) -> Node3D:
+	## Smooth anatomical low-poly 1st-person arm & gripping hand with optional
+	## character-aware sleeve length, cuff trim, watch, or bracelet.
 	var arm_root := Node3D.new()
 	arm_root.name = "LeftArm" if is_left else "RightArm"
 	var sx: float = -1.0 if is_left else 1.0
 
-	var mat_skin := _make_mat(skin_col, 0.85, 0.05)
-	var mat_sleeve := _make_mat(sleeve_col, 0.88, 0.05)
+	var long_sleeve: bool = bool(options.get("long_sleeve", true))
+	var watch_style: String = str(options.get("watch_style", ""))
+	var has_bracelet: bool = bool(options.get("bracelet", false))
+	var has_lace_cuff: bool = bool(options.get("lace_cuff", false))
+	var cuff_band_col: Color = options.get("cuff_band_col", Color(0.0, 0.0, 0.0, 0.0)) as Color
 
-	# Forearm sleeve (angled forward/inward into the screen, extended backward past screen edge)
+	var mat_skin := _make_mat(skin_col, 0.78, 0.04)
+	var mat_skin_shade := _make_mat(skin_col.darkened(0.08), 0.80, 0.04)
+	var mat_sleeve := _make_mat(sleeve_col, 0.86, 0.04)
+	var mat_cuff := _make_mat(Color(0.92, 0.90, 0.88) if has_lace_cuff else sleeve_col.darkened(0.10), 0.84, 0.05)
+
+	# Tapered forearm & sleeve pivot aligned backward past the camera bottom corner
 	var forearm_rot := Vector3(14.0, sx * -16.0, sx * 12.0)
-	var forearm_back := Basis.from_euler(Vector3(deg_to_rad(forearm_rot.x), deg_to_rad(forearm_rot.y), deg_to_rad(forearm_rot.z))) * Vector3(0.0, 0.0, 1.0)
-	var forearm := _create_box(Vector3(0.070, 0.070, 0.38), mat_sleeve)
-	forearm.position = Vector3(sx * 0.04, -0.02, 0.10) + forearm_back * 0.08
-	forearm.rotation_degrees = forearm_rot
-	arm_root.add_child(forearm)
+	var arm_pivot := Node3D.new()
+	arm_pivot.name = "ForearmPivot"
+	arm_pivot.position = Vector3(sx * 0.012, -0.008, 0.012)
+	arm_pivot.rotation_degrees = forearm_rot
+	arm_root.add_child(arm_pivot)
 
-	# Wrist cuff / transition
-	var wrist := _create_box(Vector3(0.064, 0.060, 0.04), mat_skin)
-	wrist.position = Vector3(0.0, 0.0, -0.01)
-	arm_root.add_child(wrist)
+	if long_sleeve:
+		# Full tapered cloth sleeve from wrist cuff (z = 0.018) to elbow (z = 0.44)
+		var sleeve_prof: Array = [
+			Vector2(0.001, 0.445),
+			Vector2(0.045, 0.440),
+			Vector2(0.044, 0.300),
+			Vector2(0.039, 0.165),
+			Vector2(0.034, 0.060),
+			Vector2(0.0335, 0.024),
+			Vector2(0.029, 0.020),
+		]
+		arm_pivot.add_child(_create_lathe_mesh(sleeve_prof, mat_sleeve, 18, true, false))
 
-	# Hand palm & fingers in grip pose
-	var palm := _create_box(Vector3(0.058, 0.068, 0.075), mat_skin)
-	palm.position = Vector3(0.0, 0.0, -0.045)
+		# Stitched cuff rim / lace trim
+		var cuff_prof: Array = [
+			Vector2(0.031, 0.052 if has_lace_cuff else 0.040),
+			Vector2(0.0365, 0.048 if has_lace_cuff else 0.038),
+			Vector2(0.0362, 0.022),
+			Vector2(0.0295, 0.020),
+		]
+		arm_pivot.add_child(_create_lathe_mesh(cuff_prof, mat_cuff, 18, true, false))
+
+		if cuff_band_col.a > 0.1:
+			var band_mat := _make_mat(cuff_band_col, 0.34, 0.45)
+			var band := _create_cylinder(0.0358, 0.0364, 0.028, band_mat)
+			band.rotation_degrees.x = 90.0
+			band.position = Vector3(0.0, 0.0, 0.072)
+			arm_pivot.add_child(band)
+
+		# Smooth bare skin wrist bridge emerging from cuff
+		var wrist_skin := _create_lathe_mesh([
+			Vector2(0.029, 0.028),
+			Vector2(0.0285, 0.004),
+			Vector2(0.0280, -0.022),
+		], mat_skin, 16, true, false)
+		arm_pivot.add_child(wrist_skin)
+	else:
+		# Smooth bare tapered forearm emerging from a short-sleeve hem further back
+		var bare_prof: Array = [
+			Vector2(0.001, 0.365),
+			Vector2(0.039, 0.360),
+			Vector2(0.037, 0.220),
+			Vector2(0.032, 0.110),
+			Vector2(0.0285, 0.015),
+			Vector2(0.0280, -0.022),
+		]
+		arm_pivot.add_child(_create_lathe_mesh(bare_prof, mat_skin, 18, true, false))
+
+		var short_sleeve := _create_lathe_mesh([
+			Vector2(0.001, 0.465),
+			Vector2(0.050, 0.460),
+			Vector2(0.048, 0.320),
+			Vector2(0.0445, 0.275),
+			Vector2(0.0385, 0.272),
+		], mat_sleeve, 18, true, false)
+		arm_pivot.add_child(short_sleeve)
+
+	# Character-specific wrist watch (left arm) or gold bracelet (right arm)
+	if is_left and (watch_style == "gshock" or watch_style == "gold"):
+		var is_gold := (watch_style == "gold")
+		var strap_mat := _make_mat(Color(0.20, 0.16, 0.12) if is_gold else Color(0.10, 0.10, 0.12), 0.55, 0.25)
+		var dial_mat := _make_mat(Color(0.86, 0.70, 0.28) if is_gold else Color(0.62, 0.66, 0.70), 0.25, 0.85)
+		var strap := _create_cylinder(0.0315, 0.0315, 0.018, strap_mat)
+		strap.rotation_degrees.x = 90.0
+		strap.position = Vector3(0.0, 0.0, 0.022)
+		arm_pivot.add_child(strap)
+		var bezel := _create_cylinder(0.013, 0.014, 0.007, strap_mat)
+		bezel.position = Vector3(0.0, 0.032, 0.022)
+		arm_pivot.add_child(bezel)
+		var dial := _create_cylinder(0.010, 0.010, 0.008, dial_mat)
+		dial.position = Vector3(0.0, 0.0328, 0.022)
+		arm_pivot.add_child(dial)
+	elif (not is_left) and has_bracelet:
+		var gold_mat := _make_mat(Color(0.88, 0.72, 0.28), 0.24, 0.88)
+		var bangle := _create_cylinder(0.0315, 0.0315, 0.008, gold_mat)
+		bangle.rotation_degrees.x = 90.0
+		bangle.position = Vector3(0.0, 0.0, 0.006)
+		arm_pivot.add_child(bangle)
+
+	# Contoured elliptical palm & rounded wrist heel
+	var wrist_ball := _create_sphere(0.027, mat_skin, 12, 8)
+	wrist_ball.scale = Vector3(1.06, 0.94, 0.98)
+	wrist_ball.position = Vector3(0.0, -0.002, -0.012)
+	arm_root.add_child(wrist_ball)
+
+	var palm := _create_sphere(0.036, mat_skin, 14, 10)
+	palm.scale = Vector3(0.84, 0.88, 1.12)
+	palm.position = Vector3(sx * 0.004, -0.002, -0.044)
 	arm_root.add_child(palm)
 
-	# Curled fingers wrapped around handle
-	var fingers := _create_box(Vector3(0.062, 0.052, 0.048), mat_skin)
-	fingers.position = Vector3(sx * -0.012, -0.015, -0.052)
-	arm_root.add_child(fingers)
+	# 4 smoothly tapered curved gripping fingers wrapping inward around the handle
+	var f_z_offsets := [-0.028, -0.041, -0.054, -0.066]
+	var f_radii := [0.0082, 0.0084, 0.0080, 0.0072]
+	var f_lengths := [0.044, 0.048, 0.046, 0.039]
+	for fi in range(4):
+		var fz: float = f_z_offsets[fi]
+		var fr: float = f_radii[fi]
+		var fl: float = f_lengths[fi]
 
-	# Thumb resting on top / side
-	var thumb := _create_box(Vector3(0.022, 0.022, 0.042), mat_skin)
-	thumb.position = Vector3(sx * 0.026, 0.024, -0.038)
-	thumb.rotation_degrees = Vector3(18.0, sx * 22.0, 0.0)
-	arm_root.add_child(thumb)
+		var knuckle := _create_sphere(fr * 1.10, mat_skin, 10, 6)
+		knuckle.position = Vector3(sx * -0.014, 0.016 - float(fi) * 0.002, fz)
+		arm_root.add_child(knuckle)
+
+		var finger_pts: Array[Vector3] = [
+			Vector3(sx * -0.014, 0.016 - float(fi) * 0.002, fz),
+			Vector3(sx * -0.026, -0.004 - float(fi) * 0.002, fz),
+			Vector3(sx * -0.020, -0.026 - float(fi) * 0.001, fz),
+			Vector3(sx * -0.004, -0.030 - float(fi) * 0.001, fz),
+		]
+		var finger_mesh := _create_tube_path(finger_pts, fr * (fl / 0.046), mat_skin_shade if fi % 2 == 1 else mat_skin, 8)
+		arm_root.add_child(finger_mesh)
+
+	# Sculpted opposable thumb angled along the upper inner grip
+	var thumb_pts: Array[Vector3] = [
+		Vector3(sx * 0.018, 0.004, -0.022),
+		Vector3(sx * 0.026, 0.020, -0.038),
+		Vector3(sx * 0.022, 0.028, -0.058),
+	]
+	arm_root.add_child(_create_tube_path(thumb_pts, 0.0092, mat_skin, 8))
 
 	return arm_root
 
