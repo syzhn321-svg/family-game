@@ -848,10 +848,10 @@ func _update_fp_item_model() -> void:
 			fp_item_container.position = Vector3(0.245, 0.005, -0.30)
 			fp_item_container.rotation_degrees = Vector3(2.0, -74.0, 0.0)
 			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.254, 0.008, -0.262)
-				fp_right_arm.rotation_degrees = Vector3(10.0, -4.0, 2.0)
+				fp_right_arm.position = Vector3(0.256, 0.002, -0.260)
+				fp_right_arm.rotation_degrees = Vector3(10.0, -4.0, -72.0)
 				if fp_piv:
-					fp_piv.rotation_degrees = Vector3(24.0, 10.0, 8.0)
+					fp_piv.rotation_degrees = Vector3(-5.0, 22.0, 72.0)
 		elif flashlight_mode == "crank":
 			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
 			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)
