@@ -695,6 +695,15 @@ func _apply_unlock() -> void:
 		_sfx_player.stream = _sfx_open
 		_sfx_player.pitch_scale = 1.22
 		_sfx_player.play()
+	if is_inside_tree():
+		var p := get_parent()
+		if p != null and str(p.name).begins_with("Ext_"):
+			var cur: Node = p
+			while cur != null:
+				if cur.has_method("reveal_enemy"):
+					cur.call("reveal_enemy", "exterior_door_unlocked")
+					break
+				cur = cur.get_parent()
 
 
 @rpc("any_peer", "call_local", "reliable")

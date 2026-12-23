@@ -1979,13 +1979,16 @@ func _check_enemy_pathfinding_and_stealth() -> void:
 		_failures.append("Pocong missing from main.tscn")
 		return
 
-	# 1. Open Ext_FrontLiving inner glass door so both grille + glass are open
+	# 1. Unlock & open Ext_FrontLiving grille + inner glass door (note: unlocking grille permanently unlocks portal)
 	var living_grp := _main_inst.get_node_or_null("HouseDoors/Ext_FrontLiving")
 	if living_grp != null:
 		for ch in living_grp.get_children():
-			if str(ch.name).contains("Glass") and ch.has_method("open_for_enemy") and not bool(ch.get("is_open")):
-				ch.call("open_for_enemy")
-				break
+			if ch.get("door_kind") != null:
+				var dk := int(ch.get("door_kind"))
+				if (dk == 1 or dk == 3) and bool(ch.get("is_locked")) and ch.has_method("unlock_door"):
+					ch.call("unlock_door")
+				if ch.has_method("open_for_enemy") and not bool(ch.get("is_open")):
+					ch.call("open_for_enemy")
 	var open_portals: Array = ponti.call("get_open_exterior_portals")
 	var found_living := false
 	for p_info in open_portals:
@@ -2268,6 +2271,456 @@ func _check_enemy_pathfinding_and_stealth() -> void:
 	_test_actor.hiding_spot = null
 
 	print("[CI] Enemy pathfinding & stealth verified (grid=%d cells, portal gating, 4 chase legs, reversals=%d, relocates=0, LOS/noise, Pocong %d/%d spots + hiding + stare/vanish)." % [walkable_count, total_reversals, clear_spots, spawn_spots.size()])
+	_check_pontianak_full_house_roaming(ponti)
+
+
+func _snapshot_door_states() -> Array[Dictionary]:
+	var snap: Array[Dictionary] = []
+	for root_name: String in ["HouseDoors", "HouseAttic", "BasementCellar", "ExteriorSideYards", "GarageBackShack", "RaisedAnimalBarn"]:
+		var r := _main_inst.get_node_or_null(root_name)
+		if r == null:
+			continue
+		var stack: Array[Node] = [r]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur.has_method("open_for_enemy"):
+				snap.append({
+					"node": cur,
+					"locked": bool(cur.get("is_locked")) if cur.get("is_locked") != null else false,
+					"open": bool(cur.get("is_open")) if cur.get("is_open") != null else false,
+				})
+			for ch in cur.get_children():
+				stack.append(ch)
+	return snap
+
+
+func _restore_door_states(snap: Array[Dictionary]) -> void:
+	for entry: Dictionary in snap:
+		var d: Node = entry["node"]
+		if not is_instance_valid(d):
+			continue
+		var want_locked: bool = bool(entry["locked"])
+		var want_open: bool = bool(entry["open"])
+		if d.get("is_locked") != null:
+			d.set("is_locked", want_locked)
+			var pad := d.get_node_or_null("Padlock")
+			if pad is Node3D:
+				(pad as Node3D).visible = want_locked
+		if d.get("is_open") != null and bool(d.get("is_open")) != want_open:
+			if want_open and d.has_method("open_for_enemy"):
+				d.call("open_for_enemy")
+			elif not want_open and d.has_method("close_for_new_day"):
+				d.call("close_for_new_day")
+		if d.get("_tween") != null:
+			var tw = d.get("_tween")
+			if tw is Tween and is_instance_valid(tw) and (tw as Tween).is_running():
+				(tw as Tween).kill()
+		if d.get("_col_shape") != null:
+			var cs = d.get("_col_shape")
+			if cs is CollisionShape3D and is_instance_valid(cs):
+				(cs as CollisionShape3D).disabled = false
+
+
+func _force_close_door_instant(d: Node) -> void:
+	if d == null or not is_instance_valid(d):
+		return
+	if d.has_method("close_for_new_day"):
+		d.call("close_for_new_day")
+	else:
+		d.set("is_open", false)
+	if d.get("_col_shape") != null:
+		var cs = d.get("_col_shape")
+		if cs is CollisionShape3D and is_instance_valid(cs):
+			(cs as CollisionShape3D).disabled = false
+
+
+func _check_pontianak_full_house_roaming(ponti: CharacterBody3D) -> void:
+	var door_snap := _snapshot_door_states()
+	var prev_revealed: bool = bool(_main_inst.get("enemy_revealed"))
+	var prev_ponti_pos: Vector3 = ponti.global_position
+	var prev_ponti_active: bool = bool(ponti.get("is_active"))
+
+	ponti.call("set_active", false)
+	ponti.set("_doors_cached", false)
+
+	# === A. First Exterior Door Unlock & Permanent Access Rule ===
+	var doors_root := _main_inst.get_node_or_null("HouseDoors")
+	var living_grille: Node = null
+	var living_glass: Node = null
+	if doors_root != null:
+		for grp in doors_root.get_children():
+			if not str(grp.name).begins_with("Ext_"):
+				continue
+			for ch in grp.get_children():
+				if ch.get("door_kind") == null:
+					continue
+				_force_close_door_instant(ch)
+				var dk := int(ch.get("door_kind"))
+				if dk == 1 or dk == 3:
+					ch.set("is_locked", true)
+					if str(grp.name) == "Ext_FrontLiving" and living_grille == null:
+						living_grille = ch
+				elif str(grp.name) == "Ext_FrontLiving" and living_glass == null:
+					living_glass = ch
+
+	_main_inst.set("enemy_revealed", false)
+	var closed_portals: Array = ponti.call("get_open_exterior_portals")
+	if not closed_portals.is_empty():
+		_failures.append("Pontianak saw open exterior portals when all Ext_* grilles were locked (%d)" % closed_portals.size())
+	ponti.call("_sync_portal_edges", closed_portals)
+	var out_pool: Array = ponti.call("_get_active_patrol_pool", false, closed_portals)
+	if out_pool.size() != 10:
+		_failures.append("Pontianak patrol pool with locked exterior doors expected 10 outside waypoints, got %d" % out_pool.size())
+	var astar := ponti.get("_astar") as AStar3D
+	if astar != null:
+		for pair_var in (ponti.get("_portal_edge_ids") as Dictionary).values():
+			var pair := pair_var as Vector2i
+			if astar.are_points_connected(pair.x, pair.y):
+				_failures.append("Pontianak _astar portal edge (%d, %d) connected while locked" % [pair.x, pair.y])
+
+	# Unlock Ext_FrontLiving grille while leaving BOTH grille and inner glass CLOSED
+	if living_grille != null:
+		living_grille.call("unlock_door")
+	if not bool(_main_inst.get("enemy_revealed")):
+		_failures.append("Unlocking first exterior grille (Ext_FrontLiving) did not trigger reveal_enemy()")
+	var unlocked_portals: Array = ponti.call("get_open_exterior_portals")
+	var living_found := false
+	for p_info in unlocked_portals:
+		if str((p_info as Dictionary).get("name", "")) == "Ext_FrontLiving":
+			living_found = true
+			break
+	if not living_found:
+		_failures.append("Pontianak did not treat unlocked-but-closed Ext_FrontLiving as permanently passable")
+	ponti.call("_sync_portal_edges", unlocked_portals)
+	var full_pool: Array = ponti.call("_get_active_patrol_pool", false, unlocked_portals)
+	if full_pool.size() <= 10:
+		_failures.append("Pontianak patrol pool did not expand to include indoor/cellar/attic waypoints after exterior unlock (size=%d)" % full_pool.size())
+
+	# Out -> In through CLOSED unlocked grille + CLOSED glass door
+	ponti.global_position = Vector3(10.33, 0.04, -13.8)
+	ponti.set("relocate_count", 0)
+	ponti.set("_smooth_move_dir", Vector3.ZERO)
+	ponti.set("_stuck_anchor", ponti.global_position)
+	ponti.set("_stuck_timer", 0.0)
+	ponti.set("_nav_path", PackedVector3Array())
+	ponti.set("_nav_repath_timer", 0.0)
+	ponti.set("_crossing_portal_name", "")
+	ponti.set("_crossing_portal_exit", Vector3.ZERO)
+	ponti.set("_crossing_stair_name", "")
+	var crossed_in := false
+	var rev_in := 0
+	for _s in range(260):
+		ponti.call("step_nav_chase_sim", Vector3(10.33, 0.04, -5.0), 0.025)
+		if ponti.global_position.z > -12.6 and (ponti.velocity as Vector3).z < -0.15:
+			rev_in += 1
+		if ponti.global_position.z >= -8.8:
+			crossed_in = true
+			break
+	if not crossed_in:
+		_failures.append("Pontianak failed to push open closed unlocked Ext_FrontLiving (Out->In), ended at %s" % str(ponti.global_position))
+	if rev_in > 0:
+		_failures.append("Pontianak oscillated backward %d frame(s) crossing closed unlocked Ext_FrontLiving Out->In" % rev_in)
+	if int(ponti.get("relocate_count")) != 0:
+		_failures.append("Pontianak relocated %d time(s) crossing Ext_FrontLiving Out->In" % int(ponti.get("relocate_count")))
+	if living_grille != null and not bool(living_grille.get("is_open")):
+		_failures.append("Pontianak did not push open unlocked Ext_FrontLiving outer grille")
+	if living_glass != null and not bool(living_glass.get("is_open")):
+		_failures.append("Pontianak did not push open Ext_FrontLiving inner glass door")
+
+	# Close both doors again, then test In -> Out permanent access
+	_force_close_door_instant(living_grille)
+	_force_close_door_instant(living_glass)
+	ponti.global_position = Vector3(10.33, 0.04, -7.5)
+	ponti.set("relocate_count", 0)
+	ponti.set("_smooth_move_dir", Vector3.ZERO)
+	ponti.set("_stuck_anchor", ponti.global_position)
+	ponti.set("_stuck_timer", 0.0)
+	ponti.set("_nav_path", PackedVector3Array())
+	ponti.set("_nav_repath_timer", 0.0)
+	ponti.set("_crossing_portal_name", "")
+	ponti.set("_crossing_portal_exit", Vector3.ZERO)
+	ponti.set("_crossing_stair_name", "")
+	var crossed_out := false
+	for _s in range(260):
+		ponti.call("step_nav_chase_sim", Vector3(10.33, 0.04, -15.5), 0.025)
+		if ponti.global_position.z <= -12.5:
+			crossed_out = true
+			break
+	if not crossed_out:
+		_failures.append("Pontianak failed to push open closed unlocked Ext_FrontLiving (In->Out), ended at %s" % str(ponti.global_position))
+	if int(ponti.get("relocate_count")) != 0:
+		_failures.append("Pontianak relocated %d time(s) crossing Ext_FrontLiving In->Out" % int(ponti.get("relocate_count")))
+
+	# === B. Exhaustive Per-Zone Grid Reachability Audit + Crawling Vent Exclusion ===
+	# Check crawling vent classifier directly
+	if not bool(ponti.call("is_point_in_crawling_vent", Vector3(5.2, -3.16, 14.2))):
+		_failures.append("is_point_in_crawling_vent failed on Cellar tunnel entry pit")
+	if not bool(ponti.call("is_point_in_crawling_vent", Vector3(14.0, -4.8, 14.2))):
+		_failures.append("is_point_in_crawling_vent failed on deep UndergroundTunnel")
+	if not bool(ponti.call("is_point_in_crawling_vent", Vector3(42.2, 0.04, -1.1))):
+		_failures.append("is_point_in_crawling_vent failed on Shack tunnel exit pit")
+	if bool(ponti.call("is_point_in_crawling_vent", Vector3(11.5, 0.04, 2.5))):
+		_failures.append("is_point_in_crawling_vent falsely flagged Living Room 6")
+
+	# Bake all 5 grids (locked cellar state first to confirm corridor wraps around vent pit)
+	ponti.call("_ensure_all_nav_grids_baked")
+	var g_ground := ponti.get("_indoor_grid") as AStarGrid2D
+	var g_cellar := ponti.get("_cellar_grid") as AStarGrid2D
+	var g_attic := ponti.get("_attic_grid") as AStarGrid2D
+	var g_ext := ponti.get("_exterior_grid") as AStarGrid2D
+	var g_barn := ponti.get("_barn_grid") as AStarGrid2D
+
+	# Ground-floor exhaustive rooms, tight rooms, corners, Stor Bawah Tangga, stair approaches
+	var g_hub: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 1, Vector3(11.5, 0.04, 2.5), 8)
+	var ground_targets := {
+		"Room1_Master": Vector3(0.5, 0.04, -3.0),
+		"Room1_Corner": Vector3(-5.0, 0.04, -6.5),
+		"Room2_Curtain": Vector3(-1.4, 0.04, 1.5),
+		"Room2_Bath": Vector3(1.8, 0.04, 1.9),
+		"Room3_Bed": Vector3(0.5, 0.04, 6.3),
+		"Room3_Corner": Vector3(-4.5, 0.04, 8.2),
+		"Room4_Bath": Vector3(-4.8, 0.04, 13.2),
+		"BackLeft_Toilet": Vector3(-4.8, 0.04, 17.2),
+		"Room5_Suite": Vector3(0.5, 0.04, 16.8),
+		"Room6_NW": Vector3(7.0, 0.04, -6.5),
+		"Central_Hall": Vector3(6.5, 0.04, 11.2),
+		"Room7_Parlor": Vector3(23.0, 0.04, -5.5),
+		"Room8_Guest": Vector3(32.5, 0.04, -6.0),
+		"Room8_East": Vector3(36.5, 0.04, -6.0),
+		"Room9_Bay": Vector3(33.3, 0.04, -11.8),
+		"Room10_Dining": Vector3(23.5, 0.04, 2.5),
+		"StorBawahTangga_Entry": Vector3(23.4, 0.04, 10.85),
+		"StorBawahTangga_Deep": Vector3(25.2, 0.04, 10.70),
+		"Room12_Bed": Vector3(12.5, 0.04, 17.5),
+		"Room14_Toilet": Vector3(19.2, 0.04, 20.5),
+		"Room15_Bed": Vector3(23.8, 0.04, 18.0),
+		"Room16_Kitchen": Vector3(33.5, 0.04, 16.5),
+		"Stair_Cellar_Top": Vector3(15.35, 0.04, 14.10),
+		"Stair_Attic_Bot": Vector3(31.20, 0.04, 10.70),
+	}
+	var reach_ok := 0
+	var reach_total := 0
+	for t_name in ground_targets.keys():
+		reach_total += 1
+		var t_pos: Vector3 = ground_targets[t_name]
+		var tc: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 1, t_pos, 6)
+		if g_hub.x < 0 or tc.x < 0 or g_ground.get_point_path(g_hub, tc).is_empty():
+			_failures.append("Pontianak Ground grid unreachable: %s (%s)" % [t_name, str(t_pos)])
+		else:
+			reach_ok += 1
+
+	# Cellar: verify pit is SOLID & corridor E->W works BEFORE unlocking cells
+	var pit_cell: Vector2i = ponti.call("_world_to_zone_cell", 2, Vector3(5.2, -3.16, 14.2))
+	if not g_cellar.is_point_solid(pit_cell):
+		_failures.append("Pontianak Cellar grid failed to mark crawling vent pit solid at (5.2, 14.2)")
+	var c_east: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 2, Vector3(8.85, -3.16, 14.1), 6)
+	var c_west: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 2, Vector3(2.8, -3.16, 14.1), 6)
+	if c_east.x < 0 or c_west.x < 0 or g_cellar.get_point_path(c_east, c_west).is_empty():
+		_failures.append("Pontianak Cellar corridor E->W cannot route around crawling vent pit")
+
+	# Unlock CellDoor_1..4 and SecretCellarDoor -> verify all 4 cells + SecretCellarChamber
+	var cellar_node := _main_inst.get_node_or_null("BasementCellar")
+	if cellar_node != null:
+		for dn: String in ["CellDoor_1", "CellDoor_2", "CellDoor_3", "CellDoor_4", "SecretCellarDoor"]:
+			var d_node := cellar_node.get_node_or_null(dn)
+			if d_node != null:
+				d_node.set("is_locked", false)
+				var pad := d_node.get_node_or_null("Padlock")
+				if pad is Node3D:
+					(pad as Node3D).visible = false
+	ponti.call("_ensure_cellar_grid_baked")
+	g_cellar = ponti.get("_cellar_grid") as AStarGrid2D
+	var cellar_targets := {
+		"Cellar_WestCorridor": Vector3(2.8, -3.16, 14.1),
+		"Cell1": Vector3(4.0, -3.16, 11.0),
+		"Cell2": Vector3(7.6, -3.16, 11.0),
+		"Cell3": Vector3(4.0, -3.16, 17.4),
+		"Cell4": Vector3(7.6, -3.16, 17.4),
+		"SecretCellarChamber": Vector3(-0.2, -3.16, 14.2),
+	}
+	c_east = ponti.call("_find_nearest_walkable_zone_cell", 2, Vector3(8.85, -3.16, 14.1), 6)
+	for t_name in cellar_targets.keys():
+		reach_total += 1
+		var t_pos: Vector3 = cellar_targets[t_name]
+		var tc: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 2, t_pos, 6)
+		if c_east.x < 0 or tc.x < 0 or g_cellar.get_point_path(c_east, tc).is_empty():
+			_failures.append("Pontianak Cellar grid unreachable: %s (%s)" % [t_name, str(t_pos)])
+		else:
+			reach_ok += 1
+
+	# Attic reachability + shaft/hatch exclusion
+	var attic_stair_cell: Vector2i = ponti.call("_world_to_zone_cell", 3, Vector3(24.5, 5.06, 10.7))
+	if not g_attic.is_point_solid(attic_stair_cell):
+		_failures.append("Pontianak Attic grid failed to block stairwell opening at (24.5, 10.7)")
+	var attic_hatch_cell: Vector2i = ponti.call("_world_to_zone_cell", 3, Vector3(8.1, 5.06, 10.1))
+	if not g_attic.is_point_solid(attic_hatch_cell):
+		_failures.append("Pontianak Attic grid failed to block AtticEscapeHatch at (8.1, 10.1)")
+	var a_hub: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 3, Vector3(21.15, 5.06, 10.70), 6)
+	var attic_targets := {
+		"Attic_EastWing": Vector3(28.5, 5.06, 7.5),
+		"Attic_SECorner": Vector3(29.5, 5.06, 14.5),
+		"Attic_Center": Vector3(16.0, 5.06, 8.0),
+		"Attic_WestWing": Vector3(6.0, 5.06, 7.5),
+		"Attic_NWCorner": Vector3(4.0, 5.06, 0.5),
+	}
+	for t_name in attic_targets.keys():
+		reach_total += 1
+		var t_pos: Vector3 = attic_targets[t_name]
+		var tc: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 3, t_pos, 6)
+		if a_hub.x < 0 or tc.x < 0 or g_attic.get_point_path(a_hub, tc).is_empty():
+			_failures.append("Pontianak Attic grid unreachable: %s (%s)" % [t_name, str(t_pos)])
+		else:
+			reach_ok += 1
+
+	# Exterior + Mini Zoo + Shack (pit excluded)
+	var shack_leaf := _main_inst.get_node_or_null("GarageBackShack/Shack_GrilleDoor/Shack_GrilleDoor_Leaf")
+	if shack_leaf != null and bool(shack_leaf.get("is_locked")):
+		shack_leaf.set("is_locked", false)
+	ponti.call("_ensure_exterior_grid_baked")
+	g_ext = ponti.get("_exterior_grid") as AStarGrid2D
+	var shack_pit_cell: Vector2i = ponti.call("_world_to_zone_cell", 0, Vector3(42.2, 0.04, -1.1))
+	if not g_ext.is_point_solid(shack_pit_cell):
+		_failures.append("Pontianak Exterior grid failed to block Shack crawling vent pit at (42.2, -1.1)")
+	var e_hub: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 0, Vector3(24.0, 0.04, 26.5), 6)
+	var ext_targets := {
+		"Ext_FrontYard": Vector3(16.0, 0.04, -21.0),
+		"Ext_NWCorner": Vector3(-11.5, 0.04, -18.5),
+		"Ext_WestYard": Vector3(-10.5, 0.04, 5.0),
+		"Ext_MiniZoo": Vector3(-13.2, 0.04, 6.5),
+		"Ext_SWWell": Vector3(-11.5, 0.04, 25.0),
+		"Ext_BackGate": Vector3(16.0, 0.04, 29.0),
+		"Ext_SECorner": Vector3(46.2, 0.04, 24.7),
+		"Ext_EastYard": Vector3(46.5, 0.04, 8.0),
+		"Ext_GarageApron": Vector3(42.0, 0.04, -18.0),
+		"Ext_NECorner": Vector3(46.2, 0.04, -17.5),
+		"Ext_ShackInterior": Vector3(42.6, 0.06, -2.5),
+		"Ext_BarnRampFoot": Vector3(33.70, 0.04, 29.55),
+		"PortalOut_FrontLiving": Vector3(10.33, 0.04, -12.6),
+		"PortalOut_FrontGuest": Vector3(21.70, 0.04, -12.6),
+		"PortalOut_PorchSide": Vector3(25.5, 0.04, -12.73),
+		"PortalOut_EastSide": Vector3(41.6, 0.04, -6.06),
+		"PortalOut_BackKitchen": Vector3(35.66, 0.04, 24.9),
+	}
+	for t_name in ext_targets.keys():
+		reach_total += 1
+		var t_pos: Vector3 = ext_targets[t_name]
+		var tc: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 0, t_pos, 6)
+		if e_hub.x < 0 or tc.x < 0 or g_ext.get_point_path(e_hub, tc).is_empty():
+			_failures.append("Pontianak Exterior grid unreachable: %s (%s)" % [t_name, str(t_pos)])
+		else:
+			reach_ok += 1
+
+	# Barn walkway
+	reach_total += 1
+	var b_start: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 4, Vector3(39.25, 2.34, 29.55), 6)
+	var b_east: Vector2i = ponti.call("_find_nearest_walkable_zone_cell", 4, Vector3(44.2, 2.34, 29.55), 6)
+	if b_start.x < 0 or b_east.x < 0 or g_barn.get_point_path(b_start, b_east).is_empty():
+		_failures.append("Pontianak Barn grid unreachable from ramp top to East walkway")
+	else:
+		reach_ok += 1
+
+	# === C. Continuous Live Multi-Floor Inside-Out Physical Walk Circuit ===
+	ponti.global_position = Vector3(24.0, 0.04, 26.5)
+	ponti.set("relocate_count", 0)
+	ponti.set("_smooth_move_dir", Vector3.ZERO)
+	ponti.set("_stuck_anchor", ponti.global_position)
+	ponti.set("_stuck_timer", 0.0)
+	ponti.set("_nav_path", PackedVector3Array())
+	ponti.set("_nav_repath_timer", 0.0)
+	ponti.set("_crossing_portal_name", "")
+	ponti.set("_crossing_portal_exit", Vector3.ZERO)
+	ponti.set("_crossing_stair_name", "")
+	var empty_wps: Array[Vector3] = []
+	ponti.set("_crossing_stair_waypoints", empty_wps)
+	ponti.set("_crossing_stair_idx", 0)
+	ponti.set("_nav_zone_cached", -1)
+
+	var circuit := [
+		{"name": "Backyard->MiniZoo", "goal": Vector3(-13.2, 0.04, 6.5), "steps": 2200},
+		{"name": "MiniZoo->Living", "goal": Vector3(11.5, 0.04, 2.5), "steps": 2200},
+		{"name": "Living->Room2Bath", "goal": Vector3(1.8, 0.04, 1.9), "steps": 1600},
+		{"name": "Room2Bath->Room4Bath", "goal": Vector3(-4.8, 0.04, 13.2), "steps": 2000},
+		{"name": "Room4Bath->Room14Toilet", "goal": Vector3(19.2, 0.04, 20.5), "steps": 2200},
+		{"name": "Room14Toilet->StorBawahTangga", "goal": Vector3(23.5, 0.04, 10.85), "steps": 1800},
+		{"name": "Stor->CellarWestCorridor", "goal": Vector3(2.8, -3.16, 14.1), "steps": 2400},
+		{"name": "CellarWest->Cell1", "goal": Vector3(4.0, -3.16, 11.0), "steps": 1400},
+		{"name": "Cell1->SecretCellarChamber", "goal": Vector3(-0.2, -3.16, 14.2), "steps": 1600},
+		{"name": "SecretCellar->AtticWestWing", "goal": Vector3(6.0, 5.06, 7.5), "steps": 3600},
+		{"name": "Attic->FrontYard", "goal": Vector3(16.0, 0.04, -21.0), "steps": 3600},
+		{"name": "FrontYard->Shack", "goal": Vector3(42.6, 0.06, -2.5), "steps": 2600},
+		{"name": "Shack->BarnDeck", "goal": Vector3(42.0, 2.34, 29.55), "steps": 2600},
+	]
+	var vent_violations := 0
+	var circuit_ok := 0
+	for leg in circuit:
+		var l_name: String = str(leg["name"])
+		var l_goal: Vector3 = leg["goal"]
+		var max_steps: int = int(leg["steps"])
+		var prev_leg_rel: int = int(ponti.get("relocate_count"))
+		var leg_vents := 0
+		var first_vent := Vector3.ZERO
+		var first_rel := ""
+		var arrived := false
+		for _s in range(max_steps):
+			var pre_pos: Vector3 = ponti.global_position
+			var pre_rel: int = int(ponti.get("relocate_count"))
+			ponti.call("step_nav_chase_sim", l_goal, 0.025)
+			if int(ponti.get("relocate_count")) > pre_rel and first_rel.is_empty():
+				first_rel = "%s -> %s" % [str(pre_pos), str(ponti.global_position)]
+			if bool(ponti.call("is_point_in_crawling_vent", ponti.global_position)):
+				if leg_vents == 0:
+					first_vent = ponti.global_position
+				leg_vents += 1
+				vent_violations += 1
+			var flat_d := Vector2(ponti.global_position.x - l_goal.x, ponti.global_position.z - l_goal.z).length()
+			var dy := absf(ponti.global_position.y - l_goal.y)
+			if flat_d <= 1.6 and dy <= 0.8:
+				arrived = true
+				break
+		var leg_rel: int = int(ponti.get("relocate_count")) - prev_leg_rel
+		if leg_rel > 0 or leg_vents > 0:
+			print("[CI] Pontianak leg diag '%s': relocates=%d (first %s) | vents=%d (first %s)" % [l_name, leg_rel, first_rel, leg_vents, str(first_vent)])
+		if arrived:
+			circuit_ok += 1
+		else:
+			_failures.append("Pontianak circuit leg '%s' failed to reach %s (ended at %s)" % [l_name, str(l_goal), str(ponti.global_position)])
+
+	if vent_violations > 0:
+		_failures.append("Pontianak entered UndergroundTunnel crawling vent during %d simulation frame(s)" % vent_violations)
+	if int(ponti.get("relocate_count")) != 0:
+		_failures.append("Pontianak triggered stuck-relocate %d time(s) during full-house circuit" % int(ponti.get("relocate_count")))
+
+	# Assert key doors across all zones were pushed open automatically
+	var required_open_doors := [
+		["MiniZooDoor", _main_inst.get_node_or_null("ExteriorSideYards/WestMiniZoo/MiniZooDoor")],
+		["StorBawahTanggaDoor", _main_inst.get_node_or_null("HouseAttic/StorBawahTanggaDoor")],
+		["CellDoor_1", _main_inst.get_node_or_null("BasementCellar/CellDoor_1")],
+		["SecretCellarDoor", _main_inst.get_node_or_null("BasementCellar/SecretCellarDoor")],
+		["Shack_GrilleDoor_Leaf", _main_inst.get_node_or_null("GarageBackShack/Shack_GrilleDoor/Shack_GrilleDoor_Leaf")],
+	]
+	for entry in required_open_doors:
+		var d_label: String = str(entry[0])
+		var d_obj: Node = entry[1]
+		if d_obj != null and not bool(d_obj.get("is_open")):
+			_failures.append("Pontianak did not push open '%s' during full-house roaming circuit" % d_label)
+
+	print("[CI] Pontianak full-house roaming verified (%d/%d zone targets reachable, %d/%d live multi-floor circuit legs, permanent unlock + reveal, vent_violations=%d, relocates=%d)." % [
+		reach_ok, reach_total, circuit_ok, circuit.size(), vent_violations, int(ponti.get("relocate_count"))
+	])
+
+	# Restore clean world state
+	_restore_door_states(door_snap)
+	_main_inst.set("enemy_revealed", prev_revealed)
+	ponti.global_position = prev_ponti_pos
+	ponti.call("set_active", prev_ponti_active)
+	ponti.set("relocate_count", 0)
+	ponti.set("_crossing_portal_name", "")
+	ponti.set("_crossing_stair_name", "")
+	var empty_wps_end: Array[Vector3] = []
+	ponti.set("_crossing_stair_waypoints", empty_wps_end)
+	ponti.set("_crossing_stair_idx", 0)
+	ponti.set("_nav_path", PackedVector3Array())
+	ponti.set("_nav_zone_cached", -1)
 
 
 func _check_voice_enemy_hearing() -> void:

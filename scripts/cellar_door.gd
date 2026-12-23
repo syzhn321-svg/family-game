@@ -250,6 +250,16 @@ func _apply_unlock_and_open() -> void:
 	_set_open(true)
 
 
+func open_for_enemy() -> void:
+	if is_locked or is_open:
+		return
+	var mp := get_tree().get_multiplayer() if is_inside_tree() else null
+	if mp and mp.multiplayer_peer and not (mp.multiplayer_peer is OfflineMultiplayerPeer):
+		_rpc_toggle_open.rpc()
+	else:
+		_apply_toggle_open()
+
+
 func _apply_toggle_open() -> void:
 	if is_locked:
 		return
