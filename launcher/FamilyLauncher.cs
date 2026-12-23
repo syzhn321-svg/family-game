@@ -20,8 +20,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("PC Launcher and Updater for Family")]
 [assembly: AssemblyProduct("Family")]
 [assembly: AssemblyCompany("Family Project")]
-[assembly: AssemblyVersion("0.2.4.0")]
-[assembly: AssemblyFileVersion("0.2.4.0")]
+[assembly: AssemblyVersion("0.2.5.0")]
+[assembly: AssemblyFileVersion("0.2.5.0")]
 
 namespace FamilyLauncherApp
 {

@@ -6,6 +6,13 @@
 
 # Changelog
 
+## [v0.2.5-pre-alpha]
+- **Custom Horror App/EXE Branding & Launch Intro**: Added weathered bone-white and dried-blood crimson kerosene lantern + Malaysian kampung house emblem across Windows `.exe`, `FamilyLauncher.exe`, Android adaptive/legacy icons, Godot boot splash, and a skippable atmospheric launch intro overlay.
+- **Multi-Floor Pontianak Roaming & Permanent Exterior Unlock**: Upgraded Pontianak to 5 physics-baked navigation zones (ground floor, Basement Cellar, Attic, exterior yards/Mini Zoo/Shack, and Raised Animal Barn) with 3D stair crossings, universal unlocked-door opening, immediate reveal + permanent house access when unlocking any exterior grille, and strict Underground Tunnel exclusion backed by a full-house roaming CI suite.
+- **Open Heritage Attic Staircase, *Stor Bawah Tangga* & 3-Key Easter Egg**: Rebuilt the attic staircase as an open Malaysian timber-and-plaster 2-flight stair with a walk-in under-stair storeroom, hanging cabinets, steel combination safe with 32 randomized wall/floor UV code spots, reusable Estate Keyring, Dorper sheep pen, supply stash, and Secret Cellar ritual chamber.
+- **Realistic Character, Ghost & UV Visual Overhauls**: Sculpted smoother character bodies, rounded headwear, and natural overhand 1st-person lantern grip; rebuilt Pontianak and Pocong with realistic articulated skeletons; upgraded UV Blacklight clues to drifting spectral mist trails and 3D X-Ray highlights.
+- **Walk-In Kampung Mini Zoo & Exterior Yards**: Populated the West and South-East yards with an integrated wall-sharing Kampung Mini Zoo housing bird, rabbit, and guinea pig enclosures.
+
 ## [v0.2.4-pre-alpha]
 - **Classic Flashlight & Hurricane Lantern Overhaul**: Rebuilt all 5 lighting tools (Normal, Heavy-Duty Battery, Hand-Crank Dynamo, UV Blacklight, and Hurricane Kerosene Lantern) with realistic classic silhouettes, recessed reflectors/bulbs, flush floor placement, and a live animated flickering kerosene flame inside the lantern.
 - **Mobile Performance & Shadow Optimizations**: Enabled structural occlusion culling, chunked static mesh batching, parked-car distance culling, idle container gating, and Dual Paraboloid lantern shadows, cutting gameplay shadow casters by ~66% and draw calls by ~48% while preventing lantern self-shadows and keeping dynamic teammate flashlight shadows intact.
