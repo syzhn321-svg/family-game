@@ -1473,6 +1473,119 @@ func _run_escape_routes_stage2() -> void:
 	else:
 		print("[CI] AtticEscapeHatch verified (closed block + prompt height gate + open drop to Y=%.2f)." % open_y)
 	_check_new_day_reset()
+	_check_mobile_perf_and_shadow_layers()
+
+
+func _count_scene_meshes_recursive(node: Node, stats: Dictionary, skip_intro: bool = false) -> void:
+	if skip_intro and node.name == "IntroCutscene":
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			stats["meshes"] = int(stats["meshes"]) + 1
+			if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				stats["shadow_meshes"] = int(stats["shadow_meshes"]) + 1
+	elif node is OccluderInstance3D:
+		stats["occluders"] = int(stats["occluders"]) + 1
+		var occ := (node as OccluderInstance3D).occluder
+		if occ is ArrayOccluder3D:
+			var idxs: PackedInt32Array = (occ as ArrayOccluder3D).indices
+			stats["wall_occ_tris"] = int(stats["wall_occ_tris"]) + (idxs.size() / 3)
+	elif node is Light3D:
+		stats["lights"] = int(stats["lights"]) + 1
+		if (node as Light3D).shadow_enabled:
+			stats["shadow_lights"] = int(stats["shadow_lights"]) + 1
+	for ch in node.get_children():
+		_count_scene_meshes_recursive(ch, stats, skip_intro)
+
+
+func _check_mobile_perf_and_shadow_layers() -> void:
+	if not bool(ProjectSettings.get_setting("rendering/occlusion_culling/use_occlusion_culling", false)):
+		_failures.append("rendering/occlusion_culling/use_occlusion_culling is not enabled in project.godot")
+
+	var occ_root := _main_inst.get_node_or_null("HouseOccluders")
+	if occ_root == null:
+		_failures.append("HouseOccluders node missing from main.tscn")
+	else:
+		var occ_count := 0
+		for ch in occ_root.get_children():
+			if ch is OccluderInstance3D:
+				occ_count += 1
+		if occ_count < 10:
+			_failures.append("HouseOccluders has only %d OccluderInstance3D nodes (expected >= 10)" % occ_count)
+
+	var total_stats := {"meshes": 0, "shadow_meshes": 0, "occluders": 0, "wall_occ_tris": 0, "lights": 0, "shadow_lights": 0}
+	var gp_stats := {"meshes": 0, "shadow_meshes": 0, "occluders": 0, "wall_occ_tris": 0, "lights": 0, "shadow_lights": 0}
+	_count_scene_meshes_recursive(_main_inst, total_stats, false)
+	_count_scene_meshes_recursive(_main_inst, gp_stats, true)
+	print("[CI] Render profile AFTER: total_meshes=%d total_shadow=%d | gameplay_meshes=%d gameplay_shadow=%d | lights=%d occluders=%d wall_occ_tris=%d" % [
+		int(total_stats["meshes"]), int(total_stats["shadow_meshes"]),
+		int(gp_stats["meshes"]), int(gp_stats["shadow_meshes"]),
+		int(gp_stats["lights"]), int(gp_stats["occluders"]), int(gp_stats["wall_occ_tris"])
+	])
+	if int(gp_stats["meshes"]) >= 2600:
+		_failures.append("Gameplay MeshInstance3D count %d too high (expected < 2600)" % int(gp_stats["meshes"]))
+	if int(gp_stats["shadow_meshes"]) >= 1700:
+		_failures.append("Gameplay shadow-casting mesh count %d too high (expected < 1700)" % int(gp_stats["shadow_meshes"]))
+	if int(total_stats["meshes"]) >= 3000:
+		_failures.append("Total MeshInstance3D count %d too high (expected < 3000)" % int(total_stats["meshes"]))
+
+	# Verify per-player shadow layer isolation (Lantern never casts holder's own shadow; teammate shadows react to other flashlights)
+	var player_scene := load("res://scenes/player.tscn") as PackedScene
+	if player_scene == null:
+		_failures.append("Could not load res://scenes/player.tscn for shadow layer check")
+		return
+	var p1 := player_scene.instantiate() as CharacterBody3D
+	var p2 := player_scene.instantiate() as CharacterBody3D
+	p1.name = "1"
+	p2.name = "2"
+	p1.add_to_group("players")
+	p2.add_to_group("players")
+	p1.set_multiplayer_authority(1)
+	p2.set_multiplayer_authority(2)
+	_main_inst.add_child(p1)
+	_main_inst.add_child(p2)
+	p1.call("_apply_player_shadow_layers")
+	p2.call("_apply_player_shadow_layers")
+
+	var b1 := int(p1.get("_shadow_layer_bit"))
+	var b2 := int(p2.get("_shadow_layer_bit"))
+	if b1 == 1 or b2 == 1 or b1 == b2:
+		_failures.append("Invalid per-player shadow layer bits: p1=%d p2=%d (expected distinct non-Layer-1 bits)" % [b1, b2])
+
+	var ll1 := p1.get("lantern_light") as OmniLight3D
+	var ll2 := p2.get("lantern_light") as OmniLight3D
+	var fl1 := p1.get("flashlight") as SpotLight3D
+	var fl2 := p2.get("flashlight") as SpotLight3D
+	if ll1 == null or ll2 == null or fl1 == null or fl2 == null:
+		_failures.append("Missing lantern_light or flashlight on instantiated Player")
+	else:
+		if (ll1.light_cull_mask & b1) != 0 or (ll1.light_cull_mask & 1) == 0 or (ll1.light_cull_mask & b2) == 0:
+			_failures.append("p1.lantern_light cull_mask invalid: %d (own=%d other=%d)" % [ll1.light_cull_mask, b1, b2])
+		if (ll2.light_cull_mask & b2) != 0 or (ll2.light_cull_mask & 1) == 0 or (ll2.light_cull_mask & b1) == 0:
+			_failures.append("p2.lantern_light cull_mask invalid: %d (own=%d other=%d)" % [ll2.light_cull_mask, b2, b1])
+		if ll1.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID or ll2.omni_shadow_mode != OmniLight3D.SHADOW_DUAL_PARABOLOID:
+			_failures.append("lantern_light omni_shadow_mode expected SHADOW_DUAL_PARABOLOID")
+		if not fl1.shadow_enabled or not fl2.shadow_enabled:
+			_failures.append("Player flashlight shadow_enabled must remain true")
+		if (fl1.light_cull_mask & b1) != 0 or (fl1.light_cull_mask & b2) == 0:
+			_failures.append("p1.flashlight cull_mask invalid: %d (own=%d other=%d)" % [fl1.light_cull_mask, b1, b2])
+		if (fl2.light_cull_mask & b2) != 0 or (fl2.light_cull_mask & b1) == 0:
+			_failures.append("p2.flashlight cull_mask invalid: %d (own=%d other=%d)" % [fl2.light_cull_mask, b2, b1])
+
+	var fp_rig1 := p1.get("fp_rig") as Node
+	if fp_rig1 != null:
+		var stack: Array[Node] = [fp_rig1]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D and (cur as MeshInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				_failures.append("fp_rig mesh '%s' still casts shadows" % cur.name)
+			for ch in cur.get_children():
+				stack.append(ch)
+
+	p1.queue_free()
+	p2.queue_free()
+	print("[CI] Mobile perf & per-player shadow layer rules verified (p1_bit=0x%X p2_bit=0x%X)." % [b1, b2])
 
 
 func _check_enemy_pathfinding_and_stealth() -> void:

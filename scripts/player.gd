@@ -43,6 +43,8 @@ class RadialProgressRing extends Control:
 @onready var name_tag: Label3D = $NameTag
 const RETRO_SKELETON_SCRIPT := preload("res://scripts/retro_skeleton.gd")
 const ITEM_MODELS_SCRIPT := preload("res://scripts/item_models.gd")
+var _shadow_layer_slot: int = -1
+var _shadow_layer_bit: int = 1
 var retro_skeleton: Node3D = null
 var _cosmetic_voip_level: float = 0.0
 
@@ -614,6 +616,7 @@ func _ready() -> void:
 		_sync_head_x = head.rotation.x if head else 0.0
 	character_name = char_to_use
 	setup_character_model(char_to_use)
+	_apply_player_shadow_layers()
 
 
 func setup_character_model(char_name: String) -> void:
@@ -684,6 +687,58 @@ func setup_character_model(char_name: String) -> void:
 	rotation.z = 0.0
 
 	_setup_fp_rig()
+	_apply_player_shadow_layers()
+
+
+func _resolve_shadow_layer_bit() -> int:
+	if _shadow_layer_slot < 0:
+		var pid := name.to_int()
+		if pid <= 0:
+			pid = get_multiplayer_authority()
+		var used_slots: Array[int] = []
+		if is_inside_tree():
+			for other in get_tree().get_nodes_in_group("players"):
+				if other == self or not is_instance_valid(other):
+					continue
+				var s_val = other.get("_shadow_layer_slot")
+				if s_val is int and int(s_val) >= 0:
+					used_slots.append(int(s_val))
+		var preferred: int = 0 if pid == 1 else (1 + (absi(pid) % 7))
+		var chosen: int = preferred
+		for off in range(8):
+			var cand: int = (preferred + off) % 8
+			if not used_slots.has(cand):
+				chosen = cand
+				break
+		_shadow_layer_slot = chosen
+		_shadow_layer_bit = 1 << (10 + chosen)
+	return _shadow_layer_bit
+
+
+func _apply_player_shadow_layers() -> void:
+	var own_bit: int = _resolve_shadow_layer_bit()
+	if camera_3d:
+		camera_3d.cull_mask = 0xFFFFF
+	if body_mesh:
+		body_mesh.layers = own_bit
+	if head_mesh:
+		head_mesh.layers = own_bit
+	if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.has_method("set_visual_layer_mask"):
+		retro_skeleton.set_visual_layer_mask(own_bit)
+	if lantern_light:
+		lantern_light.light_cull_mask = 0xFFFFF & (~own_bit)
+		lantern_light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+		lantern_light.shadow_enabled = true
+	if flashlight:
+		flashlight.light_cull_mask = 0xFFFFF & (~own_bit)
+		flashlight.shadow_enabled = true
+
+
+func _disable_shadows_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_disable_shadows_recursive(ch)
 
 
 func _setup_fp_rig() -> void:
@@ -727,6 +782,7 @@ func _update_fp_arm_models() -> void:
 	fp_left_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, true)
 	fp_left_arm.visible = false
 	fp_rig.add_child(fp_left_arm)
+	_disable_shadows_recursive(fp_rig)
 
 
 func _update_fp_item_model() -> void:
@@ -808,6 +864,7 @@ func _update_fp_item_model() -> void:
 			flashlight.position = world_light_pos
 		if lantern_light:
 			lantern_light.position = world_light_pos
+	_disable_shadows_recursive(fp_rig)
 
 
 func _update_fp_rig(delta: float) -> void:

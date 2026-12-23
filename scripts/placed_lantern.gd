@@ -57,6 +57,7 @@ func setup(p_id: String, p_owner: int) -> void:
 	_omni_light.distance_fade_begin = 18.0
 	_omni_light.distance_fade_length = 8.0
 	var is_mob := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
+	_omni_light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 	_omni_light.shadow_enabled = not is_mob
 	add_child(_omni_light)
 

@@ -592,8 +592,8 @@ func _build_hanging_lights() -> void:
 		omni.omni_attenuation = 1.6
 		omni.shadow_enabled = false
 		omni.distance_fade_enabled = true
-		omni.distance_fade_begin = 18.0
-		omni.distance_fade_length = 8.0
+		omni.distance_fade_begin = 14.0
+		omni.distance_fade_length = 4.0
 		fixture.add_child(omni)
 
 

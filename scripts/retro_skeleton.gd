@@ -69,6 +69,7 @@ var right_hand: Node3D = null
 var held_item_mount: Node3D = null
 var held_item_model: Node3D = null
 var current_held_mode: String = ""
+var _visual_layer_mask: int = 1
 var crank_arm_ref: Node3D = null
 var _lockpick_tool_r: Node3D = null
 var _lockpick_tool_l: Node3D = null
@@ -851,6 +852,8 @@ func update_held_item(mode: String, is_light_on: bool = false) -> void:
 			# Flashlights (normal, crank, uv) point forward horizontally in the gripped hand
 			held_item_model.position = Vector3(0.0, -0.025, -0.015)
 			held_item_model.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		if _visual_layer_mask != 1:
+			_apply_visual_layer_recursive(held_item_model, _visual_layer_mask)
 		crank_arm_ref = held_item_model.get_meta("crank_arm") if held_item_model.has_meta("crank_arm") else null
 
 
@@ -1531,6 +1534,18 @@ func _update_hiding_pose(delta: float, hide_mode: int, head_pitch: float) -> voi
 func set_first_person(first_person: bool) -> void:
 	# Completely remove player's own 3rd-person body in 1st person view (zero camera clipping, zero visual clutter)
 	visible = not first_person
+
+
+func set_visual_layer_mask(mask: int) -> void:
+	_visual_layer_mask = mask
+	_apply_visual_layer_recursive(self, mask)
+
+
+func _apply_visual_layer_recursive(node: Node, mask: int) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).layers = mask
+	for ch in node.get_children():
+		_apply_visual_layer_recursive(ch, mask)
 
 
 func set_head_visible(vis: bool) -> void:

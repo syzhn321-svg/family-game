@@ -200,12 +200,14 @@ func setup_container(cfg: Dictionary) -> void:
 
 	_apply_animation_poses(0.0, 0.0)
 	_sync_pickup_visibility()
+	_refresh_processing()
 
 
 func set_stored_item(item_id: String, item_label: String) -> void:
 	stored_item_id = item_id
 	stored_item_label = item_label
 	_spawn_stored_pickup()
+	_refresh_processing()
 
 
 func get_prompt() -> String:
@@ -244,6 +246,7 @@ func apply_state_dict(state: Dictionary) -> void:
 		_open_t = 1.0 if is_open else 0.0
 		_apply_animation_poses(_open_left_t, _open_right_t)
 		_sync_pickup_visibility()
+		_refresh_processing()
 		return
 
 	var target_open := bool(state.get("is_open", false))
@@ -253,6 +256,7 @@ func apply_state_dict(state: Dictionary) -> void:
 	_open_t = 1.0 if is_open else 0.0
 	_apply_animation_poses(_open_t, _open_t)
 	_sync_pickup_visibility()
+	_refresh_processing()
 
 
 func can_actor_interact(actor: Node) -> bool:
@@ -328,6 +332,25 @@ func _rpc_set_side_open(side: int, target_open: bool) -> void:
 	_apply_side_open_state(side, target_open, true)
 
 
+func _refresh_processing() -> void:
+	var needs_anim := false
+	if kind == ContainerKind.DOUBLE_CABINET:
+		var tl := 1.0 if is_left_open else 0.0
+		var tr := 1.0 if is_right_open else 0.0
+		needs_anim = absf(_open_left_t - tl) > 0.001 or absf(_open_right_t - tr) > 0.001
+	else:
+		var t := 1.0 if is_open else 0.0
+		needs_anim = absf(_open_t - t) > 0.001
+	var needs_uv_clue := (
+		kind != ContainerKind.DOUBLE_CABINET
+		and not stored_item_id.is_empty()
+		and not is_open
+		and _pickup_node != null
+		and is_instance_valid(_pickup_node)
+	)
+	set_process(needs_anim or needs_uv_clue)
+
+
 func _process(delta: float) -> void:
 	if kind == ContainerKind.DOUBLE_CABINET:
 		var tl := 1.0 if is_left_open else 0.0
@@ -342,14 +365,20 @@ func _process(delta: float) -> void:
 		if dirty:
 			_open_t = maxf(_open_left_t, _open_right_t)
 			_apply_animation_poses(_open_left_t, _open_right_t)
+		else:
+			set_process(false)
 		return
 
 	var target := 1.0 if is_open else 0.0
+	var anim_dirty := false
 	if absf(_open_t - target) > 0.001:
 		_open_t = move_toward(_open_t, target, delta * 4.8)
 		_apply_animation_poses(_open_t, _open_t)
+		anim_dirty = true
 
 	_update_uv_clue(delta)
+	if not anim_dirty:
+		_refresh_processing()
 
 
 func _ensure_uv_clue_mesh() -> void:
@@ -385,6 +414,7 @@ func _update_uv_clue(delta: float) -> void:
 	if stored_item_id.is_empty() or is_open or _pickup_node == null or not is_instance_valid(_pickup_node):
 		if _uv_clue_mesh and is_instance_valid(_uv_clue_mesh):
 			_uv_clue_mesh.visible = false
+		_refresh_processing()
 		return
 	_uv_clue_accum += delta
 	if _uv_clue_accum < 0.12:
@@ -424,6 +454,7 @@ func _apply_side_open_state(side: int, next_open: bool, play_sfx: bool) -> void:
 		_sfx_player.pitch_scale = 1.04 if next_open else 0.88
 		_sfx_player.play()
 	_sync_pickup_visibility()
+	_refresh_processing()
 
 
 func _apply_open_state(next_open: bool, play_sfx: bool) -> void:
@@ -442,6 +473,7 @@ func _apply_open_state(next_open: bool, play_sfx: bool) -> void:
 		_sfx_player.pitch_scale = 1.04 if is_open else 0.88
 		_sfx_player.play()
 	_sync_pickup_visibility()
+	_refresh_processing()
 
 
 func _apply_animation_poses(t_left: float, t_right: float) -> void:
@@ -492,6 +524,7 @@ func _spawn_stored_pickup() -> void:
 			mdl.scale = Vector3(0.75, 0.75, 0.75)
 	_pickup_node = pickup
 	_sync_pickup_visibility()
+	_refresh_processing()
 
 
 func _build_drawer_mechanism(bay_size: Vector3, wood_mat: Material, trim_mat: Material, metal_mat: Material) -> void:

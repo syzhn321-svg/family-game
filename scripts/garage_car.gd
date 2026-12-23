@@ -168,6 +168,7 @@ var _has_smashed_gate: bool = false
 var _has_reached_road: bool = false
 var _path_cum_dist: Array[float] = []
 var _path_total_len: float = 0.0
+var _car_meshes: Array[MeshInstance3D] = []
 
 
 func setup() -> void:
@@ -195,6 +196,35 @@ func _build_visual_car() -> void:
 		_visual_root.add_child(inst)
 		_bind_wheels_and_hood(inst)
 		_apply_evo_customizations(inst)
+	_car_meshes.clear()
+	_setup_car_mesh_optimizations(_visual_root, _visual_root.transform)
+
+
+func _setup_car_mesh_optimizations(node: Node, rel_xform: Transform3D) -> void:
+	for child in node.get_children():
+		if not (child is Node3D):
+			_setup_car_mesh_optimizations(child, rel_xform)
+			continue
+		var child_3d := child as Node3D
+		var next_xf := rel_xform * child_3d.transform
+		if child_3d is MeshInstance3D:
+			var mi := child_3d as MeshInstance3D
+			if mi.mesh != null:
+				_car_meshes.append(mi)
+				mi.visibility_range_end = 30.0
+				mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+				var ext := mi.mesh.get_aabb().size * next_xf.basis.get_scale().abs()
+				if maxf(ext.x, maxf(ext.y, ext.z)) < 0.65:
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if child_3d.get_child_count() > 0:
+			_setup_car_mesh_optimizations(child_3d, next_xf)
+
+
+func _set_car_distance_cull(enabled: bool) -> void:
+	var dist: float = 30.0 if enabled else 0.0
+	for mi: MeshInstance3D in _car_meshes:
+		if is_instance_valid(mi):
+			mi.visibility_range_end = dist
 
 
 func _bind_wheels_and_hood(model_root: Node) -> void:
@@ -897,6 +927,7 @@ func _apply_car_action(action: String, idx: int, peer_id: int) -> void:
 			if is_departing or not is_repaired():
 				return
 			is_departing = true
+			_set_car_distance_cull(false)
 			_depart_elapsed = 0.0
 			_drive_dist = 0.0
 			_has_smashed_gate = false
@@ -1149,6 +1180,9 @@ func apply_state_dict(d: Dictionary) -> void:
 	var seats_arr: Array = d.get("seated_peers", [-1, -1, -1, -1])
 	for i: int in range(mini(4, seats_arr.size())):
 		seated_peers[i] = int(seats_arr[i])
+	if bool(d.get("is_departing", false)):
+		is_departing = true
+		_set_car_distance_cull(false)
 	if _battery_vis and is_instance_valid(_battery_vis):
 		_battery_vis.visible = has_battery
 	if _spark_plug_vis and is_instance_valid(_spark_plug_vis):

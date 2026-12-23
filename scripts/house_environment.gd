@@ -96,6 +96,8 @@ var mat_door_bifold_white_frame: StandardMaterial3D
 var mat_door_bifold_white_panel: StandardMaterial3D
 var mat_door_curtain_blue: StandardMaterial3D
 var roadside_streetlights: Array = []
+var _wall_occluder_verts: PackedVector3Array = PackedVector3Array()
+var _wall_occluder_indices: PackedInt32Array = PackedInt32Array()
 
 # Compound Boundary Coordinates (Calculated with 10m setback from house)
 # House AABB: X [-7.98, 40.11], Z [-15.72, 23.55], Center (16.07, 3.91)
@@ -128,6 +130,7 @@ func build(main_node: Node3D) -> void:
 	_build_ground(main_node)
 	_build_basement_cellar(main_node)
 	_build_attic_and_stairs(main_node)
+	_build_occlusion_cullers(main_node)
 	_build_house_doors(main_node)
 	_build_garage_back_shack(main_node)
 	_build_underground_tunnel(main_node)
@@ -154,6 +157,23 @@ func build(main_node: Node3D) -> void:
 	var interior_furn := HOUSE_INTERIOR_FURNISHINGS_SCRIPT.new()
 	interior_furn.build(main_node)
 	interior_furn.free()
+	_tune_furniture_lights(main_node)
+	for batch_root_name in [
+		"InteriorMazeFurnishings",
+		"HouseAttic",
+		"RaisedAnimalBarn",
+		"BasementCellar",
+		"GarageBackShack",
+		"UndergroundTunnel",
+		"TropicalFoliage",
+		"HouseFurniture",
+		"HouseDoors",
+		"DecorationsRoot",
+	]:
+		var b_root := main_node.get_node_or_null(batch_root_name) as Node3D
+		if b_root:
+			_batch_static_meshes(b_root, 16.0)
+	_batch_rigid_interactable_submeshes(main_node)
 
 
 func _attach_slice3_interactables(main_node: Node3D) -> void:
@@ -695,6 +715,8 @@ func _get_flower_glass_texture() -> Texture2D:
 # 1. FIX HOUSE STRUCTURE (Ceilings, Roof, Materials, Back Door, Room Lighting)
 # ==============================================================================
 func _fix_house_structure(home_node: Node3D) -> void:
+	_wall_occluder_verts = PackedVector3Array()
+	_wall_occluder_indices = PackedInt32Array()
 	var wf := home_node.get_node_or_null("walls and floors")
 	if wf:
 		for child in wf.get_children():
@@ -725,6 +747,9 @@ func _fix_house_structure(home_node: Node3D) -> void:
 				else:
 					mi.material_override = mat_tile_living
 			elif "Cube" in mi.name:
+				if mi.mesh != null:
+					var wall_xf: Transform3D = home_node.transform * (wf as Node3D).transform * mi.transform
+					_append_mesh_to_occluder_arrays(mi.mesh, wall_xf)
 				if mi.name == "Cube_001":
 					# Split giant perimeter shell mesh into 12 local chunks so Mobile renderer's
 					# 8-lights-per-mesh limit never drops room lights or flashlights.
@@ -837,9 +862,9 @@ func _fix_house_structure(home_node: Node3D) -> void:
 		lt.omni_attenuation = 1.35
 		lt.shadow_enabled = not is_mobile
 		lt.distance_fade_enabled = true
-		lt.distance_fade_begin = 20.0
+		lt.distance_fade_begin = 16.0 if is_mobile else 20.0
 		lt.distance_fade_shadow = 16.0
-		lt.distance_fade_length = 6.0
+		lt.distance_fade_length = 5.0 if is_mobile else 6.0
 		lights_group.add_child(lt)
 
 		# Visual ceiling light fixture bulb
@@ -1497,6 +1522,10 @@ func _build_basement_cellar(parent: Node3D) -> void:
 	cellar_light.light_energy = 0.60
 	cellar_light.omni_range = 9.0
 	cellar_light.omni_attenuation = 1.6
+	cellar_light.shadow_enabled = false
+	cellar_light.distance_fade_enabled = true
+	cellar_light.distance_fade_begin = 14.0
+	cellar_light.distance_fade_length = 4.0
 	cellar_light.position = Vector3(6.2, floor_y + 2.55, 14.2)
 	cellar.add_child(cellar_light)
 
@@ -1599,6 +1628,9 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	stair_light.omni_range = 7.5
 	stair_light.omni_attenuation = 1.5
 	stair_light.shadow_enabled = false
+	stair_light.distance_fade_enabled = true
+	stair_light.distance_fade_begin = 14.0
+	stair_light.distance_fade_length = 4.0
 	stair_light.position = Vector3(29.5, 4.2, 7.7)
 	attic.add_child(stair_light)
 
@@ -1645,6 +1677,9 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	upper_sconce.omni_range = 6.5
 	upper_sconce.omni_attenuation = 1.6
 	upper_sconce.shadow_enabled = false
+	upper_sconce.distance_fade_enabled = true
+	upper_sconce.distance_fade_begin = 14.0
+	upper_sconce.distance_fade_length = 4.0
 	upper_sconce.position = Vector3(24.5, attic_y + 2.20, 8.45)
 	attic.add_child(upper_sconce)
 
@@ -2980,3 +3015,345 @@ func _build_raised_animal_barn(parent: Node3D) -> void:
 	under_lt.distance_fade_begin = 16.0
 	under_lt.distance_fade_length = 4.0
 	barn.add_child(under_lt)
+
+
+func _append_mesh_to_occluder_arrays(mesh: Mesh, xf: Transform3D) -> void:
+	for s in range(mesh.get_surface_count()):
+		if mesh is ArrayMesh and (mesh as ArrayMesh).surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+			continue
+		var arr := mesh.surface_get_arrays(s)
+		if arr.is_empty():
+			continue
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		if verts.is_empty():
+			continue
+		var base_idx: int = _wall_occluder_verts.size()
+		for v: Vector3 in verts:
+			_wall_occluder_verts.append(xf * v)
+		var idxs_raw = arr[Mesh.ARRAY_INDEX]
+		if idxs_raw is PackedInt32Array and (idxs_raw as PackedInt32Array).size() > 0:
+			var idxs: PackedInt32Array = idxs_raw
+			for idx: int in idxs:
+				_wall_occluder_indices.append(base_idx + idx)
+		else:
+			for i in range(verts.size()):
+				_wall_occluder_indices.append(base_idx + i)
+
+
+func _add_box_occluder(parent: Node3D, occ_name: String, size: Vector3, pos: Vector3) -> void:
+	var occ := OccluderInstance3D.new()
+	occ.name = occ_name
+	var bo := BoxOccluder3D.new()
+	bo.size = size
+	occ.occluder = bo
+	occ.position = pos
+	parent.add_child(occ)
+
+
+func _build_occlusion_cullers(main_node: Node3D) -> void:
+	var old := main_node.get_node_or_null("HouseOccluders")
+	if old:
+		main_node.remove_child(old)
+		old.queue_free()
+
+	var occ_root := Node3D.new()
+	occ_root.name = "HouseOccluders"
+	main_node.add_child(occ_root)
+
+	if _wall_occluder_verts.size() > 0 and _wall_occluder_indices.size() <= 36000:
+		var wall_occ := OccluderInstance3D.new()
+		wall_occ.name = "HouseWallsOccluder"
+		var ao := ArrayOccluder3D.new()
+		ao.set_arrays(_wall_occluder_verts, _wall_occluder_indices)
+		wall_occ.occluder = ao
+		occ_root.add_child(wall_occ)
+
+	# 9 solid attic ceiling/floor slabs (inset 0.02m so Escape Hatch & stairwell shafts stay clear)
+	var attic_slabs := [
+		[Vector2(-11.00, 7.40),  Vector2(-13.00, 25.00)],
+		[Vector2(7.40,   8.80),  Vector2(-13.00, 9.40)],
+		[Vector2(7.40,   8.80),  Vector2(10.80,  25.00)],
+		[Vector2(8.80,   24.80), Vector2(-13.00, 25.00)],
+		[Vector2(24.80,  28.80), Vector2(-13.00, 7.70)],
+		[Vector2(24.80,  28.80), Vector2(9.20,   25.00)],
+		[Vector2(28.80,  30.50), Vector2(-13.00, 6.20)],
+		[Vector2(28.80,  30.50), Vector2(9.20,   25.00)],
+		[Vector2(30.50,  41.00), Vector2(-13.00, 25.00)],
+	]
+	for si in range(attic_slabs.size()):
+		var sl: Array = attic_slabs[si]
+		var x0: float = sl[0].x + 0.02
+		var x1: float = sl[0].y - 0.02
+		var z0: float = sl[1].x + 0.02
+		var z1: float = sl[1].y - 0.02
+		if x1 > x0 and z1 > z0:
+			_add_box_occluder(occ_root, "AtticSlabOcc_%d" % si, Vector3(x1 - x0, 0.18, z1 - z0), Vector3((x0 + x1) * 0.5, 4.90, (z0 + z1) * 0.5))
+
+	# 3 solid cellar ceiling slabs (keeps cellar stairwell opening 100% clear)
+	_add_box_occluder(occ_root, "CellarSlabOcc_0", Vector3(7.24, 0.22, 9.60), Vector3(5.8175, -0.57, 14.20))
+	_add_box_occluder(occ_root, "CellarSlabOcc_1", Vector3(5.12, 0.22, 3.44), Vector3(12.0425, -0.57, 11.1175))
+	_add_box_occluder(occ_root, "CellarSlabOcc_2", Vector3(5.12, 0.22, 3.64), Vector3(12.0425, -0.57, 17.1825))
+
+
+func _tune_furniture_lights(main_node: Node3D) -> void:
+	for root_name in ["HouseFurniture", "DecorationsRoot"]:
+		var r := main_node.get_node_or_null(root_name)
+		if r:
+			_tune_lights_recursive(r)
+
+
+func _tune_lights_recursive(node: Node) -> void:
+	if node is Light3D:
+		var lt := node as Light3D
+		lt.shadow_enabled = false
+		lt.distance_fade_enabled = true
+		lt.distance_fade_begin = 14.0
+		lt.distance_fade_length = 4.0
+	for ch in node.get_children():
+		_tune_lights_recursive(ch)
+
+
+func _material_batch_key(mat: StandardMaterial3D) -> String:
+	if (
+		mat.albedo_texture != null
+		or mat.normal_texture != null
+		or mat.roughness_texture != null
+		or mat.metallic_texture != null
+		or mat.emission_texture != null
+		or mat.detail_albedo != null
+		or mat.uv1_scale != Vector3.ONE
+		or mat.uv1_triplanar
+	):
+		return "id_%d" % mat.get_instance_id()
+	var c := mat.albedo_color
+	var e := mat.emission
+	return "flat_%d_%d_%d_%d_%d_%d_%d_%d_%d_%d_%d_%d_%d" % [
+		int(round(c.r * 1000.0)), int(round(c.g * 1000.0)), int(round(c.b * 1000.0)), int(round(c.a * 1000.0)),
+		int(round(mat.roughness * 100.0)), int(round(mat.metallic * 100.0)),
+		1 if mat.emission_enabled else 0,
+		int(round(e.r * 100.0)), int(round(e.g * 100.0)), int(round(e.b * 100.0)),
+		int(round(mat.emission_energy_multiplier * 100.0)),
+		int(mat.cull_mode), int(mat.shading_mode),
+	]
+
+
+func _batch_rigid_interactable_submeshes(main_node: Node3D) -> void:
+	var stack: Array[Node] = []
+	for ch in main_node.get_children():
+		if ch.name in ["Players", "Pontianak", "Pocong", "GarageCar", "IntroCutscene"]:
+			continue
+		stack.append(ch)
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var scr := n.get_script() as Script
+		var scr_path: String = scr.resource_path if scr != null else ""
+		if scr_path.ends_with("hiding_spot.gd"):
+			continue
+		if scr_path.ends_with("house_door.gd"):
+			var kind_val = n.get("door_kind")
+			if kind_val is int and int(kind_val) in [0, 1, 2, 3, 4]:
+				var skip_d: Array = []
+				var padlock = n.get("_padlock_node")
+				if padlock is Node and is_instance_valid(padlock):
+					skip_d.append(padlock)
+				_batch_static_meshes(n as Node3D, 64.0, skip_d)
+			continue
+		if scr_path.ends_with("compound_gate.gd"):
+			for leaf_name in ["GateLeafLeft", "GateLeafRight"]:
+				var leaf := n.get_node_or_null(leaf_name) as Node3D
+				if leaf:
+					_batch_static_meshes(leaf, 64.0)
+			continue
+		if scr_path.ends_with("searchable_container.gd"):
+			var skip_c: Array = []
+			var anim_root = n.get("_anim_root")
+			var uv_clue = n.get("_uv_clue_mesh")
+			var pickup = n.get("_pickup_node")
+			if anim_root is Node and is_instance_valid(anim_root):
+				skip_c.append(anim_root)
+			if uv_clue is Node and is_instance_valid(uv_clue):
+				skip_c.append(uv_clue)
+			if pickup is Node and is_instance_valid(pickup):
+				skip_c.append(pickup)
+			_batch_static_meshes(n as Node3D, 64.0, skip_c)
+			if anim_root is Node3D and is_instance_valid(anim_root):
+				var skip_part: Array = []
+				if uv_clue is Node and is_instance_valid(uv_clue):
+					skip_part.append(uv_clue)
+				if pickup is Node and is_instance_valid(pickup):
+					skip_part.append(pickup)
+				for part_name in ["DrawerSlideTray", "DoorLeftPivot", "DoorRightPivot"]:
+					var part := (anim_root as Node3D).get_node_or_null(part_name) as Node3D
+					if part:
+						_batch_static_meshes(part, 64.0, skip_part)
+			continue
+		for ch in n.get_children():
+			stack.append(ch)
+
+
+func _batch_static_meshes(root_node: Node3D, chunk_size: float = 16.0, skip_nodes: Array = []) -> void:
+	var old_batch := root_node.get_node_or_null("StaticBatchedMeshes")
+	if old_batch:
+		root_node.remove_child(old_batch)
+		old_batch.queue_free()
+
+	var entries: Array = []
+	_collect_batchable_meshes(root_node, Transform3D.IDENTITY, root_node, entries, chunk_size, skip_nodes)
+	if entries.is_empty():
+		return
+
+	var buckets: Dictionary = {}
+	var mesh_total_surfs: Dictionary = {}
+	var mesh_batched_surfs: Dictionary = {}
+
+	for e_raw in entries:
+		var e: Dictionary = e_raw
+		var key: String = e["bucket"]
+		if not buckets.has(key):
+			buckets[key] = []
+		buckets[key].append(e)
+		var mi_id: int = (e["mi"] as MeshInstance3D).get_instance_id()
+		mesh_total_surfs[mi_id] = int(e["surf_count"])
+
+	# Determine which MeshInstance3Ds have ALL their surfaces in buckets of size >= 2
+	for key in buckets.keys():
+		var list: Array = buckets[key]
+		if list.size() < 2:
+			var single_mi: MeshInstance3D = list[0]["mi"]
+			single_mi.cast_shadow = int(list[0]["shadow"]) as GeometryInstance3D.ShadowCastingSetting
+			continue
+		for e_raw in list:
+			var mi_id: int = ((e_raw as Dictionary)["mi"] as MeshInstance3D).get_instance_id()
+			mesh_batched_surfs[mi_id] = int(mesh_batched_surfs.get(mi_id, 0)) + 1
+
+	var batch_root := Node3D.new()
+	batch_root.name = "StaticBatchedMeshes"
+	root_node.add_child(batch_root)
+
+	var fully_merged_mis: Dictionary = {}
+	var batch_idx: int = 0
+	for key in buckets.keys():
+		var list: Array = buckets[key]
+		if list.size() < 2:
+			continue
+		var valid_entries: Array = []
+		for e_raw in list:
+			var e: Dictionary = e_raw
+			var mi: MeshInstance3D = e["mi"]
+			var mi_id: int = mi.get_instance_id()
+			if int(mesh_batched_surfs.get(mi_id, 0)) == int(mesh_total_surfs.get(mi_id, -1)):
+				valid_entries.append(e)
+			else:
+				mi.cast_shadow = int(e["shadow"]) as GeometryInstance3D.ShadowCastingSetting
+		if valid_entries.size() < 2:
+			for e_raw in valid_entries:
+				var e_rem: Dictionary = e_raw
+				var mi_rem: MeshInstance3D = e_rem["mi"]
+				mi_rem.cast_shadow = int(e_rem["shadow"]) as GeometryInstance3D.ShadowCastingSetting
+				var rem_id: int = mi_rem.get_instance_id()
+				mesh_batched_surfs[rem_id] = int(mesh_batched_surfs.get(rem_id, 0)) - 1
+			continue
+
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var mat: Material = valid_entries[0]["mat"]
+		var eff_shadow: int = int(valid_entries[0]["shadow"])
+		for e_raw in valid_entries:
+			var e: Dictionary = e_raw
+			st.append_from(e["mesh"] as Mesh, int(e["surface"]), e["xform"] as Transform3D)
+			var src_mi: MeshInstance3D = e["mi"]
+			fully_merged_mis[src_mi.get_instance_id()] = src_mi
+		st.set_material(mat)
+		var merged_mesh := st.commit()
+		if merged_mesh != null:
+			var merged_mi := MeshInstance3D.new()
+			merged_mi.name = "Batch_%d" % batch_idx
+			merged_mi.mesh = merged_mesh
+			merged_mi.cast_shadow = eff_shadow as GeometryInstance3D.ShadowCastingSetting
+			batch_root.add_child(merged_mi)
+			batch_idx += 1
+
+	for mi_id in fully_merged_mis.keys():
+		var mi: MeshInstance3D = fully_merged_mis[mi_id]
+		if not is_instance_valid(mi):
+			continue
+		if mi.get_child_count() > 0:
+			mi.mesh = null
+		else:
+			var p := mi.get_parent()
+			if p:
+				p.remove_child(mi)
+			mi.free()
+
+
+func _collect_batchable_meshes(node: Node, rel_xform: Transform3D, root_node: Node3D, out_entries: Array, chunk_size: float, skip_nodes: Array = []) -> void:
+	if node != root_node:
+		if not skip_nodes.is_empty() and skip_nodes.has(node):
+			return
+		if node is Area3D or node is CharacterBody3D or node is RigidBody3D or node is AnimationPlayer or node is Light3D or node is OccluderInstance3D:
+			return
+		if node.get_script() != null and node.name != "AtticFurnishings":
+			return
+		if node.is_in_group("interactable") or node.is_in_group("searchable_containers") or node.is_in_group("hiding_spots") or node.is_in_group("placed_lantern"):
+			return
+		if node is Node3D and not (node as Node3D).visible:
+			return
+
+	var cur_xf: Transform3D = rel_xform
+	if node != root_node and node is Node3D:
+		cur_xf = rel_xform * (node as Node3D).transform
+
+	if node != root_node and node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var has_skel := false
+		if not mi.skeleton.is_empty():
+			var sk_node := mi.get_node_or_null(mi.skeleton)
+			has_skel = (sk_node is Skeleton3D)
+		if mi.mesh != null and mi.skin == null and not has_skel and mi.visibility_range_end <= 0.0:
+			var surf_count: int = mi.mesh.get_surface_count()
+			if surf_count > 0:
+				var all_ok: bool = true
+				var surf_mats: Array[Material] = []
+				for s in range(surf_count):
+					if mi.mesh is ArrayMesh and (mi.mesh as ArrayMesh).surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+						all_ok = false
+						break
+					var mat: Material = mi.material_override
+					if mat == null:
+						mat = mi.get_surface_override_material(s)
+					if mat == null:
+						mat = mi.mesh.surface_get_material(s)
+					if not (mat is StandardMaterial3D):
+						all_ok = false
+						break
+					var sm := mat as StandardMaterial3D
+					if sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or sm.next_pass != null:
+						all_ok = false
+						break
+					surf_mats.append(mat)
+				if all_ok:
+					var aabb := mi.mesh.get_aabb()
+					var scale_abs := cur_xf.basis.get_scale().abs()
+					var ext := aabb.size * scale_abs
+					var eff_shadow: int = int(mi.cast_shadow)
+					if maxf(ext.x, maxf(ext.y, ext.z)) < 0.65 and (ext.x * ext.y * ext.z) < 0.12:
+						eff_shadow = int(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+					var center: Vector3 = cur_xf * aabb.get_center()
+					var cx: int = int(floor(center.x / chunk_size))
+					var cy: int = int(floor(center.y / 6.0))
+					var cz: int = int(floor(center.z / chunk_size))
+					for s in range(surf_count):
+						var mat: StandardMaterial3D = surf_mats[s] as StandardMaterial3D
+						out_entries.append({
+							"mi": mi,
+							"mesh": mi.mesh,
+							"surface": s,
+							"surf_count": surf_count,
+							"mat": mat,
+							"xform": cur_xf,
+							"shadow": eff_shadow,
+							"bucket": "%d_%d_%d_%s_%d" % [cx, cy, cz, _material_batch_key(mat), eff_shadow],
+						})
+
+	for ch in node.get_children():
+		_collect_batchable_meshes(ch, cur_xf, root_node, out_entries, chunk_size, skip_nodes)
