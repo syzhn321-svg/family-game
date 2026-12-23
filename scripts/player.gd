@@ -838,23 +838,23 @@ func _update_fp_item_model() -> void:
 
 		# Position item container and arms in camera screen view
 		if flashlight_mode == "lantern":
-			fp_item_container.position = Vector3(0.24, -0.11, -0.38)
-			fp_item_container.rotation_degrees = Vector3(4.0, -8.0, 0.0)
+			fp_item_container.position = Vector3(0.26, 0.03, -0.45)
+			fp_item_container.rotation_degrees = Vector3(3.0, -10.0, 0.0)
 			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.24, -0.11, -0.38)
-				fp_right_arm.rotation_degrees = Vector3(12.0, -12.0, 4.0)
+				fp_right_arm.position = Vector3(0.265, 0.02, -0.425)
+				fp_right_arm.rotation_degrees = Vector3(10.0, -12.0, 4.0)
 		elif flashlight_mode == "crank":
-			fp_item_container.position = Vector3(0.20, -0.20, -0.38)
-			fp_item_container.rotation_degrees = Vector3(3.0, -5.0, 0.0)
+			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
+			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)
 			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.20, -0.20, -0.38)
+				fp_right_arm.position = Vector3(0.22, -0.205, -0.375)
 				fp_right_arm.rotation_degrees = Vector3(8.0, -8.0, 2.0)
 		else:
 			# Normal flashlight, UV flashlight, Battery
-			fp_item_container.position = Vector3(0.20, -0.20, -0.38)
-			fp_item_container.rotation_degrees = Vector3(3.0, -5.0, 0.0)
+			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
+			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)
 			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.20, -0.20, -0.38)
+				fp_right_arm.position = Vector3(0.22, -0.205, -0.375)
 				fp_right_arm.rotation_degrees = Vector3(8.0, -8.0, 2.0)
 
 		# Align dynamic light sources to match lens or lantern mantle

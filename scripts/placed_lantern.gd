@@ -51,7 +51,9 @@ func setup(p_id: String, p_owner: int) -> void:
 
 	_omni_light = OmniLight3D.new()
 	_omni_light.name = "PlacedLanternLight"
-	_omni_light.position = Vector3(0.0, 0.14, 0.0)
+	_omni_light.position = Vector3(0.0, 0.22, 0.0)
+	_omni_light.shadow_bias = 0.04
+	_omni_light.shadow_normal_bias = 0.20
 	_omni_light.light_color = Color(1.0, 0.82, 0.52)
 	_omni_light.omni_range = 9.0
 	_omni_light.omni_attenuation = 1.25

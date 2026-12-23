@@ -3336,7 +3336,7 @@ func _collect_batchable_meshes(node: Node, rel_xform: Transform3D, root_node: No
 					var scale_abs := cur_xf.basis.get_scale().abs()
 					var ext := aabb.size * scale_abs
 					var eff_shadow: int = int(mi.cast_shadow)
-					if maxf(ext.x, maxf(ext.y, ext.z)) < 0.65 and (ext.x * ext.y * ext.z) < 0.12:
+					if (maxf(ext.x, maxf(ext.y, ext.z)) < 0.65 and (ext.x * ext.y * ext.z) < 0.12) or ext.y < 0.05:
 						eff_shadow = int(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 					var center: Vector3 = cur_xf * aabb.get_center()
 					var cx: int = int(floor(center.x / chunk_size))
