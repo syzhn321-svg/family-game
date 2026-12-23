@@ -394,8 +394,8 @@ func _build_skeleton() -> void:
 
 	# Ears for male characters (hidden under headscarf or full-head helmets/masks)
 	if not is_female and not is_custom_full_head:
-		var ear_l := _create_box(Vector3(0.022, 0.052, 0.036) * head_scale, skin_mat, Vector3(-0.095 * head_scale, 0.122 * head_scale, 0.004 * head_scale))
-		var ear_r := _create_box(Vector3(0.022, 0.052, 0.036) * head_scale, skin_mat, Vector3(0.095 * head_scale, 0.122 * head_scale, 0.004 * head_scale))
+		var ear_l := _create_ellipsoid(0.013 * head_scale, 0.026 * head_scale, 0.019 * head_scale, skin_mat, Vector3(-0.093 * head_scale, 0.122 * head_scale, 0.004 * head_scale), 8, 6)
+		var ear_r := _create_ellipsoid(0.013 * head_scale, 0.026 * head_scale, 0.019 * head_scale, skin_mat, Vector3(0.093 * head_scale, 0.122 * head_scale, 0.004 * head_scale), 8, 6)
 		head_node.add_child(ear_l)
 		head_node.add_child(ear_r)
 
@@ -403,119 +403,139 @@ func _build_skeleton() -> void:
 	if is_custom:
 		_build_custom_headwear(head_scale, hair_mat, tudung_mat)
 	elif is_female:
-		# Contoured tudung hood hugging the sculpted head & jaw cleanly without boxy blinders or chin gaps
-		var tudung_top := _create_box(
-			Vector3(0.184, 0.056, 0.194) * head_scale,
+		# Smooth rounded tudung hood hugging the sculpted head & jaw cleanly without boxy blinders or chin gaps
+		var tudung_top := _create_ellipsoid(
+			0.100 * head_scale, 0.060 * head_scale, 0.102 * head_scale,
 			tudung_mat,
-			Vector3(0.0, 0.213 * head_scale, 0.008 * head_scale)
+			Vector3(0.0, 0.194 * head_scale, 0.012 * head_scale)
 		)
 		head_node.add_child(tudung_top)
 
 		# Soft curved awning halves gently framing forehead right above brows (authentic Malay tudung curve)
-		var arch_l := _create_box(
-			Vector3(0.092, 0.032, 0.052) * head_scale,
+		var arch_l := _create_ellipsoid(
+			0.048 * head_scale, 0.017 * head_scale, 0.028 * head_scale,
 			tudung_mat,
-			Vector3(-0.043 * head_scale, 0.188 * head_scale, -0.072 * head_scale)
+			Vector3(-0.038 * head_scale, 0.194 * head_scale, -0.060 * head_scale),
+			10, 6
 		)
-		arch_l.rotation_degrees.z = 14.0
-		var arch_r := _create_box(
-			Vector3(0.092, 0.032, 0.052) * head_scale,
+		arch_l.rotation_degrees.z = 16.0
+		var arch_r := _create_ellipsoid(
+			0.048 * head_scale, 0.017 * head_scale, 0.028 * head_scale,
 			tudung_mat,
-			Vector3(0.043 * head_scale, 0.188 * head_scale, -0.072 * head_scale)
+			Vector3(0.038 * head_scale, 0.194 * head_scale, -0.060 * head_scale),
+			10, 6
 		)
-		arch_r.rotation_degrees.z = -14.0
+		arch_r.rotation_degrees.z = -16.0
 		head_node.add_child(arch_l)
 		head_node.add_child(arch_r)
 
-		# Back drapery enclosing back skull & neck cleanly
-		var tudung_back := _create_box(
-			Vector3(0.184, 0.236, 0.064) * head_scale,
+		# Smooth contoured back drapery enclosing back skull & neck cleanly
+		var tudung_back := _create_superellipse_column(
+			0.184 * head_scale, 0.105 * head_scale,
+			0.196 * head_scale, 0.118 * head_scale,
+			0.186 * head_scale, 0.110 * head_scale,
+			0.215 * head_scale,
 			tudung_mat,
-			Vector3(0.0, 0.096 * head_scale, 0.084 * head_scale)
+			Vector3(0.0, 0.098 * head_scale, 0.048 * head_scale),
+			2.1, 14
 		)
 		head_node.add_child(tudung_back)
 
 		# Cheek-to-jaw drapes tapering subtly inward toward chin while staying flush with crown width
-		var tudung_side_l := _create_box(
-			Vector3(0.030, 0.190, 0.176) * head_scale,
+		var tudung_side_l := _create_tapered_limb(
+			0.022 * head_scale, 0.064 * head_scale,
+			0.020 * head_scale, 0.056 * head_scale,
+			0.185 * head_scale,
 			tudung_mat,
-			Vector3(-0.074 * head_scale, 0.094 * head_scale, 0.006 * head_scale)
+			Vector3(-0.076 * head_scale, 0.096 * head_scale, 0.002 * head_scale),
+			10
 		)
-		tudung_side_l.rotation_degrees = Vector3(0.0, -7.0, 5.0)
-		var tudung_side_r := _create_box(
-			Vector3(0.030, 0.190, 0.176) * head_scale,
+		tudung_side_l.rotation_degrees = Vector3(0.0, -8.0, 5.0)
+		var tudung_side_r := _create_tapered_limb(
+			0.022 * head_scale, 0.064 * head_scale,
+			0.020 * head_scale, 0.056 * head_scale,
+			0.185 * head_scale,
 			tudung_mat,
-			Vector3(0.074 * head_scale, 0.094 * head_scale, 0.006 * head_scale)
+			Vector3(0.076 * head_scale, 0.096 * head_scale, 0.002 * head_scale),
+			10
 		)
-		tudung_side_r.rotation_degrees = Vector3(0.0, 7.0, -5.0)
+		tudung_side_r.rotation_degrees = Vector3(0.0, 8.0, -5.0)
 		head_node.add_child(tudung_side_l)
 		head_node.add_child(tudung_side_r)
 
-		# Full solid wrap-around chin & collar base sealing under jawline into neck
-		var tudung_chin := _create_box(
-			Vector3(0.168, 0.056, 0.174) * head_scale,
+		# Rounded wrap-around chin & collar base sealing under jawline into neck
+		var tudung_chin := _create_superellipse_column(
+			0.168 * head_scale, 0.168 * head_scale,
+			0.174 * head_scale, 0.174 * head_scale,
+			0.158 * head_scale, 0.158 * head_scale,
+			0.054 * head_scale,
 			tudung_mat,
-			Vector3(0.0, -0.004 * head_scale, 0.002 * head_scale)
+			Vector3(0.0, -0.004 * head_scale, 0.004 * head_scale),
+			2.0, 14
 		)
 		tudung_chin.rotation_degrees.x = 6.0
 		head_node.add_child(tudung_chin)
 
 	else:
 		# --- Male Hair & Accessories ---
-		# Main hair crown hugging cranium cleanly above forehead
-		var hair_top := _create_box(
-			Vector3(0.184, 0.050, 0.192) * head_scale,
+		# Smooth rounded hair crown hugging cranium cleanly above forehead
+		var hair_top := _create_ellipsoid(
+			0.095 * head_scale, 0.054 * head_scale, 0.100 * head_scale,
 			hair_mat,
-			Vector3(0.0, 0.218 * head_scale, 0.010 * head_scale)
+			Vector3(0.0, 0.196 * head_scale, 0.012 * head_scale)
 		)
 		head_node.add_child(hair_top)
 
-		# Hair back panel
-		var hair_back := _create_box(
-			Vector3(0.180, 0.155, 0.046) * head_scale,
+		# Smooth rounded hair back panel
+		var hair_back := _create_superellipse_column(
+			0.176 * head_scale, 0.086 * head_scale,
+			0.184 * head_scale, 0.094 * head_scale,
+			0.166 * head_scale, 0.082 * head_scale,
+			0.155 * head_scale,
 			hair_mat,
-			Vector3(0.0, 0.130 * head_scale, 0.084 * head_scale)
+			Vector3(0.0, 0.130 * head_scale, 0.056 * head_scale),
+			2.1, 14
 		)
 		head_node.add_child(hair_back)
 
 		# Side temples & sideburns (cleanly behind face front at z > -0.045)
-		var temple_l := _create_box(Vector3(0.022, 0.105, 0.092) * head_scale, hair_mat, Vector3(-0.084 * head_scale, 0.165 * head_scale, 0.022 * head_scale))
-		var temple_r := _create_box(Vector3(0.022, 0.105, 0.092) * head_scale, hair_mat, Vector3(0.084 * head_scale, 0.165 * head_scale, 0.022 * head_scale))
+		var temple_l := _create_tapered_limb(0.014 * head_scale, 0.044 * head_scale, 0.011 * head_scale, 0.036 * head_scale, 0.102 * head_scale, hair_mat, Vector3(-0.083 * head_scale, 0.164 * head_scale, 0.020 * head_scale), 8)
+		var temple_r := _create_tapered_limb(0.014 * head_scale, 0.044 * head_scale, 0.011 * head_scale, 0.036 * head_scale, 0.102 * head_scale, hair_mat, Vector3(0.083 * head_scale, 0.164 * head_scale, 0.020 * head_scale), 8)
 		head_node.add_child(temple_l)
 		head_node.add_child(temple_r)
 
 		if is_syazril:
 			# Voluminous stylish wavy dark hair & textured bangs framing upper forehead
-			var hair_vol := _create_box(Vector3(0.172, 0.038, 0.145), hair_mat, Vector3(0.0, 0.246, -0.010))
-			var fringe_l := _create_box(Vector3(0.090, 0.034, 0.044), hair_mat, Vector3(-0.042, 0.190, -0.080))
-			fringe_l.rotation_degrees.z = 7.0
-			var fringe_r := _create_box(Vector3(0.094, 0.038, 0.046), hair_mat, Vector3(0.038, 0.185, -0.082))
-			fringe_r.rotation_degrees.z = -8.0
+			var hair_vol := _create_ellipsoid(0.092, 0.026, 0.088, hair_mat, Vector3(0.0, 0.222, -0.002))
+			var fringe_l := _create_ellipsoid(0.046, 0.017, 0.022, hair_mat, Vector3(-0.038, 0.196, -0.066), 10, 6)
+			fringe_l.rotation_degrees.z = 9.0
+			var fringe_r := _create_ellipsoid(0.048, 0.017, 0.022, hair_mat, Vector3(0.036, 0.193, -0.068), 10, 6)
+			fringe_r.rotation_degrees.z = -9.0
 			head_node.add_child(hair_vol)
 			head_node.add_child(fringe_l)
 			head_node.add_child(fringe_r)
 
 		elif is_syahirul:
 			# Tidy short dark hairline (leaves forehead clearly open) + 3D BLACK SUNGLASSES perched on top!
-			var hairline := _create_box(Vector3(0.168, 0.028, 0.040), hair_mat, Vector3(0.0, 0.200, -0.072))
+			var hairline := _create_ellipsoid(0.078, 0.016, 0.022, hair_mat, Vector3(0.0, 0.200, -0.070), 10, 6)
 			head_node.add_child(hairline)
 
-			# Perched Black Sunglasses sitting clearly ON TOP of hair_top front edge (y=0.252, z=-0.065..-0.098)
+			# Perched Black Sunglasses resting flush on the rounded hair crown (y=0.226..0.234, z=-0.058..-0.064)
 			var sg_frame_mat := _make_mat(Color(0.09, 0.09, 0.11))
 			var sg_lens_mat := _make_mat(Color(0.03, 0.03, 0.04))
 			sg_lens_mat.roughness = 0.22
 			sg_lens_mat.metallic = 0.25
 
-			var sg_bridge := _create_box(Vector3(0.168, 0.018, 0.022), sg_frame_mat, Vector3(0.0, 0.258, -0.082))
-			var sg_lens_l := _create_box(Vector3(0.062, 0.036, 0.016), sg_lens_mat, Vector3(-0.045, 0.250, -0.088))
-			sg_lens_l.rotation_degrees.x = 18.0
-			var sg_lens_r := _create_box(Vector3(0.062, 0.036, 0.016), sg_lens_mat, Vector3(0.045, 0.250, -0.088))
-			sg_lens_r.rotation_degrees.x = 18.0
-			# Sunglass temple arms sweeping back over hair sides
-			var sg_arm_l := _create_box(Vector3(0.010, 0.012, 0.115), sg_frame_mat, Vector3(-0.092, 0.242, -0.025))
-			sg_arm_l.rotation_degrees.x = -12.0
-			var sg_arm_r := _create_box(Vector3(0.010, 0.012, 0.115), sg_frame_mat, Vector3(0.092, 0.242, -0.025))
-			sg_arm_r.rotation_degrees.x = -12.0
+			var sg_bridge := _create_box(Vector3(0.162, 0.018, 0.022), sg_frame_mat, Vector3(0.0, 0.234, -0.058))
+			var sg_lens_l := _create_box(Vector3(0.060, 0.034, 0.016), sg_lens_mat, Vector3(-0.044, 0.226, -0.064))
+			sg_lens_l.rotation_degrees.x = 24.0
+			var sg_lens_r := _create_box(Vector3(0.060, 0.034, 0.016), sg_lens_mat, Vector3(0.044, 0.226, -0.064))
+			sg_lens_r.rotation_degrees.x = 24.0
+			# Sunglass temple arms sweeping back flush over rounded hair sides
+			var sg_arm_l := _create_box(Vector3(0.010, 0.012, 0.105), sg_frame_mat, Vector3(-0.089, 0.214, -0.006))
+			sg_arm_l.rotation_degrees.x = -14.0
+			var sg_arm_r := _create_box(Vector3(0.010, 0.012, 0.105), sg_frame_mat, Vector3(0.089, 0.214, -0.006))
+			sg_arm_r.rotation_degrees.x = -14.0
 			head_node.add_child(sg_bridge)
 			head_node.add_child(sg_lens_l)
 			head_node.add_child(sg_lens_r)
@@ -524,10 +544,10 @@ func _build_skeleton() -> void:
 
 		elif is_dad:
 			# Mature swept hair with grey temple flecks flush to skull
-			var hairline := _create_box(Vector3(0.162, 0.028, 0.038), hair_mat, Vector3(0.0, 0.196, -0.072))
+			var hairline := _create_ellipsoid(0.076, 0.016, 0.022, hair_mat, Vector3(0.0, 0.198, -0.070), 10, 6)
 			var grey_mat := _make_mat(Color(0.52, 0.50, 0.49))
-			var grey_l := _create_box(Vector3(0.024, 0.045, 0.044), grey_mat, Vector3(-0.085, 0.150, 0.010))
-			var grey_r := _create_box(Vector3(0.024, 0.045, 0.044), grey_mat, Vector3(0.085, 0.150, 0.010))
+			var grey_l := _create_ellipsoid(0.014, 0.024, 0.024, grey_mat, Vector3(-0.084, 0.150, 0.010), 8, 6)
+			var grey_r := _create_ellipsoid(0.014, 0.024, 0.024, grey_mat, Vector3(0.084, 0.150, 0.010), 8, 6)
 			head_node.add_child(hairline)
 			head_node.add_child(grey_l)
 			head_node.add_child(grey_r)
@@ -2163,16 +2183,16 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 	# 1. Hair Layer (12 styles, can overlay under open hats/helmets!)
 	if not full_head_hat and hair_style != 3:  # 3 = Bald
 		if hair_style == 4:
-			# Afro
-			var afro := _create_box(Vector3(0.245, 0.145, 0.245) * head_scale, hair_mat, Vector3(0.0, 0.232 * head_scale, 0.015 * head_scale))
+			# Afro (rounded fluffy dome)
+			var afro := _create_ellipsoid(0.132 * head_scale, 0.095 * head_scale, 0.130 * head_scale, hair_mat, Vector3(0.0, 0.228 * head_scale, 0.014 * head_scale), 16, 10)
 			head_node.add_child(afro)
 		elif hair_style == 5:
 			# Spiky chaotic punk hair
-			var base_h := _create_box(Vector3(0.184, 0.046, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.214 * head_scale, 0.010 * head_scale))
+			var base_h := _create_ellipsoid(0.095 * head_scale, 0.052 * head_scale, 0.100 * head_scale, hair_mat, Vector3(0.0, 0.196 * head_scale, 0.012 * head_scale))
 			head_node.add_child(base_h)
 			for sx in [-0.055, 0.0, 0.055]:
 				for sz in [-0.055, 0.010, 0.065]:
-					var spike := _create_box(Vector3(0.036, 0.075, 0.036) * head_scale, hair_mat, Vector3(sx, 0.252, sz) * head_scale)
+					var spike := _create_cylinder(0.004 * head_scale, 0.021 * head_scale, 0.075 * head_scale, hair_mat, Vector3(sx, 0.252, sz) * head_scale)
 					spike.rotation_degrees = Vector3(sz * 180.0, 0.0, -sx * 220.0)
 					head_node.add_child(spike)
 		elif hair_style == 6:
@@ -2180,105 +2200,113 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			var mohawk := _create_box(Vector3(0.046, 0.095, 0.185) * head_scale, hair_mat, Vector3(0.0, 0.255 * head_scale, 0.005 * head_scale))
 			head_node.add_child(mohawk)
 		elif hair_style == 7:
-			# Ponytail: sleek cap + tied tail down back
-			var top_p := _create_box(Vector3(0.184, 0.048, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.216 * head_scale, 0.010 * head_scale))
-			var back_p := _create_box(Vector3(0.178, 0.140, 0.044) * head_scale, hair_mat, Vector3(0.0, 0.135 * head_scale, 0.084 * head_scale))
-			var tail := _create_box(Vector3(0.058, 0.220, 0.052) * head_scale, hair_mat, Vector3(0.0, 0.055 * head_scale, 0.120 * head_scale))
+			# Ponytail: sleek rounded cap + tapered tail down back
+			var top_p := _create_ellipsoid(0.095 * head_scale, 0.054 * head_scale, 0.100 * head_scale, hair_mat, Vector3(0.0, 0.196 * head_scale, 0.012 * head_scale))
+			var back_p := _create_superellipse_column(0.176 * head_scale, 0.086 * head_scale, 0.184 * head_scale, 0.094 * head_scale, 0.166 * head_scale, 0.082 * head_scale, 0.140 * head_scale, hair_mat, Vector3(0.0, 0.135 * head_scale, 0.056 * head_scale), 2.1, 14)
+			var tail := _create_tapered_limb(0.028 * head_scale, 0.026 * head_scale, 0.016 * head_scale, 0.016 * head_scale, 0.220 * head_scale, hair_mat, Vector3(0.0, 0.055 * head_scale, 0.120 * head_scale), 10)
 			tail.rotation_degrees.x = 12.0
 			head_node.add_child(top_p)
 			head_node.add_child(back_p)
 			head_node.add_child(tail)
 		elif hair_style == 8:
 			# Twin Pigtails
-			var top_t := _create_box(Vector3(0.184, 0.048, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.216 * head_scale, 0.010 * head_scale))
-			var back_t := _create_box(Vector3(0.178, 0.140, 0.044) * head_scale, hair_mat, Vector3(0.0, 0.135 * head_scale, 0.084 * head_scale))
+			var top_t := _create_ellipsoid(0.095 * head_scale, 0.054 * head_scale, 0.100 * head_scale, hair_mat, Vector3(0.0, 0.196 * head_scale, 0.012 * head_scale))
+			var back_t := _create_superellipse_column(0.176 * head_scale, 0.086 * head_scale, 0.184 * head_scale, 0.094 * head_scale, 0.166 * head_scale, 0.082 * head_scale, 0.140 * head_scale, hair_mat, Vector3(0.0, 0.135 * head_scale, 0.056 * head_scale), 2.1, 14)
 			head_node.add_child(top_t)
 			head_node.add_child(back_t)
 			for sx in [-1.0, 1.0]:
-				var pig := _create_box(Vector3(0.048, 0.200, 0.048) * head_scale, hair_mat, Vector3(sx * 0.118, 0.085, 0.020) * head_scale)
+				var pig := _create_tapered_limb(0.024 * head_scale, 0.024 * head_scale, 0.014 * head_scale, 0.014 * head_scale, 0.200 * head_scale, hair_mat, Vector3(sx * 0.118, 0.085, 0.020) * head_scale, 10)
 				pig.rotation_degrees.z = sx * 12.0
 				head_node.add_child(pig)
 		elif hair_style == 9:
 			# Curly Bob (rounded fluffy shoulder curls)
-			var bob_top := _create_box(Vector3(0.204, 0.056, 0.204) * head_scale, hair_mat, Vector3(0.0, 0.218 * head_scale, 0.010 * head_scale))
-			var bob_back := _create_box(Vector3(0.208, 0.195, 0.068) * head_scale, hair_mat, Vector3(0.0, 0.115 * head_scale, 0.082 * head_scale))
+			var bob_top := _create_ellipsoid(0.106 * head_scale, 0.058 * head_scale, 0.108 * head_scale, hair_mat, Vector3(0.0, 0.198 * head_scale, 0.012 * head_scale))
+			var bob_back := _create_superellipse_column(0.196 * head_scale, 0.106 * head_scale, 0.212 * head_scale, 0.120 * head_scale, 0.204 * head_scale, 0.112 * head_scale, 0.195 * head_scale, hair_mat, Vector3(0.0, 0.115 * head_scale, 0.048 * head_scale), 2.0, 14)
 			head_node.add_child(bob_top)
 			head_node.add_child(bob_back)
 			for sx in [-1.0, 1.0]:
-				var curl := _create_box(Vector3(0.042, 0.175, 0.125) * head_scale, hair_mat, Vector3(sx * 0.098, 0.125, 0.015) * head_scale)
+				var curl := _create_ellipsoid(0.028 * head_scale, 0.088 * head_scale, 0.064 * head_scale, hair_mat, Vector3(sx * 0.096, 0.125, 0.015) * head_scale, 10, 8)
 				head_node.add_child(curl)
 		elif hair_style == 10:
 			# Pompadour (tall retro swept crest)
-			var base_p := _create_box(Vector3(0.184, 0.046, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.214 * head_scale, 0.010 * head_scale))
-			var back_p := _create_box(Vector3(0.176, 0.145, 0.044) * head_scale, hair_mat, Vector3(0.0, 0.132 * head_scale, 0.084 * head_scale))
-			var pomp := _create_box(Vector3(0.145, 0.082, 0.155) * head_scale, hair_mat, Vector3(0.0, 0.256 * head_scale, -0.025 * head_scale))
+			var base_p := _create_ellipsoid(0.095 * head_scale, 0.052 * head_scale, 0.100 * head_scale, hair_mat, Vector3(0.0, 0.196 * head_scale, 0.012 * head_scale))
+			var back_p := _create_superellipse_column(0.174 * head_scale, 0.086 * head_scale, 0.182 * head_scale, 0.094 * head_scale, 0.164 * head_scale, 0.080 * head_scale, 0.145 * head_scale, hair_mat, Vector3(0.0, 0.132 * head_scale, 0.056 * head_scale), 2.1, 14)
+			var pomp := _create_ellipsoid(0.078 * head_scale, 0.046 * head_scale, 0.082 * head_scale, hair_mat, Vector3(0.0, 0.252 * head_scale, -0.022 * head_scale))
 			pomp.rotation_degrees.x = 14.0
 			head_node.add_child(base_p)
 			head_node.add_child(back_p)
 			head_node.add_child(pomp)
 		elif hair_style == 11:
-			# Bowl Cut (goofy flat-rimmed mushroom cut)
-			var bowl := _create_box(Vector3(0.204, 0.074, 0.206) * head_scale, hair_mat, Vector3(0.0, 0.212 * head_scale, 0.002 * head_scale))
-			var back_b := _create_box(Vector3(0.198, 0.110, 0.048) * head_scale, hair_mat, Vector3(0.0, 0.155 * head_scale, 0.082 * head_scale))
+			# Bowl Cut (rounded mushroom dome)
+			var bowl := _create_superellipse_column(0.182 * head_scale, 0.184 * head_scale, 0.212 * head_scale, 0.214 * head_scale, 0.204 * head_scale, 0.206 * head_scale, 0.074 * head_scale, hair_mat, Vector3(0.0, 0.212 * head_scale, 0.002 * head_scale), 2.0, 16)
+			var back_b := _create_superellipse_column(0.194 * head_scale, 0.096 * head_scale, 0.200 * head_scale, 0.100 * head_scale, 0.188 * head_scale, 0.092 * head_scale, 0.110 * head_scale, hair_mat, Vector3(0.0, 0.155 * head_scale, 0.054 * head_scale), 2.0, 14)
 			head_node.add_child(bowl)
 			head_node.add_child(back_b)
 		else:
 			# 0 = Short, 1 = Parted, 2 = Long
-			var hair_top := _create_box(Vector3(0.184, 0.048, 0.192) * head_scale, hair_mat, Vector3(0.0, 0.216 * head_scale, 0.010 * head_scale))
-			var hair_back := _create_box(Vector3(0.180, 0.245 if hair_style == 2 else 0.155, 0.048) * head_scale, hair_mat, Vector3(0.0, (0.088 if hair_style == 2 else 0.130) * head_scale, 0.084 * head_scale))
-			var temple_l := _create_box(Vector3(0.022, 0.185 if hair_style == 2 else 0.105, 0.092) * head_scale, hair_mat, Vector3(-0.084 * head_scale, (0.122 if hair_style == 2 else 0.165) * head_scale, 0.022 * head_scale))
-			var temple_r := _create_box(Vector3(0.022, 0.185 if hair_style == 2 else 0.105, 0.092) * head_scale, hair_mat, Vector3(0.084 * head_scale, (0.122 if hair_style == 2 else 0.165) * head_scale, 0.022 * head_scale))
+			var hair_top := _create_ellipsoid(0.095 * head_scale, 0.054 * head_scale, 0.100 * head_scale, hair_mat, Vector3(0.0, 0.196 * head_scale, 0.012 * head_scale))
+			var hair_back := _create_superellipse_column(
+				0.178 * head_scale, 0.088 * head_scale,
+				0.186 * head_scale, 0.096 * head_scale,
+				0.170 * head_scale, 0.084 * head_scale,
+				(0.245 if hair_style == 2 else 0.155) * head_scale,
+				hair_mat,
+				Vector3(0.0, (0.088 if hair_style == 2 else 0.130) * head_scale, 0.056 * head_scale),
+				2.1, 14
+			)
+			var temple_l := _create_tapered_limb(0.014 * head_scale, 0.044 * head_scale, 0.011 * head_scale, 0.036 * head_scale, (0.185 if hair_style == 2 else 0.105) * head_scale, hair_mat, Vector3(-0.083 * head_scale, (0.122 if hair_style == 2 else 0.165) * head_scale, 0.020 * head_scale), 8)
+			var temple_r := _create_tapered_limb(0.014 * head_scale, 0.044 * head_scale, 0.011 * head_scale, 0.036 * head_scale, (0.185 if hair_style == 2 else 0.105) * head_scale, hair_mat, Vector3(0.083 * head_scale, (0.122 if hair_style == 2 else 0.165) * head_scale, 0.020 * head_scale), 8)
 			head_node.add_child(hair_top)
 			head_node.add_child(hair_back)
 			head_node.add_child(temple_l)
 			head_node.add_child(temple_r)
 			if hair_style == 1:
-				var fringe := _create_box(Vector3(0.130, 0.032, 0.040) * head_scale, hair_mat, Vector3(0.020 * head_scale, 0.190 * head_scale, -0.078 * head_scale))
+				var fringe := _create_ellipsoid(0.068 * head_scale, 0.018 * head_scale, 0.022 * head_scale, hair_mat, Vector3(0.020 * head_scale, 0.192 * head_scale, -0.074 * head_scale), 10, 6)
 				fringe.rotation_degrees.z = -8.0
 				head_node.add_child(fringe)
 
 	# 2. Unified Accessory Layer (Hats, Helmets, Masks, Glasses, Halo, Horns)
 	match acc:
 		1: # Headscarf
-			var sc_top := _create_box(Vector3(0.188, 0.058, 0.198) * head_scale, scarf_mat, Vector3(0.0, 0.214 * head_scale, 0.008 * head_scale))
-			var sc_back := _create_box(Vector3(0.188, 0.238, 0.066) * head_scale, scarf_mat, Vector3(0.0, 0.105 * head_scale, 0.080 * head_scale))
-			var sc_chin := _create_box(Vector3(0.170, 0.056, 0.176) * head_scale, scarf_mat, Vector3(0.0, -0.004 * head_scale, 0.002 * head_scale))
+			var sc_top := _create_ellipsoid(0.100 * head_scale, 0.064 * head_scale, 0.106 * head_scale, scarf_mat, Vector3(0.0, 0.198 * head_scale, 0.012 * head_scale))
+			var sc_back := _create_superellipse_column(0.186 * head_scale, 0.106 * head_scale, 0.198 * head_scale, 0.120 * head_scale, 0.188 * head_scale, 0.112 * head_scale, 0.220 * head_scale, scarf_mat, Vector3(0.0, 0.102 * head_scale, 0.048 * head_scale), 2.1, 14)
+			var sc_chin := _create_superellipse_column(0.170 * head_scale, 0.170 * head_scale, 0.176 * head_scale, 0.176 * head_scale, 0.160 * head_scale, 0.160 * head_scale, 0.056 * head_scale, scarf_mat, Vector3(0.0, -0.004 * head_scale, 0.004 * head_scale), 2.0, 14)
 			head_node.add_child(sc_top)
 			head_node.add_child(sc_back)
 			head_node.add_child(sc_chin)
 		2: # Beanie
-			var beanie := _create_box(Vector3(0.204, 0.088, 0.212) * head_scale, _make_mat(Color(0.22, 0.24, 0.28)), Vector3(0.0, 0.224 * head_scale, 0.010 * head_scale))
-			var cuff := _create_box(Vector3(0.212, 0.034, 0.220) * head_scale, _make_mat(Color(0.14, 0.16, 0.20)), Vector3(0.0, 0.192 * head_scale, 0.008 * head_scale))
+			var beanie := _create_ellipsoid(0.104 * head_scale, 0.074 * head_scale, 0.108 * head_scale, _make_mat(Color(0.22, 0.24, 0.28)), Vector3(0.0, 0.214 * head_scale, 0.010 * head_scale))
+			var cuff := _create_superellipse_column(0.210 * head_scale, 0.218 * head_scale, 0.214 * head_scale, 0.222 * head_scale, 0.210 * head_scale, 0.218 * head_scale, 0.036 * head_scale, _make_mat(Color(0.14, 0.16, 0.20)), Vector3(0.0, 0.192 * head_scale, 0.008 * head_scale), 2.0, 16)
 			head_node.add_child(beanie)
 			head_node.add_child(cuff)
 		3: # Cap
 			var cap_mat := _make_mat(Color(0.16, 0.26, 0.44))
-			var crown := _create_box(Vector3(0.200, 0.072, 0.208) * head_scale, cap_mat, Vector3(0.0, 0.222 * head_scale, 0.010 * head_scale))
-			var brim := _create_box(Vector3(0.182, 0.015, 0.100) * head_scale, _make_mat(Color(0.11, 0.18, 0.32)), Vector3(0.0, 0.194 * head_scale, -0.118 * head_scale))
+			var crown := _create_ellipsoid(0.102 * head_scale, 0.064 * head_scale, 0.106 * head_scale, cap_mat, Vector3(0.0, 0.212 * head_scale, 0.010 * head_scale))
+			var brim := _create_superellipse_column(0.178 * head_scale, 0.104 * head_scale, 0.184 * head_scale, 0.108 * head_scale, 0.178 * head_scale, 0.104 * head_scale, 0.015 * head_scale, _make_mat(Color(0.11, 0.18, 0.32)), Vector3(0.0, 0.194 * head_scale, -0.116 * head_scale), 2.4, 14)
 			brim.rotation_degrees.x = 8.0
 			head_node.add_child(crown)
 			head_node.add_child(brim)
 		4: # Construction Hardhat
 			var hh_mat := _make_mat(Color(0.95, 0.76, 0.10))
-			var dome := _create_box(Vector3(0.214, 0.086, 0.224) * head_scale, hh_mat, Vector3(0.0, 0.228 * head_scale, 0.008 * head_scale))
-			var ridge := _create_box(Vector3(0.042, 0.020, 0.210) * head_scale, _make_mat(Color(0.98, 0.84, 0.24)), Vector3(0.0, 0.276 * head_scale, 0.008 * head_scale))
-			var brim := _create_box(Vector3(0.228, 0.016, 0.072) * head_scale, hh_mat, Vector3(0.0, 0.196 * head_scale, -0.108 * head_scale))
+			var dome := _create_ellipsoid(0.108 * head_scale, 0.072 * head_scale, 0.114 * head_scale, hh_mat, Vector3(0.0, 0.216 * head_scale, 0.008 * head_scale))
+			var ridge := _create_ellipsoid(0.022 * head_scale, 0.018 * head_scale, 0.104 * head_scale, _make_mat(Color(0.98, 0.84, 0.24)), Vector3(0.0, 0.278 * head_scale, 0.008 * head_scale), 10, 6)
+			var brim := _create_superellipse_column(0.228 * head_scale, 0.078 * head_scale, 0.232 * head_scale, 0.082 * head_scale, 0.228 * head_scale, 0.078 * head_scale, 0.016 * head_scale, hh_mat, Vector3(0.0, 0.196 * head_scale, -0.104 * head_scale), 2.4, 14)
 			head_node.add_child(dome)
 			head_node.add_child(ridge)
 			head_node.add_child(brim)
-		5: # Motorcycle Helmet [GLINT]: glossy shell + flashlight-glinting dark tinted visor
+		5: # Motorcycle Helmet [GLINT]: glossy rounded shell + flashlight-glinting dark tinted visor
 			var shell_mat := _make_mat(Color(0.78, 0.12, 0.16))
 			shell_mat.roughness = 0.25
 			var visor_mat := _make_glint_mat(Color(0.05, 0.06, 0.08), Color(0.95, 0.98, 1.0), 2.4)
 			visor_mat.roughness = 0.12
 			visor_mat.metallic = 0.35
-			var shell := _create_box(Vector3(0.228, 0.245, 0.236) * head_scale, shell_mat, Vector3(0.0, 0.132 * head_scale, 0.004 * head_scale))
+			var shell := _create_superellipse_column(0.208 * head_scale, 0.214 * head_scale, 0.236 * head_scale, 0.244 * head_scale, 0.218 * head_scale, 0.226 * head_scale, 0.245 * head_scale, shell_mat, Vector3(0.0, 0.132 * head_scale, 0.004 * head_scale), 2.2, 16)
 			var visor := _create_box(Vector3(0.190, 0.082, 0.032) * head_scale, visor_mat, Vector3(0.0, 0.145 * head_scale, -0.112 * head_scale))
 			head_node.add_child(shell)
 			head_node.add_child(visor)
 		6: # Tactical Helmet + NVG Mount [DARK]: NVG lenses softly glow green in pitch dark
 			var tac_mat := _make_mat(Color(0.22, 0.26, 0.19))
-			var shell := _create_box(Vector3(0.218, 0.105, 0.228) * head_scale, tac_mat, Vector3(0.0, 0.215 * head_scale, 0.010 * head_scale))
+			var shell := _create_ellipsoid(0.110 * head_scale, 0.078 * head_scale, 0.116 * head_scale, tac_mat, Vector3(0.0, 0.208 * head_scale, 0.010 * head_scale))
 			var nvg_mount := _create_box(Vector3(0.048, 0.042, 0.040) * head_scale, _make_mat(Color(0.10, 0.11, 0.12)), Vector3(0.0, 0.210 * head_scale, -0.116 * head_scale))
 			var goggle_l := _create_cylinder(0.018 * head_scale, 0.018 * head_scale, 0.052 * head_scale, _make_mat(Color(0.10, 0.18, 0.12)), Vector3(-0.028 * head_scale, 0.232 * head_scale, -0.125 * head_scale))
 			goggle_l.rotation_degrees.x = 90.0
@@ -2345,8 +2373,8 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			glow_mat.emission = Color(1.0, 0.65, 0.10)
 			glow_mat.emission_energy_multiplier = 1.6
 			_stealth_dim_mats.append({"mat": glow_mat, "base_energy": 1.6})
-			var pumpkin := _create_box(Vector3(0.245, 0.235, 0.235) * head_scale, pump_mat, Vector3(0.0, 0.132 * head_scale, 0.0))
-			var stem := _create_box(Vector3(0.032, 0.055, 0.032) * head_scale, _make_mat(Color(0.22, 0.36, 0.14)), Vector3(0.0, 0.268 * head_scale, 0.0))
+			var pumpkin := _create_ellipsoid(0.128 * head_scale, 0.118 * head_scale, 0.122 * head_scale, pump_mat, Vector3(0.0, 0.132 * head_scale, 0.0), 14, 10)
+			var stem := _create_cylinder(0.015 * head_scale, 0.018 * head_scale, 0.055 * head_scale, _make_mat(Color(0.22, 0.36, 0.14)), Vector3(0.0, 0.268 * head_scale, 0.0))
 			head_node.add_child(pumpkin)
 			head_node.add_child(stem)
 			for sx in [-1.0, 1.0]:
@@ -2377,7 +2405,7 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 		12: # Red Clown Nose
 			var c_mat := _make_mat(Color(0.95, 0.12, 0.12))
 			c_mat.roughness = 0.25
-			var nose_ball := _create_box(Vector3(0.034, 0.034, 0.034) * head_scale, c_mat, Vector3(0.0, 0.108, -0.108) * head_scale)
+			var nose_ball := _create_ellipsoid(0.018 * head_scale, 0.018 * head_scale, 0.018 * head_scale, c_mat, Vector3(0.0, 0.108, -0.106) * head_scale, 10, 8)
 			head_node.add_child(nose_ball)
 		13: # Surgical Mask
 			var mask_mat := _make_mat(Color(0.68, 0.85, 0.94))
@@ -2397,7 +2425,16 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			halo_mat.emission = Color(1.0, 0.80, 0.15)
 			halo_mat.emission_energy_multiplier = 1.6
 			_stealth_dim_mats.append({"mat": halo_mat, "base_energy": 1.6})
-			var halo := _create_box(Vector3(0.165, 0.016, 0.165) * head_scale, halo_mat, Vector3(0.0, 0.305 * head_scale, 0.0))
+			var halo := MeshInstance3D.new()
+			var halo_torus := TorusMesh.new()
+			halo_torus.inner_radius = 0.068 * head_scale
+			halo_torus.outer_radius = 0.088 * head_scale
+			halo_torus.rings = 16
+			halo_torus.ring_segments = 8
+			halo_torus.material = halo_mat
+			halo.mesh = halo_torus
+			halo.position = Vector3(0.0, 0.305 * head_scale, 0.0)
+			halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			head_node.add_child(halo)
 		16: # Devil Horns
 			var horn_mat := _make_mat(Color(0.76, 0.08, 0.10))
@@ -2409,7 +2446,7 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			var foil_mat := _make_reflective_mat(Color(0.68, 0.70, 0.74), Color(0.98, 0.99, 1.0), 2.8, 0.4, true)
 			foil_mat.metallic = 0.75
 			foil_mat.roughness = 0.22
-			var f_brim := _create_box(Vector3(0.225, 0.022, 0.225) * head_scale, foil_mat, Vector3(0.0, 0.205 * head_scale, 0.006 * head_scale))
+			var f_brim := _create_superellipse_column(0.225 * head_scale, 0.225 * head_scale, 0.232 * head_scale, 0.232 * head_scale, 0.225 * head_scale, 0.225 * head_scale, 0.022 * head_scale, foil_mat, Vector3(0.0, 0.205 * head_scale, 0.006 * head_scale), 2.0, 14)
 			var f_cone := _create_cylinder(0.015 * head_scale, 0.092 * head_scale, 0.175 * head_scale, foil_mat, Vector3(0.0, 0.295 * head_scale, 0.006 * head_scale))
 			head_node.add_child(f_brim)
 			head_node.add_child(f_cone)
@@ -2427,9 +2464,9 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 				_voip_bar_nodes.append(bar_n)
 				_voip_bar_mats.append(bar_mat)
 		21: # Propeller Beanie [MOVE]: colorful cap + spinning rotor driven by speed/chase
-			var b_l := _create_box(Vector3(0.100, 0.076, 0.206) * head_scale, _make_mat(Color(0.86, 0.20, 0.22)), Vector3(-0.050, 0.222, 0.008) * head_scale)
-			var b_r := _create_box(Vector3(0.100, 0.076, 0.206) * head_scale, _make_mat(Color(0.18, 0.48, 0.86)), Vector3(0.050, 0.222, 0.008) * head_scale)
-			var brim := _create_box(Vector3(0.180, 0.014, 0.085) * head_scale, _make_mat(Color(0.95, 0.78, 0.16)), Vector3(0.0, 0.194, -0.106) * head_scale)
+			var b_l := _create_ellipsoid(0.068 * head_scale, 0.062 * head_scale, 0.104 * head_scale, _make_mat(Color(0.86, 0.20, 0.22)), Vector3(-0.042, 0.212, 0.008) * head_scale, 12, 8)
+			var b_r := _create_ellipsoid(0.068 * head_scale, 0.062 * head_scale, 0.104 * head_scale, _make_mat(Color(0.18, 0.48, 0.86)), Vector3(0.042, 0.212, 0.008) * head_scale, 12, 8)
+			var brim := _create_superellipse_column(0.176 * head_scale, 0.088 * head_scale, 0.182 * head_scale, 0.092 * head_scale, 0.176 * head_scale, 0.088 * head_scale, 0.014 * head_scale, _make_mat(Color(0.95, 0.78, 0.16)), Vector3(0.0, 0.194, -0.104) * head_scale, 2.4, 14)
 			var pin := _create_cylinder(0.010 * head_scale, 0.012 * head_scale, 0.036 * head_scale, _make_mat(Color(0.92, 0.92, 0.94)), Vector3(0.0, 0.272 * head_scale, 0.008 * head_scale))
 			_propeller_rotor = Node3D.new()
 			_propeller_rotor.name = "PropellerRotor"
@@ -2445,7 +2482,7 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			head_node.add_child(_propeller_rotor)
 		22: # Miner Hardhat [EMF]: yellow helmet + brass front lamp that flickers near ghosts
 			var mh_mat := _make_mat(Color(0.92, 0.68, 0.14))
-			var dome := _create_box(Vector3(0.214, 0.088, 0.224) * head_scale, mh_mat, Vector3(0.0, 0.228 * head_scale, 0.008 * head_scale))
+			var dome := _create_ellipsoid(0.108 * head_scale, 0.072 * head_scale, 0.114 * head_scale, mh_mat, Vector3(0.0, 0.216 * head_scale, 0.008 * head_scale))
 			var housing := _create_box(Vector3(0.056, 0.050, 0.044) * head_scale, _make_mat(Color(0.30, 0.28, 0.24)), Vector3(0.0, 0.226 * head_scale, -0.106 * head_scale))
 			_emf_lamp_mat = _make_mat(Color(1.0, 0.90, 0.60))
 			_emf_lamp_mat.emission_enabled = true
@@ -2607,6 +2644,7 @@ func get_fp_arm_profile() -> Dictionary:
 		"skin": pal.get("skin", Color(0.80, 0.62, 0.48)),
 		"sleeve": pal.get("shirt", Color(0.25, 0.25, 0.30)),
 		"long_sleeve": long_sleeve,
+		"arm_slim": 0.88 if (is_aleysa or is_amelya or (is_custom and not is_male)) else 1.0,
 		"watch_style": watch_style,
 		"bracelet": is_aleysa,
 		"lace_cuff": is_amelya,
@@ -2674,6 +2712,21 @@ func _create_superellipse_column(w_top: float, d_top: float, w_mid: float, d_mid
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return mi
+
+
+func _create_ellipsoid(rx: float, ry: float, rz: float, mat: Material, pos: Vector3, segs: int = 14, rings: int = 8) -> MeshInstance3D:
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = segs
+	sm.rings = rings
+	sm.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = sm
+	mi.scale = Vector3(rx, ry, rz)
 	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return mi
