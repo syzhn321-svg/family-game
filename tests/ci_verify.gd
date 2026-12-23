@@ -827,8 +827,19 @@ func _check_flashlight_roles() -> void:
 	player.set("flashlight_is_on", true)
 	player.set("has_flashlight", true)
 	player.set("active_slot", 0)
-	if not bool(player.call("is_in_lantern_sanity_ward")):
-		_failures.append("Lit lantern holder should be inside sanity ward")
+	if not bool(player.call("is_in_lantern_sanity_ward")) or int(player.call("get_lantern_ward_tier")) != 1:
+		_failures.append("Lit held lantern should give ward tier 1 (got %d)" % int(player.call("get_lantern_ward_tier")))
+	# Held tier 1 must NOT grant full 8.0s revive grace
+	var h_orig_life := int(player.get("life_state"))
+	var h_orig_grace := float(player.get("_revive_grace_timer"))
+	var h_orig_revs := int(player.get("_revives_used_today"))
+	player.set("life_state", 1)
+	player.call("request_revive")
+	if absf(float(player.get("_revive_grace_timer")) - 5.0) > 0.1:
+		_failures.append("Held lantern aura unexpectedly granted %.2fs revive grace (expected 5.0s)" % float(player.get("_revive_grace_timer")))
+	player.set("life_state", h_orig_life)
+	player.set("_revive_grace_timer", h_orig_grace)
+	player.set("_revives_used_today", h_orig_revs)
 
 	# Two-phase preview begin/cancel
 	player.call("_on_secondary_light_pressed")
@@ -862,8 +873,8 @@ func _check_flashlight_roles() -> void:
 	else:
 		if p_fbtn != null and p_fbtn.visible:
 			_failures.append("Mobile flashlight_button stayed visible after placing lantern")
-		if not bool(player.call("is_in_lantern_sanity_ward")):
-			_failures.append("Placed lit lantern did not provide sanity ward")
+		if int(player.call("get_lantern_ward_tier")) != 2:
+			_failures.append("Placed lit lantern should give full ward tier 2 (got %d)" % int(player.call("get_lantern_ward_tier")))
 		# Pontianak proximity flicker + bait/curiosity test on PlacedLantern
 		if ponti != null:
 			var orig_p_act := bool(ponti.get("is_active"))
@@ -996,12 +1007,21 @@ func _check_flashlight_roles() -> void:
 		if int(ev["fl"]) != 1 or int(ev["sec"]) != 0 or int(ev["held_on"]) != 0:
 			_failures.append("MobileControls quick tap failed: %s" % str(ev))
 		# Hold >= threshold -> crank_pressed + crank_held(true/false), suppresses flashlight_pressed
+		var drag_seen := {"val": Vector2.ZERO}
+		mc.connect("look_dragged", func(rel: Vector2): drag_seen["val"] = rel)
 		mc.set("is_touch_active", true)
 		var fbtn := mc.get("flashlight_button") as Control
 		if fbtn:
 			fbtn.visible = true
 		mc.call("_on_flashlight_button_down")
+		mc.set("_fl_touch_id", 7)
 		mc.call("_process", 0.30)
+		var drag_ev := InputEventScreenDrag.new()
+		drag_ev.index = 7
+		drag_ev.relative = Vector2(18.0, -6.0)
+		mc.call("_input", drag_ev)
+		if (drag_seen["val"] as Vector2).distance_to(Vector2(18.0, -6.0)) > 0.01:
+			_failures.append("MobileControls failed to emit look_dragged while holding LIGHT button: %s" % str(drag_seen["val"]))
 		mc.call("_on_flashlight_button_up")
 		mc.call("_on_flashlight_button_pressed")
 		if int(ev["fl"]) != 1 or int(ev["sec"]) != 1 or int(ev["held_on"]) != 1 or int(ev["held_off"]) != 1:

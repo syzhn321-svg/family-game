@@ -213,8 +213,8 @@ func process_non_alive_state(delta: float) -> void:
 		return
 	if p.life_state == p.LifeState.DOWNED:
 		p._update_sanity_overlay(delta)
-		var in_ward: bool = p.has_method("is_in_lantern_sanity_ward") and bool(p.is_in_lantern_sanity_ward())
-		var bleed_mult: float = float(FLASHLIGHT_PROFILES.get_profile("lantern").get("ward_bleedout_mult", 0.45)) if in_ward else 1.0
+		var full_ward: bool = p.has_method("get_lantern_ward_tier") and int(p.get_lantern_ward_tier()) == 2
+		var bleed_mult: float = float(FLASHLIGHT_PROFILES.get_profile("lantern").get("ward_bleedout_mult", 0.45)) if full_ward else 1.0
 		p._downed_bleedout -= delta * bleed_mult
 		p._paranoid_pulse_t += delta
 		_mindscape_sync_timer += delta
@@ -506,8 +506,8 @@ func update_life_overlay() -> void:
 			_life_label.add_theme_color_override("font_color", Color(0.95, 0.22, 0.22))
 		var rem_total := maxi(0, int(ceilf(p._downed_bleedout)))
 		_life_label.text = "PARANOID MINDSCAPE (%d:%02d)" % [rem_total / 60, rem_total % 60]
-		var in_ward_ui: bool = p.has_method("is_in_lantern_sanity_ward") and bool(p.is_in_lantern_sanity_ward())
-		if in_ward_ui:
+		var full_ward_ui: bool = p.has_method("get_lantern_ward_tier") and int(p.get_lantern_ward_tier()) == 2
+		if full_ward_ui:
 			_life_sub_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.58))
 			_life_sub_label.text = "SANITY WARD ACTIVE: Mindscape timer slowed! Reach the Reality Anchor or wait for Sanity Pills."
 		else:

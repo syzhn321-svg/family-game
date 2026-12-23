@@ -79,6 +79,7 @@ var _fl_hold_time: float = 0.0
 var _fl_hold_triggered: bool = false
 var _fl_suppress_next_pressed: bool = false
 var _fl_last_is_on: bool = false
+var _fl_touch_id: int = -1
 
 var _external_interact_visible: bool = false
 var _external_drop_visible: bool = false
@@ -508,11 +509,21 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if is_touch_active and flashlight_button and flashlight_button.is_visible_in_tree() and flashlight_button.get_global_rect().has_point(event.position) and _fl_touch_id == -1:
+				_fl_touch_id = event.index
 			_handle_touch_down(event.index, event.position)
 		else:
+			if event.index == _fl_touch_id:
+				_fl_touch_id = -1
+				if _fl_down:
+					_on_flashlight_button_up()
 			_handle_touch_up(event.index)
 
 	elif event is InputEventScreenDrag:
+		if event.index == _fl_touch_id:
+			if _fl_down and (_fl_hold_triggered or _fl_hold_time >= 0.12):
+				look_dragged.emit(event.relative)
+			return
 		_handle_touch_drag(event.index, event.position, event.relative)
 
 
@@ -1071,6 +1082,7 @@ func _on_flashlight_button_up() -> void:
 
 
 func _cancel_flashlight_hold() -> void:
+	_fl_touch_id = -1
 	_on_flashlight_button_up()
 	_fl_suppress_next_pressed = false
 

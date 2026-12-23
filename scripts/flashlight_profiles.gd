@@ -68,6 +68,9 @@ const PROFILES := {
 		"omni_attenuation": 1.25,
 		"base_energy": 2.0,
 		"ignite_delay": 0.38,
+		"held_ward_radius": 3.5,
+		"held_ward_drain_mult": 0.75,
+		"held_ward_regen_rate": 1.5,
 		"ward_radius": 6.5,
 		"ward_drain_mult": 0.45,
 		"ward_regen_rate": 3.5,
@@ -78,7 +81,7 @@ const PROFILES := {
 		"has_secondary": true,
 		"secondary_mode": "tap",
 		"mobile_label": "PLACE",
-		"lobby_desc": "Warm 360 degree sanity ward that slows downed bleedout and boosts revive grace. Placed lanterns stay lit and can lure a nearby Pontianak.",
+		"lobby_desc": "Warm 360 degree light with a mild held aura. Place it down to unlock the full Sanity Ward (slows bleedout, boosts revive grace) at the risk of luring Pontianak.",
 	},
 	"uv": {
 		"display_name": "UV Blacklight",

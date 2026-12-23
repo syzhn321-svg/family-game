@@ -274,12 +274,14 @@ func update_pocong_gaze_lock(delta: float) -> void:
 			p.free_looking = false
 			p.nek.rotation.y = lerp_angle(p.nek.rotation.y, 0.0, clampf(delta * 16.0, 0.0, 1.0))
 
-		var in_ward: bool = p.is_in_lantern_sanity_ward()
+		var ward_tier: int = p.get_lantern_ward_tier() if p.has_method("get_lantern_ward_tier") else (2 if p.is_in_lantern_sanity_ward() else 0)
 		var uv_active: bool = p.is_flashlight_slot_active() and p.flashlight_is_on and p.flashlight_mode == "uv" and p.flashlight_energy > 0.05
 		var pull_mult: float = float(FLASHLIGHT_PROFILES.get_profile("uv").get("pocong_pull_mult", 0.60)) if uv_active else 1.0
 		var drain_mult: float = 1.0
-		if in_ward:
+		if ward_tier == 2:
 			drain_mult *= float(FLASHLIGHT_PROFILES.get_profile("lantern").get("ward_drain_mult", 0.45))
+		elif ward_tier == 1:
+			drain_mult *= float(FLASHLIGHT_PROFILES.get_profile("lantern").get("held_ward_drain_mult", 0.75))
 		if uv_active:
 			drain_mult *= float(FLASHLIGHT_PROFILES.get_profile("uv").get("pocong_drain_mult", 0.75))
 
@@ -328,12 +330,13 @@ func update_pocong_gaze_lock(delta: float) -> void:
 			p.camera_3d.fov = p._base_camera_fov
 		if p.eyes and absf(p.eyes.rotation.z) > 0.0005:
 			p.eyes.rotation.z = lerpf(p.eyes.rotation.z, 0.0, clampf(delta * 10.0, 0.0, 1.0))
-		var in_ward_calm: bool = p.is_in_lantern_sanity_ward()
-		var calm_rate: float = 6.3 if in_ward_calm else 3.5
+		var ward_tier_calm: int = p.get_lantern_ward_tier() if p.has_method("get_lantern_ward_tier") else (2 if p.is_in_lantern_sanity_ward() else 0)
+		var calm_rate: float = 6.3 if ward_tier_calm == 2 else (4.5 if ward_tier_calm == 1 else 3.5)
 		p._pocong_stare_intensity = move_toward(p._pocong_stare_intensity, 0.0, delta * calm_rate)
 		set_dread_audio_active(false)
-		if in_ward_calm and p.sanity < p.MAX_SANITY:
-			var regen: float = float(FLASHLIGHT_PROFILES.get_profile("lantern").get("ward_regen_rate", 3.5))
+		if ward_tier_calm > 0 and p.sanity < p.MAX_SANITY:
+			var l_prof: Dictionary = FLASHLIGHT_PROFILES.get_profile("lantern")
+			var regen: float = float(l_prof.get("ward_regen_rate", 3.5)) if ward_tier_calm == 2 else float(l_prof.get("held_ward_regen_rate", 1.5))
 			p.sanity = minf(p.MAX_SANITY, p.sanity + regen * delta)
 		update_sanity_overlay(delta)
 
@@ -503,11 +506,11 @@ void fragment() {
 func update_sanity_ward_visual(delta: float) -> void:
 	if p == null or not p.is_multiplayer_authority():
 		return
-	var in_ward := false
+	var ward_tier := 0
 	if p.life_state == p.LifeState.ALIVE and not p.is_in_cutscene:
-		in_ward = p.is_in_lantern_sanity_ward()
-	var target_a := 1.0 if in_ward else 0.0
-	_ward_visual_alpha = move_toward(_ward_visual_alpha, target_a, delta * (3.2 if in_ward else 2.2))
+		ward_tier = p.get_lantern_ward_tier() if p.has_method("get_lantern_ward_tier") else (2 if p.is_in_lantern_sanity_ward() else 0)
+	var target_a: float = 1.0 if ward_tier == 2 else (0.48 if ward_tier == 1 else 0.0)
+	_ward_visual_alpha = move_toward(_ward_visual_alpha, target_a, delta * (3.2 if ward_tier > 0 else 2.2))
 	if _ward_visual_alpha <= 0.005:
 		if _ward_overlay_rect and is_instance_valid(_ward_overlay_rect):
 			_ward_overlay_rect.visible = false
@@ -521,6 +524,7 @@ func update_sanity_ward_visual(delta: float) -> void:
 		_ward_overlay_mat.set_shader_parameter("ward_strength", _ward_visual_alpha)
 		_ward_overlay_mat.set_shader_parameter("pulse_time", p._sanity_anim_t)
 	if _ward_label and is_instance_valid(_ward_label):
+		_ward_label.text = "SANITY WARD" if ward_tier == 2 else "LANTERN AURA"
 		_ward_label.visible = true
 		_ward_label.modulate.a = _ward_visual_alpha
 

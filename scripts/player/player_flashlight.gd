@@ -461,11 +461,17 @@ func refill_battery(amount: float) -> bool:
 	return true
 
 
-func is_in_lantern_sanity_ward() -> bool:
+func get_lantern_ward_tier() -> int:
 	if p == null or not p.is_inside_tree():
-		return false
-	var ward_r: float = float(PROFILES.get_profile("lantern").get("ward_radius", 6.5))
+		return 0
+	var prof: Dictionary = PROFILES.get_profile("lantern")
+	var placed_r: float = float(prof.get("ward_radius", 6.5))
+	var held_r: float = float(prof.get("held_ward_radius", 3.5))
 	var my_pos: Vector3 = p.global_position
+	for pl in p.get_tree().get_nodes_in_group("placed_lantern"):
+		if pl is Node3D and is_instance_valid(pl) and bool(pl.get("is_lit")):
+			if my_pos.distance_to((pl as Node3D).global_position) <= placed_r:
+				return 2
 	for other in p.get_tree().get_nodes_in_group("players"):
 		if not (other is Node3D) or not is_instance_valid(other):
 			continue
@@ -475,13 +481,13 @@ func is_in_lantern_sanity_ward() -> bool:
 			and bool(other.get("has_flashlight")) \
 			and bool(other.get("flashlight_is_on")) \
 			and int(other.get("active_slot")) == 0:
-			if my_pos.distance_to((other as Node3D).global_position) <= ward_r:
-				return true
-	for pl in p.get_tree().get_nodes_in_group("placed_lantern"):
-		if pl is Node3D and is_instance_valid(pl) and bool(pl.get("is_lit")):
-			if my_pos.distance_to((pl as Node3D).global_position) <= ward_r:
-				return true
-	return false
+			if my_pos.distance_to((other as Node3D).global_position) <= held_r:
+				return 1
+	return 0
+
+
+func is_in_lantern_sanity_ward() -> bool:
+	return get_lantern_ward_tier() > 0
 
 
 func get_uv_reveal_strength_at(world_pos: Vector3) -> float:
