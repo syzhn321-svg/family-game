@@ -70,6 +70,7 @@ const OUTSIDE_SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(28.5, 0.2, 26.8),   # Backyard near barn (clear outside pen)
 	Vector3(16.0, 0.2, 29.0),   # Back gate path
 	Vector3(-5.0, 0.2, 25.0),   # Stone Well yard
+	Vector3(-10.0, 0.2, 16.5),  # West side yard near Mini Zoo & banana grove
 ]
 
 const SPAWN_SPOTS: Array[Vector3] = [
@@ -91,6 +92,7 @@ const SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(28.5, 0.2, 26.8),
 	Vector3(16.0, 0.2, 29.0),
 	Vector3(-5.0, 0.2, 25.0),
+	Vector3(-10.0, 0.2, 16.5),
 ]
 
 @export var is_active: bool = false

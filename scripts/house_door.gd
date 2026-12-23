@@ -217,6 +217,51 @@ func setup_wood_gate_swing(width: float, height: float, swing_sign: float, label
 	_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(maxf(0.18, width - 0.10), height * 0.78, 0.0))
 
 
+func setup_wire_frame_door_swing(width: float, height: float, swing_sign: float, label_txt: String, wood_mat: Material, wire_mat: Material, latch_mat: Material, locked: bool = false) -> void:
+	## Simple 4-bar wooden frame shaped like a door with iron wire mesh infill.
+	door_kind = DoorKind.WOOD_SWING
+	door_width = width
+	door_height = height
+	swing_dir = swing_sign
+	door_label = label_txt
+	is_locked = locked
+	_closed_pos = position
+	_base_rot_y = rotation.y
+	_init_interactable()
+
+	_build_collision_box(Vector3(width, height, 0.055))
+
+	var fw := 0.065
+	var fd := 0.048
+	var inner_w := maxf(0.10, width - fw * 2.0)
+	var inner_h := maxf(0.20, height - fw * 2.0)
+
+	# 4 simple wooden frame pieces (left stile, right stile, bottom rail, top rail)
+	_add_box_part(Vector3(fw, height, fd), wood_mat, Vector3(fw * 0.5, height * 0.5, 0.0))
+	_add_box_part(Vector3(fw, height, fd), wood_mat, Vector3(width - fw * 0.5, height * 0.5, 0.0))
+	_add_box_part(Vector3(inner_w, fw, fd), wood_mat, Vector3(width * 0.5, fw * 0.5, 0.0))
+	_add_box_part(Vector3(inner_w, fw, fd), wood_mat, Vector3(width * 0.5, height - fw * 0.5, 0.0))
+
+	# Iron wire mesh grid infill (no shadow casting to keep mobile draw budget lean)
+	var v_count := maxi(2, int(round(inner_w / 0.20)) - 1)
+	for vi in range(v_count):
+		var vx := fw + inner_w * float(vi + 1) / float(v_count + 1)
+		var v_wire := _add_box_part(Vector3(0.011, inner_h, 0.011), wire_mat, Vector3(vx, height * 0.5, 0.0))
+		v_wire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var h_count := maxi(3, int(round(inner_h / 0.22)) - 1)
+	for hi in range(h_count):
+		var hy := fw + inner_h * float(hi + 1) / float(h_count + 1)
+		var h_wire := _add_box_part(Vector3(inner_w, 0.011, 0.011), wire_mat, Vector3(width * 0.5, hy, 0.0))
+		h_wire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	# Simple metal sliding latch bar near free stile
+	var latch_x := maxf(0.14, width - 0.08)
+	_add_box_part(Vector3(0.10, 0.036, fd + 0.028), latch_mat, Vector3(latch_x, height * 0.52, 0.0))
+
+	_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(maxf(0.18, width - 0.10), height * 0.55, 0.0))
+
+
 func setup_grille_swing(width: float, height: float, swing_sign: float, label_txt: String, metal_mat: Material, brass_mat: Material, locked: bool = true) -> void:
 	door_kind = DoorKind.GRILLE_SWING
 	door_width = width

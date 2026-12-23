@@ -23,6 +23,7 @@ const GARAGE_CAR_SCRIPT := preload("res://scripts/garage_car.gd")
 const HIDING_SPOT_SCRIPT := preload("res://scripts/hiding_spot.gd")
 const SEARCHABLE_CONTAINER_SCRIPT := preload("res://scripts/searchable_container.gd")
 const STONE_WELL_SCRIPT := preload("res://scripts/stone_well.gd")
+const EXTERIOR_SIDE_YARDS_SCRIPT := preload("res://scripts/exterior_side_yards.gd")
 const HOUSE_INTERIOR_FURNISHINGS_SCRIPT := preload("res://scripts/house_interior_furnishings.gd")
 const HORROR_AMBIENCE_SCRIPT := preload("res://scripts/horror_ambience_controller.gd")
 
@@ -147,6 +148,8 @@ func build(main_node: Node3D) -> void:
 		var dec = HOUSE_DECORATIONS_SCRIPT.new()
 		dec.build(main_node, home_node)
 	_build_raised_animal_barn(main_node)
+	var side_yards = EXTERIOR_SIDE_YARDS_SCRIPT.new()
+	side_yards.build(main_node, self)
 	if main_node.get_node_or_null("GarageCar") == null:
 		var car := GARAGE_CAR_SCRIPT.new()
 		car.name = "GarageCar"
@@ -173,6 +176,9 @@ func build(main_node: Node3D) -> void:
 		var b_root := main_node.get_node_or_null(batch_root_name) as Node3D
 		if b_root:
 			_batch_static_meshes(b_root, 16.0)
+	var ext_yards := main_node.get_node_or_null("ExteriorSideYards") as Node3D
+	if ext_yards:
+		_batch_static_meshes(ext_yards, 80.0)
 	_batch_rigid_interactable_submeshes(main_node)
 
 
