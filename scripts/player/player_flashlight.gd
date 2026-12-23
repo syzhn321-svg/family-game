@@ -99,6 +99,15 @@ func apply_flashlight_energy(energy: float) -> void:
 	if p == null:
 		return
 	var eff_energy: float = energy * p._haunt_light_mult
+	var is_lit: bool = p.flashlight_is_on and p.flashlight_enabled_by_host and (eff_energy > 0.05)
+	var active_model: Node3D = p.fp_item_model if (p.fp_item_model and is_instance_valid(p.fp_item_model)) else (p.retro_skeleton.held_item_model if (p.retro_skeleton and is_instance_valid(p.retro_skeleton) and p.retro_skeleton.held_item_model) else null)
+	if p.flashlight_mode == "lantern" and active_model and is_instance_valid(active_model):
+		var flame_fx = active_model.get_meta("flame_fx", null) if active_model.has_meta("flame_fx") else null
+		if flame_fx and is_instance_valid(flame_fx):
+			if flame_fx.has_method("set_haunt_intensity"):
+				flame_fx.call("set_haunt_intensity", clampf(1.0 - p._haunt_light_mult, 0.0, 1.0))
+			if is_lit and flame_fx.has_method("get_flicker_energy_mult"):
+				eff_energy *= float(flame_fx.call("get_flicker_energy_mult"))
 	if p.flashlight:
 		p.flashlight.light_energy = eff_energy
 	if p.lantern_light:
@@ -112,7 +121,6 @@ func apply_flashlight_energy(energy: float) -> void:
 		if mat:
 			mat.albedo_color.a = clamp(0.75 * (eff_energy / 2.0), 0.0, 1.0)
 
-	var is_lit: bool = p.flashlight_is_on and p.flashlight_enabled_by_host and (eff_energy > 0.05)
 	if p.fp_item_model and is_instance_valid(p.fp_item_model):
 		ITEM_MODELS_SCRIPT.set_item_light_state(p.fp_item_model, is_lit, p.flashlight_mode)
 	if p.retro_skeleton and is_instance_valid(p.retro_skeleton) and p.retro_skeleton.held_item_model:
@@ -166,6 +174,10 @@ func update_pontianak_light_haunt(delta: float) -> void:
 	# Hand-cranking actively powers through Pontianak haunt flicker
 	if p.flashlight_mode == "crank" and (p.is_cranking or p._crank_stabilize_timer > 0.0):
 		p._haunt_light_mult = maxf(p._haunt_light_mult, 0.88)
+
+	# Keep held lantern flame & world light smoothly synchronized every frame
+	if p.flashlight_mode == "lantern" and p.flashlight_is_on and p.is_flashlight_slot_active():
+		apply_flashlight_energy(p.flashlight_energy)
 
 
 func toggle_flashlight(allow_auto_equip: bool = false) -> void:
@@ -369,7 +381,8 @@ func _refresh_lantern_preview_transform() -> void:
 	_lantern_preview_valid = bool(target.get("valid", false))
 	_lantern_preview_pos = target.get("pos", _lantern_preview_pos)
 	if _lantern_preview_node and is_instance_valid(_lantern_preview_node):
-		_lantern_preview_node.global_position = _lantern_preview_pos + Vector3(0.0, 0.16, 0.0)
+		var base_y: float = float(_lantern_preview_node.get_meta("base_bottom_y", -0.37))
+		_lantern_preview_node.global_position = _lantern_preview_pos + Vector3(0.0, -base_y, 0.0)
 		_lantern_preview_node.rotation = Vector3(0.0, p.rotation.y, 0.0)
 		_apply_preview_material(_lantern_preview_mat_valid if _lantern_preview_valid else _lantern_preview_mat_invalid)
 

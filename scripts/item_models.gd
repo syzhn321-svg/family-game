@@ -4,6 +4,8 @@ extends RefCounted
 ## Factory for 3D Flashlight, Hand-Crank Dynamo, UV Blacklight, and Lantern models.
 ## Used in both 1st Person (FPS view rig) and 3rd Person (held in character hand).
 
+const LANTERN_FLAME_FX_SCRIPT := preload("res://scripts/lantern_flame_fx.gd")
+
 static func create_item(mode: String, is_fp: bool = false, is_active: bool = false) -> Node3D:
 	var item: Node3D = null
 	var lower_mode := mode.to_lower()
@@ -52,8 +54,10 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 			item = build_uv_flashlight(is_fp)
 		"lantern":
 			item = build_lantern(is_fp)
+		"battery":
+			item = build_battery_flashlight(is_fp)
 		_:
-			# "normal", "battery", and default
+			# "normal" and default
 			item = build_normal_flashlight(is_fp)
 	if item and is_fp:
 		if lower_mode in ["key_grille_living", "key_grille_guest", "key_grille_porch", "key_grille_garage", "key_grille_kitchen", "key_front_gate", "key_back_gate", "bolt_cutter", "crowbar", "gate_fuse", "spark_plug", "air_gun", "car_key", "well_crank"]:
@@ -68,264 +72,654 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 
 
 static func build_normal_flashlight(is_fp: bool = false) -> Node3D:
+	## Classic matte-black anodized aluminum 2-D cell police/Maglite torch.
 	var root := Node3D.new()
 	root.name = "NormalFlashlight"
-	var scale_factor: float = 1.0 if is_fp else 0.85
+	var sf: float = 1.0 if is_fp else 0.88
 
-	var mat_body := _make_mat(Color(0.12, 0.12, 0.14), 0.7, 0.35) # Matte black metal
-	var mat_bezel := _make_mat(Color(0.72, 0.74, 0.78), 0.3, 0.85) # Silver aluminum bezel
-	var mat_lens := _make_mat(Color(0.11, 0.11, 0.13), 0.25, 0.15) # Default unlit dark grey/black
-	var mat_switch := _make_mat(Color(0.24, 0.24, 0.28), 0.8, 0.2)
+	var mat_body := _make_mat(Color(0.11, 0.115, 0.125), 0.42, 0.68)
+	var mat_knurl := _make_mat(Color(0.085, 0.09, 0.10), 0.78, 0.35)
+	var mat_ring := _make_mat(Color(0.68, 0.70, 0.74), 0.24, 0.90)
+	var mat_rubber := _make_mat(Color(0.08, 0.08, 0.09), 0.88, 0.05)
+	var mat_reflector := _make_mat(Color(0.88, 0.90, 0.92), 0.14, 0.92)
+	var mat_bulb := _make_mat(Color(0.58, 0.56, 0.50), 0.20, 0.55)
+	var mat_lens := _make_glass_mat(Color(0.16, 0.18, 0.20, 0.45), 0.08)
 
-	# 1. Main cylindrical handle barrel
-	var barrel := _create_cylinder(0.022 * scale_factor, 0.022 * scale_factor, 0.16 * scale_factor, mat_body)
-	barrel.rotation_degrees.x = 90.0
-	barrel.position = Vector3(0.0, 0.0, 0.02 * scale_factor)
-	root.add_child(barrel)
+	# 1. Lathe-turned stepped barrel, tailcap, flared head cone & front bezel lip (facing -Z)
+	var body_profile: Array = [
+		Vector2(0.001, 0.102 * sf),
+		Vector2(0.017 * sf, 0.102 * sf),
+		Vector2(0.0225 * sf, 0.097 * sf),
+		Vector2(0.0225 * sf, 0.072 * sf),
+		Vector2(0.0205 * sf, 0.070 * sf),
+		Vector2(0.0205 * sf, -0.028 * sf),
+		Vector2(0.0225 * sf, -0.032 * sf),
+		Vector2(0.0225 * sf, -0.048 * sf),
+		Vector2(0.0315 * sf, -0.072 * sf),
+		Vector2(0.0355 * sf, -0.078 * sf),
+		Vector2(0.0355 * sf, -0.106 * sf),
+		Vector2(0.0335 * sf, -0.111 * sf),
+		Vector2(0.0310 * sf, -0.111 * sf),
+		Vector2(0.0310 * sf, -0.100 * sf),
+		Vector2(0.0295 * sf, -0.098 * sf),
+	]
+	root.add_child(_create_lathe_mesh(body_profile, mat_body, 24, true, false))
 
-	# 2. Grip ribs
-	for i in range(3):
-		var rib := _create_cylinder(0.0235 * scale_factor, 0.0235 * scale_factor, 0.012 * scale_factor, _make_mat(Color(0.18, 0.18, 0.22), 0.9, 0.1))
-		rib.rotation_degrees.x = 90.0
-		rib.position = Vector3(0.0, 0.0, (-0.03 + i * 0.035) * scale_factor)
-		root.add_child(rib)
+	# 2. Machined diamond-knurl grip sleeve + subtle silver trim rings
+	var grip := _create_cylinder(0.0213 * sf, 0.0213 * sf, 0.072 * sf, mat_knurl)
+	grip.rotation_degrees.x = 90.0
+	grip.position = Vector3(0.0, 0.0, 0.024 * sf)
+	root.add_child(grip)
 
-	# 3. Flared front reflector head
-	var bezel := _create_cylinder(0.035 * scale_factor, 0.022 * scale_factor, 0.045 * scale_factor, mat_bezel)
-	bezel.rotation_degrees.x = 90.0
-	bezel.position = Vector3(0.0, 0.0, -0.08 * scale_factor)
-	root.add_child(bezel)
+	for rz in [-0.016, 0.064]:
+		var trim := _create_cylinder(0.0218 * sf, 0.0218 * sf, 0.004 * sf, mat_ring)
+		trim.rotation_degrees.x = 90.0
+		trim.position = Vector3(0.0, 0.0, rz * sf)
+		root.add_child(trim)
 
-	# 4. Front lens face
-	var lens := _create_cylinder(0.032 * scale_factor, 0.032 * scale_factor, 0.005 * scale_factor, mat_lens)
+	# 3. Recessed anodized bezel face trim ring
+	var bezel_lip := _create_lathe_mesh([
+		Vector2(0.0310 * sf, -0.110 * sf),
+		Vector2(0.0342 * sf, -0.110 * sf),
+		Vector2(0.0348 * sf, -0.106 * sf),
+		Vector2(0.0310 * sf, -0.106 * sf),
+	], mat_ring, 24, true, false)
+	root.add_child(bezel_lip)
+
+	# 4. Deep mirror parabolic reflector bowl inside head
+	var refl_profile: Array = [
+		Vector2(0.006 * sf, -0.068 * sf),
+		Vector2(0.013 * sf, -0.074 * sf),
+		Vector2(0.022 * sf, -0.086 * sf),
+		Vector2(0.0285 * sf, -0.101 * sf),
+		Vector2(0.0305 * sf, -0.103 * sf),
+	]
+	root.add_child(_create_lathe_mesh(refl_profile, mat_reflector, 24, true, true))
+
+	# 5. Visible tungsten/LED bulb dome inside reflector
+	var bulb := _create_sphere(0.0065 * sf, mat_bulb)
+	bulb.name = "Bulb"
+	bulb.position = Vector3(0.0, 0.0, -0.075 * sf)
+	root.add_child(bulb)
+
+	# 6. Recessed clear glass lens seated inside bezel lip
+	var lens := _create_cylinder(0.0308 * sf, 0.0308 * sf, 0.003 * sf, mat_lens)
 	lens.name = "Lens"
 	lens.rotation_degrees.x = 90.0
-	lens.position = Vector3(0.0, 0.0, -0.103 * scale_factor)
+	lens.position = Vector3(0.0, 0.0, -0.105 * sf)
 	root.add_child(lens)
 
-	# 5. Power switch toggle on top (+Y)
-	var sw := _create_box(Vector3(0.012, 0.008, 0.024) * scale_factor, mat_switch)
-	sw.position = Vector3(0.0, 0.023 * scale_factor, -0.01 * scale_factor)
-	root.add_child(sw)
+	# 7. Classic stepped rubber thumb push-switch boot on head collar (+Y)
+	var sw_collar := _create_cylinder(0.0105 * sf, 0.0115 * sf, 0.008 * sf, mat_ring)
+	sw_collar.position = Vector3(0.0, 0.0225 * sf, -0.038 * sf)
+	root.add_child(sw_collar)
+	var sw_boot := _create_cylinder(0.0072 * sf, 0.0082 * sf, 0.008 * sf, mat_rubber)
+	sw_boot.position = Vector3(0.0, 0.0275 * sf, -0.038 * sf)
+	root.add_child(sw_boot)
 
-	# Metadata markers
+	# 8. Rear lanyard D-ring
+	var ring_pts: Array[Vector3] = []
+	for i in range(9):
+		var a := lerpf(-PI * 0.55, PI * 0.55, float(i) / 8.0)
+		ring_pts.append(Vector3(sin(a) * 0.010 * sf, 0.0, (0.103 + cos(a) * 0.010) * sf))
+	root.add_child(_create_tube_path(ring_pts, 0.0018 * sf, mat_ring, 8))
+
 	root.set_meta("lens_mesh", lens)
+	root.set_meta("lens_mat", mat_lens)
+	root.set_meta("bulb_mesh", bulb)
+	root.set_meta("bulb_mat", mat_bulb)
 	root.set_meta("item_mode", "normal")
-	root.set_meta("light_offset", Vector3(0.0, 0.0, -0.11 * scale_factor))
+	root.set_meta("light_offset", Vector3(0.0, 0.0, -0.118 * sf))
+	return root
+
+
+static func build_battery_flashlight(is_fp: bool = false) -> Node3D:
+	## Classic vintage heavy-duty chrome & deep crimson-red searchlight torch.
+	var root := Node3D.new()
+	root.name = "BatteryFlashlight"
+	var sf: float = 1.0 if is_fp else 0.88
+
+	var mat_chrome := _make_mat(Color(0.76, 0.78, 0.81), 0.24, 0.90)
+	var mat_red := _make_mat(Color(0.62, 0.11, 0.10), 0.36, 0.25)
+	var mat_rubber := _make_mat(Color(0.09, 0.09, 0.10), 0.86, 0.05)
+	var mat_reflector := _make_mat(Color(0.92, 0.93, 0.95), 0.12, 0.94)
+	var mat_bulb := _make_mat(Color(0.62, 0.58, 0.48), 0.18, 0.55)
+	var mat_lens := _make_glass_mat(Color(0.16, 0.17, 0.19, 0.42), 0.08)
+
+	# 1. Chrome-steel barrel body
+	var barrel_profile: Array = [
+		Vector2(0.001, 0.105 * sf),
+		Vector2(0.020 * sf, 0.105 * sf),
+		Vector2(0.0245 * sf, 0.100 * sf),
+		Vector2(0.0245 * sf, 0.086 * sf),
+		Vector2(0.0225 * sf, 0.084 * sf),
+		Vector2(0.0225 * sf, -0.024 * sf),
+		Vector2(0.0240 * sf, -0.028 * sf),
+		Vector2(0.0240 * sf, -0.044 * sf),
+	]
+	root.add_child(_create_lathe_mesh(barrel_profile, mat_chrome, 24, true, false))
+
+	# 6 longitudinal vintage fluted ribs around chrome barrel
+	for ri in range(6):
+		var ang := TAU * float(ri) / 6.0
+		var rib := _create_box(Vector3(0.004 * sf, 0.004 * sf, 0.094 * sf), mat_chrome)
+		rib.position = Vector3(cos(ang) * 0.0222 * sf, sin(ang) * 0.0222 * sf, 0.030 * sf)
+		rib.rotation.z = ang
+		root.add_child(rib)
+
+	# 2. Classic vintage deep-red painted collar band & wide flared head hood
+	var head_profile: Array = [
+		Vector2(0.0238 * sf, -0.042 * sf),
+		Vector2(0.0340 * sf, -0.064 * sf),
+		Vector2(0.0420 * sf, -0.084 * sf),
+		Vector2(0.0425 * sf, -0.106 * sf),
+		Vector2(0.0385 * sf, -0.112 * sf),
+		Vector2(0.0365 * sf, -0.104 * sf),
+	]
+	root.add_child(_create_lathe_mesh(head_profile, mat_red, 24, true, false))
+
+	# Chrome trim ring behind red head hood
+	var collar := _create_cylinder(0.0265 * sf, 0.0248 * sf, 0.012 * sf, mat_chrome)
+	collar.rotation_degrees.x = 90.0
+	collar.position = Vector3(0.0, 0.0, -0.040 * sf)
+	root.add_child(collar)
+
+	# 3. Black rubber shock-guard bumper rim wrapping front bezel
+	var bumper_profile: Array = [
+		Vector2(0.0372 * sf, -0.115 * sf),
+		Vector2(0.0442 * sf, -0.115 * sf),
+		Vector2(0.0458 * sf, -0.108 * sf),
+		Vector2(0.0450 * sf, -0.098 * sf),
+		Vector2(0.0422 * sf, -0.098 * sf),
+		Vector2(0.0422 * sf, -0.108 * sf),
+		Vector2(0.0372 * sf, -0.110 * sf),
+	]
+	root.add_child(_create_lathe_mesh(bumper_profile, mat_rubber, 24, true, false))
+
+	# 4. Wide deep mirror parabolic reflector bowl
+	var refl_profile: Array = [
+		Vector2(0.007 * sf, -0.062 * sf),
+		Vector2(0.017 * sf, -0.070 * sf),
+		Vector2(0.029 * sf, -0.086 * sf),
+		Vector2(0.036 * sf, -0.103 * sf),
+		Vector2(0.0375 * sf, -0.107 * sf),
+	]
+	root.add_child(_create_lathe_mesh(refl_profile, mat_reflector, 24, true, true))
+
+	# 5. Warm halogen bulb dome + recessed glass lens
+	var bulb := _create_sphere(0.0080 * sf, mat_bulb)
+	bulb.name = "Bulb"
+	bulb.position = Vector3(0.0, 0.0, -0.071 * sf)
+	root.add_child(bulb)
+
+	var lens := _create_cylinder(0.0370 * sf, 0.0370 * sf, 0.003 * sf, mat_lens)
+	lens.name = "Lens"
+	lens.rotation_degrees.x = 90.0
+	lens.position = Vector3(0.0, 0.0, -0.109 * sf)
+	root.add_child(lens)
+
+	# 6. Riveted brushed-steel thumb-slide switch housing (+Y)
+	var sw_plate := _create_box(Vector3(0.016 * sf, 0.006 * sf, 0.044 * sf), mat_chrome)
+	sw_plate.position = Vector3(0.0, 0.0235 * sf, -0.006 * sf)
+	root.add_child(sw_plate)
+	var sw_knob := _create_box(Vector3(0.011 * sf, 0.0075 * sf, 0.017 * sf), mat_red)
+	sw_knob.position = Vector3(0.0, 0.0285 * sf, -0.011 * sf)
+	root.add_child(sw_knob)
+	for rvz in [-0.022, 0.010]:
+		var rivet := _create_cylinder(0.0020 * sf, 0.0020 * sf, 0.003 * sf, mat_rubber)
+		rivet.position = Vector3(0.0, 0.0268 * sf, rvz * sf)
+		root.add_child(rivet)
+
+	# 7. Folded rear hang ring
+	var ring_pts: Array[Vector3] = []
+	for i in range(9):
+		var a := lerpf(-PI * 0.55, PI * 0.55, float(i) / 8.0)
+		ring_pts.append(Vector3(sin(a) * 0.012 * sf, 0.0, (0.106 + cos(a) * 0.011) * sf))
+	root.add_child(_create_tube_path(ring_pts, 0.0020 * sf, mat_chrome, 8))
+
+	root.set_meta("lens_mesh", lens)
+	root.set_meta("lens_mat", mat_lens)
+	root.set_meta("bulb_mesh", bulb)
+	root.set_meta("bulb_mat", mat_bulb)
+	root.set_meta("item_mode", "battery")
+	root.set_meta("light_offset", Vector3(0.0, 0.0, -0.125 * sf))
 	return root
 
 
 static func build_crank_flashlight(is_fp: bool = false) -> Node3D:
+	## Classic rugged field/military hand-crank dynamo flashlight with triple LEDs.
 	var root := Node3D.new()
 	root.name = "CrankFlashlight"
-	var scale_factor: float = 1.0 if is_fp else 0.85
+	var sf: float = 1.0 if is_fp else 0.88
 
-	var mat_casing := _make_mat(Color(0.92, 0.70, 0.14), 0.65, 0.15) # Industrial safety amber/yellow
-	var mat_rubber := _make_mat(Color(0.10, 0.10, 0.12), 0.85, 0.1) # Black rubberized grip
-	var mat_lens := _make_mat(Color(0.11, 0.11, 0.13), 0.25, 0.15) # Default unlit dark grey/black
-	var mat_metal := _make_mat(Color(0.75, 0.76, 0.80), 0.25, 0.85)
+	var mat_olive := _make_mat(Color(0.24, 0.27, 0.21), 0.62, 0.20)
+	var mat_ochre := _make_mat(Color(0.76, 0.56, 0.16), 0.56, 0.12)
+	var mat_rubber := _make_mat(Color(0.10, 0.105, 0.115), 0.88, 0.06)
+	var mat_steel := _make_mat(Color(0.68, 0.70, 0.74), 0.28, 0.86)
+	var mat_reflector := _make_mat(Color(0.88, 0.90, 0.92), 0.16, 0.90)
+	var mat_bulb := _make_mat(Color(0.72, 0.74, 0.76), 0.20, 0.45)
+	var mat_lens := _make_glass_mat(Color(0.16, 0.18, 0.20, 0.40), 0.08)
 
-	# 1. Main chunky rectangular housing
-	var body := _create_box(Vector3(0.062, 0.082, 0.155) * scale_factor, mat_casing)
-	body.position = Vector3(0.0, 0.0, 0.01 * scale_factor)
-	root.add_child(body)
+	# 1. Contoured oval-chamfered main housing (no boxy brick silhouette)
+	var core := _create_box(Vector3(0.052 * sf, 0.056 * sf, 0.132 * sf), mat_olive)
+	core.position = Vector3(0.0, 0.0, 0.012 * sf)
+	root.add_child(core)
 
-	# 2. Side rubber grip inserts (left & right)
+	for sy in [-1.0, 1.0]:
+		var spine := _create_cylinder(0.026 * sf, 0.026 * sf, 0.132 * sf, mat_ochre if sy > 0.0 else mat_rubber)
+		spine.rotation_degrees.x = 90.0
+		spine.scale = Vector3(1.0, 1.0, 0.52)
+		spine.position = Vector3(0.0, sy * 0.024 * sf, 0.012 * sf)
+		root.add_child(spine)
+
+	# Textured side rubber grip ribs
 	for sx in [-1.0, 1.0]:
-		var grip := _create_box(Vector3(0.006, 0.065, 0.095) * scale_factor, mat_rubber)
-		grip.position = Vector3(sx * 0.032 * scale_factor, 0.0, 0.02 * scale_factor)
-		root.add_child(grip)
+		var side_pad := _create_box(Vector3(0.006 * sf, 0.044 * sf, 0.096 * sf), mat_rubber)
+		side_pad.position = Vector3(sx * 0.027 * sf, 0.0, 0.018 * sf)
+		root.add_child(side_pad)
+		if sx < 0.0:
+			for gi in range(4):
+				var gr := _create_box(Vector3(0.003 * sf, 0.038 * sf, 0.006 * sf), mat_olive)
+				gr.position = Vector3(sx * 0.030 * sf, 0.0, (-0.018 + gi * 0.020) * sf)
+				root.add_child(gr)
 
-	# 3. Front lens cluster bezel
-	var bezel := _create_box(Vector3(0.058, 0.076, 0.022) * scale_factor, mat_rubber)
-	bezel.position = Vector3(0.0, 0.0, -0.075 * scale_factor)
-	root.add_child(bezel)
+	# Rubberized rear bumper cap
+	var tail_cap := _create_box(Vector3(0.056 * sf, 0.068 * sf, 0.020 * sf), mat_rubber)
+	tail_cap.position = Vector3(0.0, 0.0, 0.084 * sf)
+	root.add_child(tail_cap)
 
-	# 4. Front triple-LED transparent emitter window
-	var lens := _create_box(Vector3(0.048, 0.062, 0.006) * scale_factor, mat_lens)
+	# 2. Circular rubber-armored front reflector bezel & triple-LED cluster
+	var bezel_profile: Array = [
+		Vector2(0.027 * sf, -0.050 * sf),
+		Vector2(0.0355 * sf, -0.066 * sf),
+		Vector2(0.0375 * sf, -0.092 * sf),
+		Vector2(0.0345 * sf, -0.098 * sf),
+		Vector2(0.0310 * sf, -0.098 * sf),
+		Vector2(0.0305 * sf, -0.088 * sf),
+	]
+	root.add_child(_create_lathe_mesh(bezel_profile, mat_rubber, 24, true, false))
+
+	var refl_profile: Array = [
+		Vector2(0.016 * sf, -0.072 * sf),
+		Vector2(0.024 * sf, -0.080 * sf),
+		Vector2(0.030 * sf, -0.092 * sf),
+	]
+	root.add_child(_create_lathe_mesh(refl_profile, mat_reflector, 24, true, true))
+
+	# Recessed backplate holding 3 distinct LED emitter domes in a triangle
+	var backplate := _create_cylinder(0.022 * sf, 0.022 * sf, 0.004 * sf, mat_reflector)
+	backplate.rotation_degrees.x = 90.0
+	backplate.position = Vector3(0.0, 0.0, -0.072 * sf)
+	root.add_child(backplate)
+
+	var bulbs: Array[MeshInstance3D] = []
+	for li in range(3):
+		var a := deg_to_rad(90.0 + float(li) * 120.0)
+		var led := _create_sphere(0.0062 * sf, mat_bulb)
+		led.name = "LED_%d" % li
+		led.position = Vector3(cos(a) * 0.0115 * sf, sin(a) * 0.0115 * sf, -0.076 * sf)
+		root.add_child(led)
+		bulbs.append(led)
+
+	var lens := _create_cylinder(0.0305 * sf, 0.0305 * sf, 0.003 * sf, mat_lens)
 	lens.name = "Lens"
-	lens.position = Vector3(0.0, 0.0, -0.087 * scale_factor)
+	lens.rotation_degrees.x = 90.0
+	lens.position = Vector3(0.0, 0.0, -0.093 * sf)
 	root.add_child(lens)
 
-	# 5. Mechanical Crank Assembly on side (+X)
+	# 3. Top ridged thumb switch & tiny red dynamo charge pip
+	var sw_base := _create_box(Vector3(0.022 * sf, 0.006 * sf, 0.032 * sf), mat_rubber)
+	sw_base.position = Vector3(0.0, 0.038 * sf, -0.016 * sf)
+	root.add_child(sw_base)
+	var sw_tab := _create_box(Vector3(0.014 * sf, 0.006 * sf, 0.013 * sf), mat_ochre)
+	sw_tab.position = Vector3(0.0, 0.043 * sf, -0.018 * sf)
+	root.add_child(sw_tab)
+	var pip := _create_sphere(0.0032 * sf, _make_mat(Color(0.55, 0.12, 0.10), 0.35, 0.1))
+	pip.position = Vector3(0.0, 0.039 * sf, 0.012 * sf)
+	root.add_child(pip)
+
+	# Rear wrist-strap metal loop
+	var loop_pts: Array[Vector3] = []
+	for i in range(9):
+		var a := lerpf(-PI * 0.55, PI * 0.55, float(i) / 8.0)
+		loop_pts.append(Vector3(sin(a) * 0.011 * sf, 0.0, (0.094 + cos(a) * 0.010) * sf))
+	root.add_child(_create_tube_path(loop_pts, 0.0018 * sf, mat_steel, 8))
+
+	# 4. Right-side (+X) mechanical gearbox hub & crank arm (exact metadata kept for hand lock!)
 	var crank_pivot := Node3D.new()
 	crank_pivot.name = "CrankPivot"
-	crank_pivot.position = Vector3(0.033 * scale_factor, 0.0, 0.02 * scale_factor)
+	crank_pivot.position = Vector3(0.032 * sf, 0.0, 0.015 * sf)
 	root.add_child(crank_pivot)
 
-	# Hub pin
-	var hub := _create_cylinder(0.016 * scale_factor, 0.016 * scale_factor, 0.012 * scale_factor, mat_rubber)
-	hub.rotation_degrees.z = 90.0
-	crank_pivot.add_child(hub)
+	var hub_ring := _create_cylinder(0.019 * sf, 0.021 * sf, 0.010 * sf, mat_rubber)
+	hub_ring.rotation_degrees.z = 90.0
+	crank_pivot.add_child(hub_ring)
+	var hub_cap := _create_cylinder(0.009 * sf, 0.009 * sf, 0.013 * sf, mat_steel)
+	hub_cap.rotation_degrees.z = 90.0
+	crank_pivot.add_child(hub_cap)
 
-	# Rotatable Crank Arm node
 	var crank_arm := Node3D.new()
 	crank_arm.name = "CrankArm"
 	crank_pivot.add_child(crank_arm)
 
-	var lever := _create_box(Vector3(0.008, 0.055, 0.012) * scale_factor, mat_metal)
-	lever.position = Vector3(0.006 * scale_factor, 0.022 * scale_factor, 0.0)
+	var lever := _create_box(Vector3(0.005 * sf, 0.056 * sf, 0.011 * sf), mat_steel)
+	lever.position = Vector3(0.007 * sf, 0.024 * sf, 0.0)
 	crank_arm.add_child(lever)
+	var rivet := _create_cylinder(0.004 * sf, 0.004 * sf, 0.008 * sf, mat_steel)
+	rivet.rotation_degrees.z = 90.0
+	rivet.position = Vector3(0.008 * sf, 0.048 * sf, 0.0)
+	crank_arm.add_child(rivet)
 
-	var knob := _create_cylinder(0.012 * scale_factor, 0.012 * scale_factor, 0.022 * scale_factor, mat_rubber)
+	var knob := _create_cylinder(0.010 * sf, 0.0115 * sf, 0.025 * sf, mat_rubber)
 	knob.name = "Knob"
 	knob.rotation_degrees.z = 90.0
-	knob.position = Vector3(0.018 * scale_factor, 0.045 * scale_factor, 0.0)
+	knob.position = Vector3(0.020 * sf, 0.048 * sf, 0.0)
 	crank_arm.add_child(knob)
 
 	root.set_meta("crank_arm", crank_arm)
 	root.set_meta("lens_mesh", lens)
+	root.set_meta("lens_mat", mat_lens)
+	root.set_meta("bulb_meshes", bulbs)
+	root.set_meta("bulb_mat", mat_bulb)
 	root.set_meta("item_mode", "crank")
-	root.set_meta("light_offset", Vector3(0.0, 0.0, -0.095 * scale_factor))
+	root.set_meta("light_offset", Vector3(0.0, 0.0, -0.105 * sf))
 	return root
 
 
 static func build_uv_flashlight(is_fp: bool = false) -> Node3D:
+	## Classic forensic / tactical machined-aluminum UV blacklight torch.
 	var root := Node3D.new()
 	root.name = "UVFlashlight"
-	var scale_factor: float = 1.0 if is_fp else 0.85
+	var sf: float = 1.0 if is_fp else 0.88
 
-	var mat_body := _make_mat(Color(0.14, 0.13, 0.16), 0.65, 0.45) # Tactical anodized dark slate
-	var mat_purple_ring := _make_mat(Color(0.68, 0.18, 0.95), 0.35, 0.65) # Metallic violet anodized bezel ring
-	var mat_lens := _make_mat(Color(0.11, 0.11, 0.13), 0.25, 0.15) # Default unlit dark grey/black
-	var mat_button := _make_mat(Color(0.20, 0.18, 0.24), 0.8, 0.2)
+	var mat_gunmetal := _make_mat(Color(0.14, 0.145, 0.165), 0.36, 0.78)
+	var mat_knurl := _make_mat(Color(0.10, 0.10, 0.12), 0.80, 0.45)
+	var mat_violet := _make_mat(Color(0.46, 0.16, 0.72), 0.30, 0.78)
+	var mat_steel := _make_mat(Color(0.32, 0.33, 0.36), 0.38, 0.86)
+	var mat_rubber := _make_mat(Color(0.08, 0.08, 0.09), 0.88, 0.05)
+	var mat_reflector := _make_mat(Color(0.76, 0.74, 0.82), 0.16, 0.88)
+	var mat_bulb := _make_mat(Color(0.28, 0.14, 0.42), 0.18, 0.45)
+	var mat_lens := _make_glass_mat(Color(0.12, 0.04, 0.22, 0.68), 0.06)
 
-	# 1. Main tactical knurled cylindrical barrel
-	var barrel := _create_cylinder(0.023 * scale_factor, 0.023 * scale_factor, 0.17 * scale_factor, mat_body)
-	barrel.rotation_degrees.x = 90.0
-	barrel.position = Vector3(0.0, 0.0, 0.015 * scale_factor)
-	root.add_child(barrel)
+	# 1. Lathe-turned tactical barrel with shrouded tailcap & stepped head
+	var body_profile: Array = [
+		Vector2(0.001, 0.104 * sf),
+		Vector2(0.021 * sf, 0.104 * sf),
+		Vector2(0.0235 * sf, 0.098 * sf),
+		Vector2(0.0235 * sf, 0.072 * sf),
+		Vector2(0.0205 * sf, 0.069 * sf),
+		Vector2(0.0205 * sf, -0.022 * sf),
+		Vector2(0.0255 * sf, -0.028 * sf),
+		Vector2(0.0255 * sf, -0.056 * sf),
+		Vector2(0.0325 * sf, -0.072 * sf),
+		Vector2(0.0345 * sf, -0.082 * sf),
+		Vector2(0.0345 * sf, -0.108 * sf),
+		Vector2(0.0315 * sf, -0.112 * sf),
+		Vector2(0.0295 * sf, -0.112 * sf),
+		Vector2(0.0295 * sf, -0.102 * sf),
+	]
+	root.add_child(_create_lathe_mesh(body_profile, mat_gunmetal, 24, true, false))
 
-	# 2. Knurling pattern bands
-	for i in range(4):
-		var band := _create_cylinder(0.0245 * scale_factor, 0.0245 * scale_factor, 0.015 * scale_factor, _make_mat(Color(0.22, 0.20, 0.25), 0.9, 0.3))
-		band.rotation_degrees.x = 90.0
-		band.position = Vector3(0.0, 0.0, (-0.035 + i * 0.032) * scale_factor)
-		root.add_child(band)
+	# 2. Machined knurling grip sleeve
+	var grip := _create_cylinder(0.0214 * sf, 0.0214 * sf, 0.064 * sf, mat_knurl)
+	grip.rotation_degrees.x = 90.0
+	grip.position = Vector3(0.0, 0.0, 0.024 * sf)
+	root.add_child(grip)
 
-	# 3. Flared tactical bezel with Purple Ring
-	var bezel_base := _create_cylinder(0.032 * scale_factor, 0.023 * scale_factor, 0.030 * scale_factor, mat_body)
-	bezel_base.rotation_degrees.x = 90.0
-	bezel_base.position = Vector3(0.0, 0.0, -0.075 * scale_factor)
-	root.add_child(bezel_base)
+	# 3. 4 crisp radial heat-sink cooling fins at the head neck
+	for fi in range(4):
+		var fin := _create_cylinder(0.0290 * sf, 0.0290 * sf, 0.0028 * sf, mat_gunmetal)
+		fin.rotation_degrees.x = 90.0
+		fin.position = Vector3(0.0, 0.0, (-0.030 - float(fi) * 0.0072) * sf)
+		root.add_child(fin)
 
-	# Signature Violet Anodized Accent Ring
-	var purple_ring := _create_cylinder(0.0345 * scale_factor, 0.032 * scale_factor, 0.016 * scale_factor, mat_purple_ring)
-	purple_ring.rotation_degrees.x = 90.0
-	purple_ring.position = Vector3(0.0, 0.0, -0.095 * scale_factor)
-	root.add_child(purple_ring)
+	# 4. Refined dark-violet anodized accent ring on bezel shoulder
+	var v_ring := _create_cylinder(0.0352 * sf, 0.0350 * sf, 0.007 * sf, mat_violet)
+	v_ring.rotation_degrees.x = 90.0
+	v_ring.position = Vector3(0.0, 0.0, -0.095 * sf)
+	root.add_child(v_ring)
 
-	# 4. Deep Violet/Purple UV Filter Lens
-	var lens := _create_cylinder(0.031 * scale_factor, 0.031 * scale_factor, 0.005 * scale_factor, mat_lens)
+	# 5. Recessed reflector + 3-die UV emitter cluster behind smoky-purple Woods glass lens
+	var refl_profile: Array = [
+		Vector2(0.015 * sf, -0.076 * sf),
+		Vector2(0.023 * sf, -0.088 * sf),
+		Vector2(0.029 * sf, -0.102 * sf),
+	]
+	root.add_child(_create_lathe_mesh(refl_profile, mat_reflector, 24, true, true))
+
+	var uv_plate := _create_cylinder(0.020 * sf, 0.020 * sf, 0.004 * sf, mat_reflector)
+	uv_plate.rotation_degrees.x = 90.0
+	uv_plate.position = Vector3(0.0, 0.0, -0.076 * sf)
+	root.add_child(uv_plate)
+
+	var bulbs: Array[MeshInstance3D] = []
+	for li in range(3):
+		var a := deg_to_rad(90.0 + float(li) * 120.0)
+		var die := _create_sphere(0.0055 * sf, mat_bulb)
+		die.name = "UVDie_%d" % li
+		die.position = Vector3(cos(a) * 0.010 * sf, sin(a) * 0.010 * sf, -0.080 * sf)
+		root.add_child(die)
+		bulbs.append(die)
+
+	var lens := _create_cylinder(0.0295 * sf, 0.0295 * sf, 0.003 * sf, mat_lens)
 	lens.name = "Lens"
 	lens.rotation_degrees.x = 90.0
-	lens.position = Vector3(0.0, 0.0, -0.105 * scale_factor)
+	lens.position = Vector3(0.0, 0.0, -0.106 * sf)
 	root.add_child(lens)
 
-	# 5. Tactical tailcap button on back (+Z)
-	var button := _create_cylinder(0.015 * scale_factor, 0.015 * scale_factor, 0.010 * scale_factor, mat_button)
-	button.rotation_degrees.x = 90.0
-	button.position = Vector3(0.0, 0.0, 0.103 * scale_factor)
-	root.add_child(button)
+	# 6. Tactical steel side pocket clip (-X) + shrouded tailcap button (+Z)
+	var clip_bar := _create_box(Vector3(0.003 * sf, 0.008 * sf, 0.068 * sf), mat_steel)
+	clip_bar.position = Vector3(-0.026 * sf, 0.0, 0.036 * sf)
+	root.add_child(clip_bar)
+	var clip_mount := _create_cylinder(0.0238 * sf, 0.0238 * sf, 0.009 * sf, mat_steel)
+	clip_mount.rotation_degrees.x = 90.0
+	clip_mount.position = Vector3(0.0, 0.0, 0.066 * sf)
+	root.add_child(clip_mount)
+
+	var tail_btn := _create_cylinder(0.011 * sf, 0.012 * sf, 0.007 * sf, mat_rubber)
+	tail_btn.rotation_degrees.x = 90.0
+	tail_btn.position = Vector3(0.0, 0.0, 0.106 * sf)
+	root.add_child(tail_btn)
 
 	root.set_meta("lens_mesh", lens)
+	root.set_meta("lens_mat", mat_lens)
+	root.set_meta("bulb_meshes", bulbs)
+	root.set_meta("bulb_mat", mat_bulb)
 	root.set_meta("item_mode", "uv")
-	root.set_meta("light_offset", Vector3(0.0, 0.0, -0.11 * scale_factor))
+	root.set_meta("light_offset", Vector3(0.0, 0.0, -0.118 * sf))
 	return root
 
 
 static func build_lantern(is_fp: bool = false) -> Node3D:
+	## Classic hurricane kerosene lantern (Dietz / Feuerhand style) with curved
+	## air-draft tubes, bulbous blown glass globe, wire guard cage, and live
+	## animated kerosene flame inside. Root (0,0,0) sits at the top handle grip.
 	var root := Node3D.new()
 	root.name = "Lantern"
-	# Enlarged lantern model for both first-person and third-person view
-	var scale_factor: float = 1.38 if is_fp else 1.25
+	var sf: float = 1.28 if is_fp else 1.15
 
-	var mat_metal := _make_mat(Color(0.22, 0.24, 0.20), 0.55, 0.65) # Weathered dark forest bronze
-	var mat_cap := _make_mat(Color(0.18, 0.19, 0.16), 0.65, 0.55)
-	var mat_glass := StandardMaterial3D.new()
-	mat_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat_glass.albedo_color = Color(0.18, 0.18, 0.20, 0.35) # Default unlit dark grey tinted glass
-	mat_glass.roughness = 0.25
-	var mat_mantle := _make_mat(Color(0.12, 0.12, 0.12), 0.9, 0.0) # Default unlit cold dark grey/black wick
-	var mat_wire := _make_mat(Color(0.35, 0.35, 0.38), 0.4, 0.85)
+	var mat_iron := _make_mat(Color(0.20, 0.215, 0.19), 0.50, 0.72)
+	var mat_iron_dark := _make_mat(Color(0.14, 0.15, 0.14), 0.62, 0.62)
+	var mat_brass := _make_mat(Color(0.76, 0.58, 0.24), 0.30, 0.86)
+	var mat_wood := _make_mat(Color(0.38, 0.24, 0.13), 0.76, 0.06)
+	var mat_wire := _make_mat(Color(0.42, 0.43, 0.44), 0.38, 0.85)
+	var mat_glass := _make_glass_mat(Color(0.84, 0.88, 0.90, 0.22), 0.08)
+	var mat_wick := _make_mat(Color(0.10, 0.09, 0.08), 0.95, 0.0)
 
-	# The root origin (0,0,0) is placed at the TOP HANDLE GRIP so hand holds it naturally,
-	# and the lantern body hangs down beneath it (-Y).
-
-	# 1. Wooden Handle Grip + Connected Wire Bail Arms
-	var grip_bar := _create_cylinder(0.011 * scale_factor, 0.011 * scale_factor, 0.096 * scale_factor, _make_mat(Color(0.45, 0.32, 0.18), 0.8, 0.1))
-	grip_bar.rotation_degrees.z = 90.0
-	grip_bar.position = Vector3(0.0, 0.0, 0.0)
-	root.add_child(grip_bar)
-
-	var cap_y := -0.168 * scale_factor
-	var hinge_y := cap_y - 0.007 * scale_factor
-	var bail_x := 0.062 * scale_factor
-
+	# 1. Turned barrel-shaped wooden grip handle at (0,0,0) + brass end ferrules
+	var grip_profile: Array = [
+		Vector2(0.008 * sf, -0.044 * sf),
+		Vector2(0.011 * sf, -0.036 * sf),
+		Vector2(0.0135 * sf, 0.0),
+		Vector2(0.011 * sf, 0.036 * sf),
+		Vector2(0.008 * sf, 0.044 * sf),
+	]
+	var grip := _create_lathe_mesh(grip_profile, mat_wood, 18, false, false)
+	grip.rotation_degrees.z = 90.0
+	root.add_child(grip)
 	for sx in [-1.0, 1.0]:
-		# Angled top shoulder elbow connecting grip bar end (0.047) out to vertical bail arm (0.062)
-		var elbow := _create_cylinder(0.0045 * scale_factor, 0.0045 * scale_factor, 0.026 * scale_factor, mat_wire)
-		elbow.position = Vector3(sx * 0.0545 * scale_factor, -0.009 * scale_factor, 0.0)
-		elbow.rotation_degrees.z = sx * 38.0
-		root.add_child(elbow)
+		var ferrule := _create_cylinder(0.0095 * sf, 0.0095 * sf, 0.009 * sf, mat_brass)
+		ferrule.rotation_degrees.z = 90.0
+		ferrule.position = Vector3(sx * 0.042 * sf, 0.0, 0.0)
+		root.add_child(ferrule)
 
-		# Vertical bail arm running cleanly down to the lantern body hinge lug
-		var bail_h := absf(hinge_y) - 0.017 * scale_factor
-		var wire := _create_cylinder(0.0045 * scale_factor, 0.0045 * scale_factor, bail_h, mat_wire)
-		wire.position = Vector3(sx * bail_x, -0.017 * scale_factor - bail_h * 0.5, 0.0)
-		root.add_child(wire)
+	# 2. Arched curved steel wire bail handle sweeping cleanly to side hinge lugs
+	var hood_y := -0.140 * sf
+	var hinge_y := hood_y - 0.014 * sf
+	for sx in [-1.0, 1.0]:
+		var bail_pts: Array[Vector3] = [
+			Vector3(sx * 0.044 * sf, 0.0, 0.0),
+			Vector3(sx * 0.068 * sf, -0.008 * sf, 0.0),
+			Vector3(sx * 0.080 * sf, -0.038 * sf, 0.0),
+			Vector3(sx * 0.079 * sf, -0.095 * sf, 0.0),
+			Vector3(sx * 0.072 * sf, hinge_y + 0.008 * sf, 0.0),
+			Vector3(sx * 0.062 * sf, hinge_y, 0.0),
+		]
+		root.add_child(_create_tube_path(bail_pts, 0.0030 * sf, mat_wire, 8))
 
-		# Side hinge lug clamping the bail arm directly onto the lantern hood/frame
-		var lug := _create_box(Vector3(0.024 * scale_factor, 0.018 * scale_factor, 0.018 * scale_factor), mat_metal)
-		lug.position = Vector3(sx * 0.053 * scale_factor, hinge_y, 0.0)
+		var lug := _create_box(Vector3(0.014 * sf, 0.016 * sf, 0.016 * sf), mat_brass)
+		lug.position = Vector3(sx * 0.060 * sf, hinge_y, 0.0)
 		root.add_child(lug)
 
-	# 2. Top Vented Heat Dome Cap
-	var cap_hood := _create_cylinder(0.044 * scale_factor, 0.054 * scale_factor, 0.036 * scale_factor, mat_cap)
-	cap_hood.position = Vector3(0.0, cap_y, 0.0)
-	root.add_child(cap_hood)
+	# 3. Tiered vented hurricane chimney cap & heat dome
+	var cap_profile: Array = [
+		Vector2(0.001, -0.092 * sf),
+		Vector2(0.024 * sf, -0.094 * sf),
+		Vector2(0.033 * sf, -0.104 * sf),
+		Vector2(0.026 * sf, -0.112 * sf),
+		Vector2(0.026 * sf, -0.128 * sf),
+		Vector2(0.042 * sf, -0.138 * sf),
+		Vector2(0.056 * sf, -0.150 * sf),
+		Vector2(0.052 * sf, -0.162 * sf),
+		Vector2(0.040 * sf, -0.165 * sf),
+	]
+	root.add_child(_create_lathe_mesh(cap_profile, mat_iron_dark, 24, false, true))
 
-	var chimney_cap := _create_cylinder(0.024 * scale_factor, 0.024 * scale_factor, 0.024 * scale_factor, mat_metal)
-	chimney_cap.position = Vector3(0.0, cap_y + 0.028 * scale_factor, 0.0)
-	root.add_child(chimney_cap)
+	# Small brass chimney finial ring at top of dome
+	var top_ring := _create_cylinder(0.016 * sf, 0.016 * sf, 0.004 * sf, mat_brass)
+	top_ring.position = Vector3(0.0, -0.096 * sf, 0.0)
+	root.add_child(top_ring)
 
-	# 3. Cylindrical Glass Chimney / Globe
-	var globe_y := cap_y - 0.056 * scale_factor
-	var globe := _create_cylinder(0.038 * scale_factor, 0.038 * scale_factor, 0.084 * scale_factor, mat_glass)
+	# 4. Classic bulbous blown-glass hurricane globe
+	var globe_y := -0.212 * sf
+	var globe_profile: Array = [
+		Vector2(0.036 * sf, -0.261 * sf),
+		Vector2(0.041 * sf, -0.249 * sf),
+		Vector2(0.050 * sf, -0.228 * sf),
+		Vector2(0.052 * sf, -0.212 * sf),
+		Vector2(0.048 * sf, -0.194 * sf),
+		Vector2(0.039 * sf, -0.174 * sf),
+		Vector2(0.035 * sf, -0.163 * sf),
+	]
+	var globe := _create_lathe_mesh(globe_profile, mat_glass, 24, false, true)
 	globe.name = "Globe"
-	globe.position = Vector3(0.0, globe_y, 0.0)
 	root.add_child(globe)
 
-	# 4. Glowing Internal Wick / Mantle
-	var wick := _create_cylinder(0.009 * scale_factor, 0.009 * scale_factor, 0.036 * scale_factor, mat_mantle)
+	# Upper & lower brass globe retainer collars
+	var top_collar := _create_cylinder(0.039 * sf, 0.041 * sf, 0.010 * sf, mat_brass)
+	top_collar.position = Vector3(0.0, -0.164 * sf, 0.0)
+	root.add_child(top_collar)
+	var bot_collar := _create_cylinder(0.042 * sf, 0.047 * sf, 0.014 * sf, mat_brass)
+	bot_collar.position = Vector3(0.0, -0.264 * sf, 0.0)
+	root.add_child(bot_collar)
+
+	# 5. Curved left & right hollow hurricane air-draft tubes arching tank -> chimney
+	for sx in [-1.0, 1.0]:
+		var draft_pts: Array[Vector3] = [
+			Vector3(sx * 0.048 * sf, -0.276 * sf, 0.0),
+			Vector3(sx * 0.068 * sf, -0.266 * sf, 0.0),
+			Vector3(sx * 0.074 * sf, -0.240 * sf, 0.0),
+			Vector3(sx * 0.074 * sf, -0.192 * sf, 0.0),
+			Vector3(sx * 0.066 * sf, -0.162 * sf, 0.0),
+			Vector3(sx * 0.049 * sf, -0.146 * sf, 0.0),
+			Vector3(sx * 0.025 * sf, -0.132 * sf, 0.0),
+		]
+		root.add_child(_create_tube_path(draft_pts, 0.0080 * sf, mat_iron, 12))
+
+	# 6. 4 curved protective wire cage guards + horizontal belly wire ring
+	for ang_deg in [35.0, 145.0, -35.0, -145.0]:
+		var a := deg_to_rad(ang_deg)
+		var ca := cos(a)
+		var sa := sin(a)
+		var guard_pts: Array[Vector3] = [
+			Vector3(ca * 0.045 * sf, -0.262 * sf, sa * 0.045 * sf),
+			Vector3(ca * 0.056 * sf, -0.232 * sf, sa * 0.056 * sf),
+			Vector3(ca * 0.058 * sf, -0.212 * sf, sa * 0.058 * sf),
+			Vector3(ca * 0.054 * sf, -0.190 * sf, sa * 0.054 * sf),
+			Vector3(ca * 0.043 * sf, -0.164 * sf, sa * 0.043 * sf),
+		]
+		root.add_child(_create_tube_path(guard_pts, 0.0018 * sf, mat_wire, 6))
+
+	var belly_pts: Array[Vector3] = []
+	for bi in range(25):
+		var a := TAU * float(bi) / 24.0
+		belly_pts.append(Vector3(cos(a) * 0.0575 * sf, -0.212 * sf, sin(a) * 0.0575 * sf))
+	root.add_child(_create_tube_path(belly_pts, 0.0016 * sf, mat_wire, 6))
+
+	# 7. Domed kerosene fuel tank (fount) seated flush at base_bottom_y = -0.325 * sf
+	var base_bottom_y := -0.325 * sf
+	var tank_profile: Array = [
+		Vector2(0.001, base_bottom_y),
+		Vector2(0.072 * sf, base_bottom_y),
+		Vector2(0.076 * sf, -0.319 * sf),
+		Vector2(0.074 * sf, -0.306 * sf),
+		Vector2(0.068 * sf, -0.285 * sf),
+		Vector2(0.058 * sf, -0.273 * sf),
+		Vector2(0.044 * sf, -0.268 * sf),
+	]
+	root.add_child(_create_lathe_mesh(tank_profile, mat_iron, 24, false, false))
+
+	# Miniature brass fuel filler cap on front-left tank shoulder
+	var filler := _create_cylinder(0.0085 * sf, 0.0095 * sf, 0.011 * sf, mat_brass)
+	filler.position = Vector3(-0.040 * sf, -0.274 * sf, 0.032 * sf)
+	filler.rotation_degrees = Vector3(14.0, 0.0, 18.0)
+	root.add_child(filler)
+
+	# 8. Brass burner cone, wick-adjuster wheel (+X), and flat charred wick
+	var burner := _create_cylinder(0.013 * sf, 0.025 * sf, 0.022 * sf, mat_brass)
+	burner.position = Vector3(0.0, -0.252 * sf, 0.0)
+	root.add_child(burner)
+
+	var stem := _create_cylinder(0.0022 * sf, 0.0022 * sf, 0.052 * sf, mat_brass)
+	stem.rotation_degrees.z = 90.0
+	stem.position = Vector3(0.036 * sf, -0.256 * sf, 0.010 * sf)
+	root.add_child(stem)
+	var wheel := _create_cylinder(0.009 * sf, 0.009 * sf, 0.004 * sf, mat_brass)
+	wheel.rotation_degrees.z = 90.0
+	wheel.position = Vector3(0.062 * sf, -0.256 * sf, 0.010 * sf)
+	root.add_child(wheel)
+
+	var wick := _create_box(Vector3(0.011 * sf, 0.012 * sf, 0.003 * sf), mat_wick)
 	wick.name = "Wick"
-	wick.position = Vector3(0.0, globe_y, 0.0)
+	wick.position = Vector3(0.0, -0.239 * sf, 0.0)
 	root.add_child(wick)
 
-	# 5. Base Fuel Reservoir Tank + Side Support Struts connecting hood to tank
-	var base_y := globe_y - 0.062 * scale_factor
-	var tank := _create_cylinder(0.054 * scale_factor, 0.054 * scale_factor, 0.050 * scale_factor, mat_metal)
-	tank.position = Vector3(0.0, base_y, 0.0)
-	root.add_child(tank)
-
-	var strut_h := absf(cap_y - base_y)
-	for sx in [-1.0, 1.0]:
-		var strut := _create_cylinder(0.0045 * scale_factor, 0.0045 * scale_factor, strut_h, mat_metal)
-		strut.position = Vector3(sx * 0.048 * scale_factor, (cap_y + base_y) * 0.5, 0.0)
-		root.add_child(strut)
+	# 9. Live animated multi-layer kerosene flame inside the globe
+	var flame_fx: Node3D = LANTERN_FLAME_FX_SCRIPT.new()
+	flame_fx.name = "FlameRoot"
+	flame_fx.position = Vector3(0.0, -0.235 * sf, 0.0)
+	flame_fx.call("setup", sf)
+	root.add_child(flame_fx)
 
 	root.set_meta("globe_mesh", globe)
+	root.set_meta("globe_mat", mat_glass)
 	root.set_meta("wick_mesh", wick)
+	root.set_meta("wick_mat", mat_wick)
+	root.set_meta("flame_fx", flame_fx)
+	root.set_meta("base_bottom_y", base_bottom_y)
 	root.set_meta("item_mode", "lantern")
-	# OmniLight attachment center (inside the globe)
 	root.set_meta("light_offset", Vector3(0.0, globe_y, 0.0))
 	return root
 
 
-## Updates the physical lens/mantle appearance: dark grey or black when turned off, glowing emissive when turned on.
+## Zero-allocation in-place lens / bulb / flame state updates.
 static func set_item_light_state(item_root: Node3D, is_active: bool, mode: String = "") -> void:
 	if not item_root or not is_instance_valid(item_root):
 		return
+
+	if item_root.has_meta("_last_lit_state") and bool(item_root.get_meta("_last_lit_state")) == is_active:
+		return
+	item_root.set_meta("_last_lit_state", is_active)
 
 	var item_mode: String = mode.to_lower()
 	if item_mode.is_empty() and item_root.has_meta("item_mode"):
@@ -334,73 +728,88 @@ static func set_item_light_state(item_root: Node3D, is_active: bool, mode: Strin
 		return
 
 	if item_mode == "lantern":
-		var globe: MeshInstance3D = item_root.get_meta("globe_mesh", null) if item_root.has_meta("globe_mesh") else null
-		var wick: MeshInstance3D = item_root.get_meta("wick_mesh", null) if item_root.has_meta("wick_mesh") else null
-
-		if globe and is_instance_valid(globe):
-			var mat_g := StandardMaterial3D.new()
-			mat_g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var mat_g: StandardMaterial3D = item_root.get_meta("globe_mat", null) as StandardMaterial3D if item_root.has_meta("globe_mat") else null
+		if mat_g:
 			if is_active:
-				mat_g.albedo_color = Color(1.0, 0.92, 0.65, 0.45) # Warm glowing glass
-				mat_g.roughness = 0.15
+				mat_g.albedo_color = Color(1.0, 0.88, 0.56, 0.24)
+				mat_g.emission_enabled = true
+				mat_g.emission = Color(1.0, 0.72, 0.30) * 0.22
+				mat_g.roughness = 0.08
 			else:
-				mat_g.albedo_color = Color(0.18, 0.18, 0.20, 0.35) # Dark grey tinted unlit glass
-				mat_g.roughness = 0.25
-			mat_g.cull_mode = BaseMaterial3D.CULL_BACK
-			globe.material_override = mat_g
+				mat_g.albedo_color = Color(0.84, 0.88, 0.90, 0.22)
+				mat_g.emission_enabled = false
+				mat_g.roughness = 0.08
 
-		if wick and is_instance_valid(wick):
-			var mat_w := StandardMaterial3D.new()
+		var mat_w: StandardMaterial3D = item_root.get_meta("wick_mat", null) as StandardMaterial3D if item_root.has_meta("wick_mat") else null
+		if mat_w:
 			if is_active:
-				mat_w.albedo_color = Color(1.0, 0.85, 0.45)
+				mat_w.albedo_color = Color(0.28, 0.14, 0.05)
 				mat_w.emission_enabled = true
-				mat_w.emission = Color(1.0, 0.82, 0.45) * 2.2
-				mat_w.roughness = 0.1
+				mat_w.emission = Color(1.0, 0.48, 0.12) * 1.4
 			else:
-				mat_w.albedo_color = Color(0.10, 0.10, 0.10) # Dark charcoal black extinguished wick
+				mat_w.albedo_color = Color(0.10, 0.09, 0.08)
 				mat_w.emission_enabled = false
-				mat_w.roughness = 0.9
-			mat_w.cull_mode = BaseMaterial3D.CULL_BACK
-			wick.material_override = mat_w
+
+		var flame_fx = item_root.get_meta("flame_fx", null) if item_root.has_meta("flame_fx") else null
+		if flame_fx and is_instance_valid(flame_fx) and flame_fx.has_method("set_lit"):
+			flame_fx.call("set_lit", is_active)
 		return
 
-	# Flashlights (normal, crank, uv, battery):
-	var lens: MeshInstance3D = item_root.get_meta("lens_mesh", null) if item_root.has_meta("lens_mesh") else null
-	if not lens or not is_instance_valid(lens):
-		lens = item_root.find_child("Lens", true, false) as MeshInstance3D
-	if not lens or not is_instance_valid(lens):
-		return
+	# Flashlights (normal, battery, crank, uv): update cached glass lens & internal bulb/LED material
+	var lens_mat: StandardMaterial3D = item_root.get_meta("lens_mat", null) as StandardMaterial3D if item_root.has_meta("lens_mat") else null
+	var bulb_mat: StandardMaterial3D = item_root.get_meta("bulb_mat", null) as StandardMaterial3D if item_root.has_meta("bulb_mat") else null
 
-	var mat := StandardMaterial3D.new()
-	mat.cull_mode = BaseMaterial3D.CULL_BACK
 	if not is_active:
-		# Dark grey or black when turned off from all of the light source tools
-		mat.albedo_color = Color(0.11, 0.11, 0.13) # Dark charcoal black unlit glass lens
-		mat.roughness = 0.25
-		mat.metallic = 0.15
-		mat.emission_enabled = false
+		if lens_mat:
+			if item_mode == "uv":
+				lens_mat.albedo_color = Color(0.12, 0.04, 0.22, 0.68)
+			else:
+				lens_mat.albedo_color = Color(0.16, 0.18, 0.20, 0.42)
+			lens_mat.emission_enabled = false
+		if bulb_mat:
+			if item_mode == "uv":
+				bulb_mat.albedo_color = Color(0.28, 0.14, 0.42)
+			else:
+				bulb_mat.albedo_color = Color(0.60, 0.58, 0.52)
+			bulb_mat.emission_enabled = false
 	else:
 		match item_mode:
 			"uv":
-				mat.albedo_color = Color(0.42, 0.12, 0.75)
-				mat.roughness = 0.1
-				mat.metallic = 0.1
-				mat.emission_enabled = true
-				mat.emission = Color(0.68, 0.25, 0.98) * 1.8
+				if lens_mat:
+					lens_mat.albedo_color = Color(0.46, 0.16, 0.85, 0.62)
+					lens_mat.emission_enabled = true
+					lens_mat.emission = Color(0.65, 0.22, 1.0) * 1.1
+				if bulb_mat:
+					bulb_mat.albedo_color = Color(0.88, 0.62, 1.0)
+					bulb_mat.emission_enabled = true
+					bulb_mat.emission = Color(0.75, 0.28, 1.0) * 2.8
 			"crank":
-				mat.albedo_color = Color(0.95, 0.98, 1.0)
-				mat.roughness = 0.1
-				mat.metallic = 0.05
-				mat.emission_enabled = true
-				mat.emission = Color(1.0, 0.96, 0.88) * 1.5
+				if lens_mat:
+					lens_mat.albedo_color = Color(0.95, 0.98, 1.0, 0.36)
+					lens_mat.emission_enabled = true
+					lens_mat.emission = Color(0.95, 0.98, 1.0) * 0.65
+				if bulb_mat:
+					bulb_mat.albedo_color = Color(1.0, 1.0, 1.0)
+					bulb_mat.emission_enabled = true
+					bulb_mat.emission = Color(0.95, 0.98, 1.0) * 2.6
+			"battery":
+				if lens_mat:
+					lens_mat.albedo_color = Color(1.0, 0.96, 0.86, 0.38)
+					lens_mat.emission_enabled = true
+					lens_mat.emission = Color(1.0, 0.95, 0.82) * 0.75
+				if bulb_mat:
+					bulb_mat.albedo_color = Color(1.0, 0.97, 0.85)
+					bulb_mat.emission_enabled = true
+					bulb_mat.emission = Color(1.0, 0.92, 0.70) * 3.0
 			_:
-				# "normal", "battery", and default
-				mat.albedo_color = Color(1.0, 0.98, 0.90)
-				mat.roughness = 0.1
-				mat.metallic = 0.1
-				mat.emission_enabled = true
-				mat.emission = Color(1.0, 0.96, 0.85) * 1.5
-	lens.material_override = mat
+				if lens_mat:
+					lens_mat.albedo_color = Color(1.0, 0.97, 0.88, 0.36)
+					lens_mat.emission_enabled = true
+					lens_mat.emission = Color(1.0, 0.95, 0.82) * 0.70
+				if bulb_mat:
+					bulb_mat.albedo_color = Color(1.0, 0.96, 0.84)
+					bulb_mat.emission_enabled = true
+					bulb_mat.emission = Color(1.0, 0.94, 0.76) * 2.6
 
 
 static func build_fp_arm(skin_col: Color, sleeve_col: Color, is_left: bool = false) -> Node3D:
@@ -896,14 +1305,162 @@ static func _create_box(box_size: Vector3, mat: Material) -> MeshInstance3D:
 	return mi
 
 
+static func _make_glass_mat(col: Color, roughness: float = 0.08) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = roughness
+	mat.metallic = 0.08
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return mat
+
+
+static func _create_sphere(radius: float, mat: Material, segs: int = 14, rings: int = 8) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	sm.radial_segments = segs
+	sm.rings = rings
+	mi.mesh = sm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
 static func _create_cylinder(r_top: float, r_bot: float, h: float, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = r_top
 	cyl.bottom_radius = r_bot
 	cyl.height = h
-	cyl.radial_segments = 14
+	cyl.radial_segments = 20
 	mi.mesh = cyl
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+static func _create_lathe_mesh(profile: Array, mat: Material, radial_segments: int = 24, axis_z: bool = false, double_sided: bool = false) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings: int = profile.size()
+	for r_i in range(rings - 1):
+		var p0: Vector2 = profile[r_i]
+		var p1: Vector2 = profile[r_i + 1]
+		for s in range(radial_segments):
+			var a0: float = TAU * float(s) / float(radial_segments)
+			var a1: float = TAU * float(s + 1) / float(radial_segments)
+			var c0 := cos(a0)
+			var s0 := sin(a0)
+			var c1 := cos(a1)
+			var s1 := sin(a1)
+			var v00: Vector3
+			var v10: Vector3
+			var v01: Vector3
+			var v11: Vector3
+			if axis_z:
+				v00 = Vector3(p0.x * c0, p0.x * s0, p0.y)
+				v10 = Vector3(p0.x * c1, p0.x * s1, p0.y)
+				v01 = Vector3(p1.x * c0, p1.x * s0, p1.y)
+				v11 = Vector3(p1.x * c1, p1.x * s1, p1.y)
+				st.add_vertex(v00)
+				st.add_vertex(v10)
+				st.add_vertex(v11)
+				st.add_vertex(v00)
+				st.add_vertex(v11)
+				st.add_vertex(v01)
+			else:
+				v00 = Vector3(p0.x * c0, p0.y, p0.x * s0)
+				v10 = Vector3(p0.x * c1, p0.y, p0.x * s1)
+				v01 = Vector3(p1.x * c0, p1.y, p1.x * s0)
+				v11 = Vector3(p1.x * c1, p1.y, p1.x * s1)
+				st.add_vertex(v00)
+				st.add_vertex(v01)
+				st.add_vertex(v11)
+				st.add_vertex(v00)
+				st.add_vertex(v11)
+				st.add_vertex(v10)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	if double_sided and mat is StandardMaterial3D:
+		(mat as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+static func _create_tube_path(points: Array[Vector3], radius: float, mat: Material, radial_segs: int = 10) -> MeshInstance3D:
+	var n_pts: int = points.size()
+	if n_pts < 2:
+		return MeshInstance3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var ring_verts: Array = []
+	var prev_n: Vector3 = Vector3.ZERO
+	for i in range(n_pts):
+		var tangent: Vector3
+		if i == 0:
+			tangent = (points[1] - points[0]).normalized()
+		elif i == n_pts - 1:
+			tangent = (points[n_pts - 1] - points[n_pts - 2]).normalized()
+		else:
+			tangent = (points[i + 1] - points[i - 1]).normalized()
+		if tangent.length_squared() < 0.0001:
+			tangent = Vector3.UP
+
+		var normal: Vector3
+		if i == 0:
+			var ref := Vector3.FORWARD if absf(tangent.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+			normal = tangent.cross(ref).normalized()
+		else:
+			normal = (prev_n - tangent * prev_n.dot(tangent))
+			if normal.length_squared() < 0.0001:
+				var ref2 := Vector3.FORWARD if absf(tangent.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+				normal = tangent.cross(ref2).normalized()
+			else:
+				normal = normal.normalized()
+		prev_n = normal
+		var binormal := tangent.cross(normal).normalized()
+
+		var ring: Array[Vector3] = []
+		for s in range(radial_segs):
+			var a := TAU * float(s) / float(radial_segs)
+			ring.append(points[i] + (normal * cos(a) + binormal * sin(a)) * radius)
+		ring_verts.append(ring)
+
+	for i in range(n_pts - 1):
+		var r0: Array[Vector3] = ring_verts[i]
+		var r1: Array[Vector3] = ring_verts[i + 1]
+		for s in range(radial_segs):
+			var sn := (s + 1) % radial_segs
+			st.add_vertex(r0[s])
+			st.add_vertex(r1[s])
+			st.add_vertex(r1[sn])
+			st.add_vertex(r0[s])
+			st.add_vertex(r1[sn])
+			st.add_vertex(r0[sn])
+
+	# End caps
+	var c_start: Vector3 = points[0]
+	var r_start: Array[Vector3] = ring_verts[0]
+	var c_end: Vector3 = points[n_pts - 1]
+	var r_end: Array[Vector3] = ring_verts[n_pts - 1]
+	for s in range(radial_segs):
+		var sn := (s + 1) % radial_segs
+		st.add_vertex(c_start)
+		st.add_vertex(r_start[sn])
+		st.add_vertex(r_start[s])
+		st.add_vertex(c_end)
+		st.add_vertex(r_end[s])
+		st.add_vertex(r_end[sn])
+
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi

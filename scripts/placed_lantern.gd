@@ -12,6 +12,7 @@ var owner_peer_id: int = 1
 var is_lit: bool = true
 
 var _omni_light: OmniLight3D = null
+var _flame_fx: Node3D = null
 var _flicker_t: float = 0.0
 var _haunt_phase: float = 0.0
 var _base_energy: float = 2.0
@@ -43,12 +44,14 @@ func setup(p_id: String, p_owner: int) -> void:
 	var model := ITEM_MODELS_SCRIPT.create_item("lantern", false, true)
 	if model:
 		model.name = "LanternMesh"
-		model.position = Vector3(0.0, 0.16, 0.0)
+		var base_y: float = float(model.get_meta("base_bottom_y", -0.37))
+		model.position = Vector3(0.0, -base_y, 0.0)
+		_flame_fx = model.get_meta("flame_fx", null) as Node3D
 		add_child(model)
 
 	_omni_light = OmniLight3D.new()
 	_omni_light.name = "PlacedLanternLight"
-	_omni_light.position = Vector3(0.0, 0.34, 0.0)
+	_omni_light.position = Vector3(0.0, 0.14, 0.0)
 	_omni_light.light_color = Color(1.0, 0.82, 0.52)
 	_omni_light.omni_range = 9.0
 	_omni_light.omni_attenuation = 1.25
@@ -101,7 +104,12 @@ func _process(delta: float) -> void:
 		tint_blend = prox * 0.45
 
 	_haunt_mult = lerpf(_haunt_mult, target_mult, clampf(delta * 14.0, 0.0, 1.0))
-	_omni_light.light_energy = _base_energy * organic * _haunt_mult
+	if _flame_fx and is_instance_valid(_flame_fx) and _flame_fx.has_method("set_haunt_intensity"):
+		_flame_fx.call("set_haunt_intensity", clampf(1.0 - _haunt_mult, 0.0, 1.0))
+	var flame_mult: float = 1.0
+	if _flame_fx and is_instance_valid(_flame_fx) and _flame_fx.has_method("get_flicker_energy_mult"):
+		flame_mult = float(_flame_fx.call("get_flicker_energy_mult"))
+	_omni_light.light_energy = _base_energy * organic * flame_mult * _haunt_mult
 	_omni_light.light_color = _base_color.lerp(Color(0.82, 0.54, 0.38), tint_blend)
 
 

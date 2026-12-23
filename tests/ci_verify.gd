@@ -1045,7 +1045,53 @@ func _check_flashlight_roles() -> void:
 	player.set("active_slot", orig_slot)
 	player.set("carried_item_id", orig_carried)
 
-	print("[CI] Flashlight roles verified (profiles, crank stabilize, battery refill + flinch, lantern ward/place, UV pulse/cone).")
+	# Verify all 5 classic flashlight/lantern models & animated LanternFlameFX
+	var item_models_scr := load("res://scripts/item_models.gd") as Script
+	if item_models_scr == null:
+		_failures.append("Could not load res://scripts/item_models.gd")
+	else:
+		var expected_names := {
+			"normal": "NormalFlashlight",
+			"battery": "BatteryFlashlight",
+			"crank": "CrankFlashlight",
+			"uv": "UVFlashlight",
+			"lantern": "Lantern",
+		}
+		for m_key in expected_names.keys():
+			var mdl: Node3D = item_models_scr.call("create_item", m_key, true, true)
+			if mdl == null:
+				_failures.append("ItemModels.create_item('%s') returned null" % m_key)
+				continue
+			if mdl.name != str(expected_names[m_key]):
+				_failures.append("ItemModels('%s') expected name '%s', got '%s'" % [m_key, expected_names[m_key], mdl.name])
+			var m_stack: Array[Node] = [mdl]
+			while not m_stack.is_empty():
+				var cur: Node = m_stack.pop_back()
+				if cur is MeshInstance3D and (cur as MeshInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					_failures.append("ItemModels('%s') mesh '%s' casts shadows" % [m_key, cur.name])
+				for ch in cur.get_children():
+					m_stack.append(ch)
+			if m_key == "crank":
+				var ca = mdl.get_meta("crank_arm", null)
+				if ca == null or not is_instance_valid(ca) or (ca as Node).get_node_or_null("Knob") == null:
+					_failures.append("CrankFlashlight missing crank_arm meta or Knob child")
+			elif m_key == "lantern":
+				var ffx: Node3D = mdl.get_meta("flame_fx", null) as Node3D
+				if ffx == null or not is_instance_valid(ffx):
+					_failures.append("Lantern missing LanternFlameFX 'flame_fx' metadata")
+				else:
+					if not ffx.visible or not ffx.is_processing():
+						_failures.append("Lantern flame_fx should be visible and processing when lit")
+					ffx.call("_process", 0.05)
+					item_models_scr.call("set_item_light_state", mdl, false, "lantern")
+					if ffx.visible or ffx.is_processing():
+						_failures.append("Lantern flame_fx should be hidden and idle when turned off")
+					item_models_scr.call("set_item_light_state", mdl, true, "lantern")
+					if not ffx.visible or not ffx.is_processing():
+						_failures.append("Lantern flame_fx did not re-enable when turned back on")
+			mdl.free()
+
+	print("[CI] Flashlight roles verified (profiles, classic models + LanternFlameFX, crank stabilize, battery refill + flinch, lantern ward/place, UV pulse/cone).")
 
 
 func _check_match_loot_spawns() -> void:
