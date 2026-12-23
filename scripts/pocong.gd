@@ -13,6 +13,7 @@ extends CharacterBody3D
 signal jumpscare_triggered(world_pos: Vector3)
 
 const GHOST_CLOTH_SHADER := preload("res://shaders/ghost_cloth.gdshader")
+const GHOST_MODELS := preload("res://scripts/ghost_models.gd")
 
 var sfx_hum: AudioStream = null
 var sfx_chase: AudioStream = null
@@ -1173,134 +1174,50 @@ void fragment() {
 
 	_shroud_mats.clear()
 	_static_shroud_mats.clear()
-	var mat_lower_shroud := _make_shroud_part_mat(cloth_tex, Vector3(0.0, 0.48, 0.0), Vector3.ONE, 0.018, 0.92, false)
-	var mat_torso_shroud := _make_shroud_part_mat(cloth_tex, Vector3(0.0, 1.24, 0.0), Vector3.ONE, 0.0, 0.64, true)
-	var mat_shoulder_shroud := _make_shroud_part_mat(cloth_tex, Vector3(0.0, 1.59, 0.0), Vector3.ONE, 0.0, 0.10, true)
-	var mat_hood_back_shroud := _make_shroud_part_mat(cloth_tex, Vector3(0.0, 1.775, 0.025), Vector3(0.95, 1.08, 0.90), 0.0, 0.29, true)
-	var mat_hood_chin_shroud := _make_shroud_part_mat(cloth_tex, Vector3(0.0, 1.655, 0.008), Vector3(0.94, 0.80, 0.94), 0.0, 0.15, true)
-	var mat_knot_shroud := _make_shroud_part_mat(cloth_tex, Vector3(0.0, 2.01, 0.02), Vector3.ONE, 0.0, 0.22, true)
+	var mat_body_shroud := _make_shroud_part_mat(cloth_tex, Vector3.ZERO, Vector3.ONE, 0.012, 1.65, false)
+	var mat_ties_shroud := _make_shroud_part_mat(cloth_tex, Vector3.ZERO, Vector3.ONE, 0.0, 1.65, true, Color(0.72, 0.69, 0.62, 1.0))
+	var mat_hood_shroud := _make_shroud_part_mat(cloth_tex, Vector3(0.0, 1.76, -0.02), Vector3.ONE, 0.0, 0.50, true)
 
-	# 1. Bound Lower Shroud (ankles to waist, tightly tapered at feet)
-	var lower := MeshInstance3D.new()
-	var lower_m := CylinderMesh.new()
-	lower_m.top_radius = 0.205
-	lower_m.bottom_radius = 0.115
-	lower_m.height = 0.92
-	lower_m.radial_segments = 16
-	lower_m.rings = 6
-	lower.mesh = lower_m
-	lower.material_override = mat_lower_shroud
-	lower.position = Vector3(0.0, 0.48, 0.0)
-	visual_root.add_child(lower)
+	# 1. Single Sculpted Continuous Kain Kafan Burial Shroud (cinched ankles, knees, waist, neck + bound arms)
+	var shroud_body := MeshInstance3D.new()
+	shroud_body.mesh = GHOST_MODELS.build_pocong_shroud_body()
+	shroud_body.material_override = mat_body_shroud
+	visual_root.add_child(shroud_body)
 
-	# 2. Bound Upper Torso Shroud (cocooning bound arms tightly inside)
-	var torso := MeshInstance3D.new()
-	var torso_m := CylinderMesh.new()
-	torso_m.top_radius = 0.165
-	torso_m.bottom_radius = 0.210
-	torso_m.height = 0.64
-	torso_m.radial_segments = 16
-	torso.mesh = torso_m
-	torso.material_override = mat_torso_shroud
-	torso.position = Vector3(0.0, 1.24, 0.0)
-	visual_root.add_child(torso)
+	# 2. Combined Rope Bindings, Front Knots & Dangling Cloth Tie-Tails (1 mesh instead of 4 cylinders)
+	var ties_mesh := MeshInstance3D.new()
+	ties_mesh.mesh = GHOST_MODELS.build_pocong_ties()
+	ties_mesh.material_override = mat_ties_shroud
+	visual_root.add_child(ties_mesh)
 
-	# Tapered shrouded shoulder collar dome
-	var shoulder_dome := MeshInstance3D.new()
-	var sd_m := CylinderMesh.new()
-	sd_m.top_radius = 0.125
-	sd_m.bottom_radius = 0.165
-	sd_m.height = 0.10
-	sd_m.radial_segments = 16
-	shoulder_dome.mesh = sd_m
-	shoulder_dome.material_override = mat_shoulder_shroud
-	shoulder_dome.position = Vector3(0.0, 1.59, 0.0)
-	visual_root.add_child(shoulder_dome)
-
-	# Slim dirty kain kafan cloth strip bindings (ankles, knees, waist, neck) matching the shroud
-	for tie_spec in [
-		[0.14, 0.131, false],
-		[0.52, 0.169, false],
-		[0.94, 0.213, true],
-		[1.61, 0.130, true],
-	]:
-		var tie_y: float = float(tie_spec[0])
-		var tie_r: float = float(tie_spec[1])
-		var tie_static: bool = bool(tie_spec[2])
-		var tie := MeshInstance3D.new()
-		var tie_m := CylinderMesh.new()
-		tie_m.top_radius = tie_r
-		tie_m.bottom_radius = tie_r
-		tie_m.height = 0.017
-		tie_m.radial_segments = 16
-		tie.mesh = tie_m
-		tie.material_override = _make_shroud_part_mat(cloth_tex, Vector3(0.0, tie_y, 0.0), Vector3.ONE, 0.0 if tie_static else 0.018, 0.017, tie_static, Color(0.74, 0.71, 0.64, 1.0))
-		tie.position = Vector3(0.0, tie_y, 0.0)
-		visual_root.add_child(tie)
-
-	# 3. Articulated Head, Iconic Top-Knot & Signature Rotting Gory Pocong Face (no jaw)
+	# 3. Articulated Head, Sculpted Hood + Crinkled Top-Knot & Desiccated Skull
 	var head_group := Node3D.new()
 	head_group.position = Vector3(0.0, 1.76, -0.02)
 	head_group.rotation = Vector3(deg_to_rad(5.0), 0.0, deg_to_rad(7.0))
 	visual_root.add_child(head_group)
 	_head_group = head_group
 
-	# Tightly wrapped shroud hood leaving only the rotting face oval exposed
-	var hood_back := MeshInstance3D.new()
-	var hb_m := SphereMesh.new()
-	hb_m.radius = 0.142
-	hb_m.height = 0.29
-	hood_back.mesh = hb_m
-	hood_back.material_override = mat_hood_back_shroud
-	hood_back.position = Vector3(0.0, 0.015, 0.045)
-	hood_back.scale = Vector3(0.95, 1.08, 0.90)
-	head_group.add_child(hood_back)
-
-	# Rounded soft chin cloth wrap binding the lower face neatly into the neck shroud
-	var hood_chin_wrap := MeshInstance3D.new()
-	var hcw_m := SphereMesh.new()
-	hcw_m.radius = 0.128
-	hcw_m.height = 0.15
-	hood_chin_wrap.mesh = hcw_m
-	hood_chin_wrap.material_override = mat_hood_chin_shroud
-	hood_chin_wrap.position = Vector3(0.0, -0.105, 0.028)
-	hood_chin_wrap.scale = Vector3(0.94, 0.80, 0.94)
-	head_group.add_child(hood_chin_wrap)
-
-	# Iconic bunched kain kafan top-knot (pocong crown tie)
-	var knot := MeshInstance3D.new()
-	var knot_m := CylinderMesh.new()
-	knot_m.top_radius = 0.095
-	knot_m.bottom_radius = 0.034
-	knot_m.height = 0.22
-	knot_m.radial_segments = 14
-	knot.mesh = knot_m
-	knot.material_override = mat_knot_shroud
-	knot.position = Vector3(0.0, 0.25, 0.04)
-	knot.rotation_degrees.z = -6.0
-	head_group.add_child(knot)
+	var hood_and_knot := MeshInstance3D.new()
+	hood_and_knot.mesh = GHOST_MODELS.build_pocong_hood_and_knot()
+	hood_and_knot.material_override = mat_hood_shroud
+	head_group.add_child(hood_and_knot)
 
 	var knot_tie := MeshInstance3D.new()
 	var kt_m := CylinderMesh.new()
-	kt_m.top_radius = 0.045
-	kt_m.bottom_radius = 0.045
-	kt_m.height = 0.016
+	kt_m.top_radius = 0.042
+	kt_m.bottom_radius = 0.042
+	kt_m.height = 0.018
 	kt_m.radial_segments = 14
 	knot_tie.mesh = kt_m
-	knot_tie.material_override = _make_shroud_part_mat(cloth_tex, Vector3(0.0, 1.925, 0.02), Vector3.ONE, 0.0, 0.016, true, Color(0.74, 0.71, 0.64, 1.0))
-	knot_tie.position = Vector3(0.0, 0.165, 0.04)
+	knot_tie.material_override = mat_ties_shroud
+	knot_tie.position = Vector3(0.0, 0.165, 0.036)
 	knot_tie.rotation_degrees.z = -6.0
 	head_group.add_child(knot_tie)
 
-	# Gaunt, desiccated single-piece rotting skull (bound chin, no separate hinged jaw)
+	# Sculpted desiccated skull with recessed eye hollows & sunken cheeks
 	var skull := MeshInstance3D.new()
-	var skull_m := SphereMesh.new()
-	skull_m.radius = 0.112
-	skull_m.height = 0.255
-	skull.mesh = skull_m
+	skull.mesh = GHOST_MODELS.build_pocong_skull()
 	skull.material_override = _face_mat
-	skull.position = Vector3(0.0, 0.0, -0.008)
-	skull.scale = Vector3(0.76, 1.06, 0.88)
 	head_group.add_child(skull)
 
 	var mat_sclera := StandardMaterial3D.new()

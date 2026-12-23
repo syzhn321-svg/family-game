@@ -5,6 +5,7 @@ extends CharacterBody3D
 ## - CHASE: Dress shifts to bloody red, flies toward target.
 
 const GHOST_CLOTH_SHADER := preload("res://shaders/ghost_cloth.gdshader")
+const GHOST_MODELS := preload("res://scripts/ghost_models.gd")
 const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
 var sfx_hum: AudioStream = null
@@ -71,6 +72,8 @@ var _jaw_pivot: Node3D = null
 var _mouth_node: MeshInstance3D = null
 var _mouth_rim_node: MeshInstance3D = null
 var _eye_pivots: Array[Node3D] = []
+var _arm_pivots: Array[Node3D] = []
+var _forearm_pivots: Array[Node3D] = []
 
 var _dress_mats: Array[ShaderMaterial] = []
 var _static_dress_mat: ShaderMaterial = null
@@ -1274,13 +1277,33 @@ func _update_visual_transition(delta: float) -> void:
 		_eye_mat.emission_energy_multiplier = lerpf(0.12, 0.55, _blood_blend)
 
 	if visual_root:
-		# Pure rigid floating motion — NO limb/body animation at all
 		var hover_amp := 0.11 if is_chasing else 0.075
 		var hover_spd := 3.2 if is_chasing else 1.7
 		visual_root.position.y = 0.22 + sin(_hover_time * hover_spd) * hover_amp
 		# Slight forward flight tilt when chasing
-		var target_lean := deg_to_rad(-16.0) if is_chasing else 0.0
-		visual_root.rotation.x = lerpf(visual_root.rotation.x, target_lean, delta * 5.0)
+		var target_lean := deg_to_rad(-14.0) if is_chasing else 0.0
+		visual_root.rotation.x = lerpf(visual_root.rotation.x, target_lean, clampf(delta * 5.0, 0.0, 1.0))
+
+	# Skeletal arm articulation: limp crooked hang clearly outside gown in roam, reaching claws forward (-Z) in chase
+	var reach_u := _blood_blend
+	for i in range(_arm_pivots.size()):
+		var ap := _arm_pivots[i]
+		if not is_instance_valid(ap):
+			continue
+		var side := -1.0 if i == 0 else 1.0
+		var sway := sin(_hover_time * (6.2 if is_chasing else 1.6) + side * 0.9) * (0.065 if is_chasing else 0.03)
+		var target_x := lerpf(deg_to_rad(10.0), deg_to_rad(68.0), reach_u) + sway
+		var target_z := side * lerpf(deg_to_rad(13.0), deg_to_rad(8.0), reach_u)
+		ap.rotation.x = lerpf(ap.rotation.x, target_x, clampf(delta * 6.0, 0.0, 1.0))
+		ap.rotation.z = lerpf(ap.rotation.z, target_z, clampf(delta * 6.0, 0.0, 1.0))
+	for i in range(_forearm_pivots.size()):
+		var fp := _forearm_pivots[i]
+		if not is_instance_valid(fp):
+			continue
+		var side := -1.0 if i == 0 else 1.0
+		var claw_tremor := sin(_hover_time * (18.0 if is_chasing else 2.2) + side * 1.4) * (0.08 if is_chasing else 0.025)
+		var target_fx := lerpf(deg_to_rad(18.0), deg_to_rad(24.0), reach_u) + claw_tremor
+		fp.rotation.x = lerpf(fp.rotation.x, target_fx, clampf(delta * 7.0, 0.0, 1.0))
 
 	# Uncontrollable head twitching (active by default, violently worse when chasing)
 	_head_twitch_timer -= delta
@@ -1615,6 +1638,12 @@ uniform bool has_face_tex = false;
 uniform bool has_rough_tex = false;
 uniform bool has_normal_tex = false;
 
+varying vec3 v_pos;
+
+void vertex() {
+	v_pos = VERTEX;
+}
+
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
@@ -1670,9 +1699,28 @@ void fragment() {
 	float scratches = clamp(scratch1 * scratch_mask1 + scratch2 * scratch_mask2, 0.0, 1.0);
 	skin_col = mix(skin_col, vec3(0.10, 0.002, 0.004), scratches * 0.92);
 
+	// Procedural bloody tears, cheek slash, and mouth-corner blood streaks on front face (-Z)
+	float gore_wet = 0.0;
+	if (v_pos.z < -0.02) {
+		vec2 lp = v_pos.xy;
+		float wob = (n1 - 0.5) * 0.012;
+		float tear_l = (1.0 - smoothstep(0.003, 0.016, abs(lp.x + 0.034 + wob))) * smoothstep(0.018, -0.008, lp.y) * smoothstep(-0.085, -0.025, lp.y);
+		float tear_r = (1.0 - smoothstep(0.003, 0.016, abs(lp.x - 0.034 + wob))) * smoothstep(0.015, -0.008, lp.y) * smoothstep(-0.080, -0.022, lp.y);
+		float eye_pit = max(1.0 - smoothstep(0.018, 0.036, length(lp - vec2(-0.034, 0.022))), 1.0 - smoothstep(0.018, 0.036, length(lp - vec2(0.034, 0.015))));
+		vec2 wp = lp - vec2(-0.044, -0.036);
+		float wr = wp.x * 0.72 + wp.y * 0.69;
+		float wp2 = -wp.x * 0.69 + wp.y * 0.72;
+		float slash = 1.0 - smoothstep(0.003, 0.013, length(vec2(wr * 2.5, wp2 * 0.48)) + wob * 0.4);
+		float mouth_streak = (1.0 - smoothstep(0.004, 0.022, abs(lp.x + wob * 0.5))) * smoothstep(-0.028, -0.055, lp.y);
+		float gore_mask = clamp(tear_l + tear_r + slash + mouth_streak * 0.85, 0.0, 1.0);
+		skin_col = mix(skin_col, vec3(0.02, 0.005, 0.006), eye_pit * 0.82);
+		skin_col = mix(skin_col, vec3(0.28, 0.010, 0.014), gore_mask * 0.90);
+		gore_wet = gore_mask;
+	}
+
 	ALBEDO = skin_col;
-	ROUGHNESS = mix(clamp(0.68 + r_val * 0.28, 0.45, 0.96), 0.24, clamp(exposed_raw + scratches * 0.75, 0.0, 1.0));
-	SPECULAR = mix(0.08, 0.36, clamp(exposed_raw + scratches * 0.6, 0.0, 1.0));
+	ROUGHNESS = mix(clamp(0.68 + r_val * 0.28, 0.45, 0.96), 0.22, clamp(exposed_raw + scratches * 0.75 + gore_wet, 0.0, 1.0));
+	SPECULAR = mix(0.08, 0.38, clamp(exposed_raw + scratches * 0.6 + gore_wet, 0.0, 1.0));
 	if (has_normal_tex) {
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
 		NORMAL_MAP_DEPTH = 2.6;
@@ -1731,7 +1779,7 @@ void fragment() {
 	mat_hair_static.albedo_color = Color(0.04, 0.04, 0.05)
 	mat_hair_static.roughness = 0.9
 
-	var mat_dress := _make_cloth_mat(Color(0.95, 0.94, 0.90, 1.0), Color(0.28, 0.015, 0.02, 1.0), 0.032, 1.28)
+	var mat_dress := _make_cloth_mat(Color(0.95, 0.94, 0.90, 1.0), Color(0.28, 0.015, 0.02, 1.0), 0.032, 1.32)
 	mat_dress.set_shader_parameter("uv_y_offset", 0.26)
 	mat_dress.set_shader_parameter("uv_y_scale", 0.74)
 	if cloth_tex:
@@ -1740,70 +1788,32 @@ void fragment() {
 	if blood_tex:
 		mat_dress.set_shader_parameter("blood_mask", blood_tex)
 
-	# 1. Flowing Dress Skirt (open-ended tapered cylinder so no circular caps sway)
+	# 1. Draped Pleated Flowing Dress Skirt with tattered hem (open-ended for cloth sway)
 	var skirt := MeshInstance3D.new()
-	var skirt_m := CylinderMesh.new()
-	skirt_m.top_radius = 0.16
-	skirt_m.bottom_radius = 0.38
-	skirt_m.height = 1.28
-	skirt_m.radial_segments = 18
-	skirt_m.rings = 8
-	skirt_m.cap_top = false
-	skirt_m.cap_bottom = false
-	skirt.mesh = skirt_m
+	skirt.mesh = GHOST_MODELS.build_pontianak_skirt(1.32)
 	skirt.material_override = mat_dress
 	skirt.position = Vector3(0.0, 0.66, 0.0)
 	visual_root.add_child(skirt)
 
-	# Upper torso / chest gown (open-ended, seamlessly tucked into skirt with no waist overlap)
+	# Sculpted gaunt upper torso, sloped shoulders & collarbone mantle
 	var torso := MeshInstance3D.new()
-	var torso_m := CylinderMesh.new()
-	torso_m.top_radius = 0.115
-	torso_m.bottom_radius = 0.158
-	torso_m.height = 0.34
-	torso_m.radial_segments = 18
-	torso_m.cap_top = false
-	torso_m.cap_bottom = false
-	torso.mesh = torso_m
+	torso.mesh = GHOST_MODELS.build_pontianak_bodice()
 	torso.material_override = _static_dress_mat
 	torso.position = Vector3(0.0, 1.46, 0.0)
 	visual_root.add_child(torso)
 
-	# Shoulder mantle & sloped collarbone cap (slim, natural human proportions)
-	var collar_cap := MeshInstance3D.new()
-	var cc_m := CylinderMesh.new()
-	cc_m.top_radius = 0.044
-	cc_m.bottom_radius = 0.115
-	cc_m.height = 0.07
-	cc_m.radial_segments = 18
-	collar_cap.mesh = cc_m
-	collar_cap.material_override = _static_dress_mat
-	collar_cap.position = Vector3(0.0, 1.645, 0.0)
-	visual_root.add_child(collar_cap)
-
-	var shoulders := MeshInstance3D.new()
-	var sh_m := CapsuleMesh.new()
-	sh_m.radius = 0.044
-	sh_m.height = 0.33
-	shoulders.mesh = sh_m
-	shoulders.material_override = _static_dress_mat
-	shoulders.position = Vector3(0.0, 1.585, -0.008)
-	shoulders.rotation = Vector3(0.0, 0.0, deg_to_rad(90.0))
-	shoulders.scale = Vector3(0.76, 1.0, 0.88)
-	visual_root.add_child(shoulders)
-
 	# Slender pale neck
 	var neck := MeshInstance3D.new()
 	var nk_m := CylinderMesh.new()
-	nk_m.top_radius = 0.038
-	nk_m.bottom_radius = 0.050
+	nk_m.top_radius = 0.036
+	nk_m.bottom_radius = 0.048
 	nk_m.height = 0.22
 	neck.mesh = nk_m
 	neck.material_override = mat_skin
 	neck.position = Vector3(0.0, 1.68, -0.015)
 	visual_root.add_child(neck)
 
-	# 2. Head (gaunt, narrow, slightly tilted + twitching)
+	# 2. Sculpted Gaunt Head (with concave sockets, high cheekbones & shader-painted gore)
 	var head_group := Node3D.new()
 	head_group.position = Vector3(0.0, 1.82, -0.035)
 	head_group.rotation = Vector3(deg_to_rad(6.0), 0.0, deg_to_rad(6.0))
@@ -1811,37 +1821,27 @@ void fragment() {
 	_head_group = head_group
 
 	var skull := MeshInstance3D.new()
-	var skull_m := SphereMesh.new()
-	skull_m.radius = 0.120
-	skull_m.height = 0.27
-	skull.mesh = skull_m
+	skull.mesh = GHOST_MODELS.build_pontianak_skull()
 	skull.material_override = mat_skin
-	skull.scale = Vector3(0.70, 1.10, 0.88)
 	head_group.add_child(skull)
 
 	_jaw_pivot = Node3D.new()
 	_jaw_pivot.name = "JawPivot"
 	head_group.add_child(_jaw_pivot)
 
-	# Distended dropped lower jaw tucked smoothly under gaunt cheekbones
 	var jaw := MeshInstance3D.new()
-	var jaw_m := SphereMesh.new()
-	jaw_m.radius = 0.074
-	jaw_m.height = 0.21
-	jaw.mesh = jaw_m
+	jaw.mesh = GHOST_MODELS.build_pontianak_jaw()
 	jaw.material_override = mat_skin
-	jaw.position = Vector3(0.0, -0.100, -0.006)
-	jaw.scale = Vector3(0.64, 1.18, 0.82)
 	_jaw_pivot.add_child(jaw)
 
 	var mat_sclera := StandardMaterial3D.new()
-	mat_sclera.albedo_color = Color(0.66, 0.56, 0.52) if eye_tex else Color(0.54, 0.38, 0.36)
+	mat_sclera.albedo_color = Color(0.46, 0.38, 0.36) if eye_tex else Color(0.42, 0.30, 0.28)
 	mat_sclera.albedo_texture = eye_tex
-	mat_sclera.roughness = 0.22
-	mat_sclera.metallic_specular = 0.45
+	mat_sclera.roughness = 0.24
+	mat_sclera.metallic_specular = 0.38
 	mat_sclera.emission_enabled = true
-	mat_sclera.emission = Color(0.16, 0.03, 0.02)
-	mat_sclera.emission_energy_multiplier = 0.08
+	mat_sclera.emission = Color(0.14, 0.025, 0.02)
+	mat_sclera.emission_energy_multiplier = 0.04
 
 	var mat_tooth := StandardMaterial3D.new()
 	mat_tooth.albedo_color = Color(0.58, 0.44, 0.32)
@@ -1851,28 +1851,28 @@ void fragment() {
 	mat_iris.albedo_color = Color(0.03, 0.02, 0.02)
 	mat_iris.roughness = 0.15
 
-	# Wide-opened downward-stretched bloodshot veined eyeballs inside sunken hollows
+	# Deeply recessed bloodshot eyeballs inside the sculpted concave orbital hollows
 	_eye_pivots.clear()
 	for side in [-1.0, 1.0]:
-		var eye_y := 0.018 + (0.004 if side < 0.0 else -0.003)
+		var eye_y := 0.018 + (0.003 if side < 0.0 else -0.002)
 		var sock := MeshInstance3D.new()
 		var sock_m := SphereMesh.new()
-		sock_m.radius = 0.035
-		sock_m.height = 0.088
+		sock_m.radius = 0.025
+		sock_m.height = 0.056
 		sock.mesh = sock_m
 		sock.material_override = mat_socket
-		sock.position = Vector3(side * 0.034, eye_y, -0.086)
+		sock.position = Vector3(side * 0.034, eye_y, -0.072)
 		head_group.add_child(sock)
 
 		var eye_pivot := Node3D.new()
-		eye_pivot.position = Vector3(side * 0.034, eye_y, -0.101)
+		eye_pivot.position = Vector3(side * 0.034, eye_y, -0.078)
 		head_group.add_child(eye_pivot)
 		_eye_pivots.append(eye_pivot)
 
 		var sclera := MeshInstance3D.new()
 		var scl_m := SphereMesh.new()
-		scl_m.radius = 0.0235
-		scl_m.height = 0.072
+		scl_m.radius = 0.0175
+		scl_m.height = 0.044
 		sclera.mesh = scl_m
 		sclera.material_override = mat_sclera
 		sclera.rotation.y = deg_to_rad(90.0)
@@ -1880,85 +1880,21 @@ void fragment() {
 
 		var iris := MeshInstance3D.new()
 		var iris_m := SphereMesh.new()
-		iris_m.radius = 0.0095
-		iris_m.height = 0.020
+		iris_m.radius = 0.0072
+		iris_m.height = 0.015
 		iris.mesh = iris_m
 		iris.material_override = mat_iris
-		iris.position = Vector3(0.0, 0.0, -0.018)
+		iris.position = Vector3(0.0, 0.0, -0.013)
 		eye_pivot.add_child(iris)
 
 		var pupil := MeshInstance3D.new()
 		var pupil_m := SphereMesh.new()
-		pupil_m.radius = 0.0042
-		pupil_m.height = 0.009
+		pupil_m.radius = 0.0032
+		pupil_m.height = 0.007
 		pupil.mesh = pupil_m
 		pupil.material_override = _eye_mat
-		pupil.position = Vector3(0.0, 0.0, -0.026)
+		pupil.position = Vector3(0.0, 0.0, -0.019)
 		eye_pivot.add_child(pupil)
-
-		# Bloody tears & raw streaks running down from sunken eye sockets
-		var tear_main := MeshInstance3D.new()
-		var tear_m := CapsuleMesh.new()
-		tear_m.radius = 0.0042
-		tear_m.height = 0.082
-		tear_main.mesh = tear_m
-		tear_main.material_override = mat_clot
-		tear_main.position = Vector3(side * 0.032, eye_y - 0.046, -0.084)
-		tear_main.rotation = Vector3(deg_to_rad(-10.0), 0.0, side * deg_to_rad(6.0))
-		head_group.add_child(tear_main)
-
-		var tear_side := MeshInstance3D.new()
-		var ts_m := CapsuleMesh.new()
-		ts_m.radius = 0.0028
-		ts_m.height = 0.052
-		tear_side.mesh = ts_m
-		tear_side.material_override = mat_gore
-		tear_side.position = Vector3(side * 0.042, eye_y - 0.035, -0.079)
-		tear_side.rotation = Vector3(deg_to_rad(-8.0), 0.0, side * deg_to_rad(14.0))
-		head_group.add_child(tear_side)
-
-	# Deep torn cheek gash + wet clotted gore on left cheek
-	var cheek_gash := MeshInstance3D.new()
-	var cg_m := CapsuleMesh.new()
-	cg_m.radius = 0.0052
-	cg_m.height = 0.074
-	cheek_gash.mesh = cg_m
-	cheek_gash.material_override = mat_gore
-	cheek_gash.position = Vector3(-0.044, -0.045, -0.068)
-	cheek_gash.rotation = Vector3(deg_to_rad(12.0), deg_to_rad(-22.0), deg_to_rad(42.0))
-	head_group.add_child(cheek_gash)
-
-	var cheek_clot := MeshInstance3D.new()
-	var cc_gash := CapsuleMesh.new()
-	cc_gash.radius = 0.0075
-	cc_gash.height = 0.080
-	cheek_clot.mesh = cc_gash
-	cheek_clot.material_override = mat_clot
-	cheek_clot.position = Vector3(-0.042, -0.046, -0.065)
-	cheek_clot.rotation = Vector3(deg_to_rad(12.0), deg_to_rad(-22.0), deg_to_rad(42.0))
-	head_group.add_child(cheek_clot)
-
-	# Blood pouring from mouth corners down onto chin & jaw
-	for side in [-1.0, 1.0]:
-		var mouth_drip := MeshInstance3D.new()
-		var md_m := CapsuleMesh.new()
-		md_m.radius = 0.008
-		md_m.height = 0.095
-		mouth_drip.mesh = md_m
-		mouth_drip.material_override = mat_gore
-		mouth_drip.position = Vector3(side * 0.022, -0.142, -0.068)
-		mouth_drip.rotation = Vector3(deg_to_rad(-8.0), 0.0, side * deg_to_rad(-6.0))
-		_jaw_pivot.add_child(mouth_drip)
-
-	var chin_gore := MeshInstance3D.new()
-	var chg_m := SphereMesh.new()
-	chg_m.radius = 0.026
-	chg_m.height = 0.065
-	chin_gore.mesh = chg_m
-	chin_gore.material_override = mat_gore
-	chin_gore.position = Vector3(0.0, -0.168, -0.056)
-	chin_gore.scale = Vector3(1.15, 0.85, 0.72)
-	_jaw_pivot.add_child(chin_gore)
 
 	# Raw bloody rim + long vertically stretched gaping mouth downwards
 	var mouth_rim := MeshInstance3D.new()
@@ -1983,60 +1919,18 @@ void fragment() {
 	head_group.add_child(mouth)
 	_mouth_node = mouth
 
-	# Torn, jagged gore splits extending up from mouth corners + wet facial lesions
-	for side in [-1.0, 1.0]:
-		var tear := MeshInstance3D.new()
-		var tear_m := BoxMesh.new()
-		tear_m.size = Vector3(0.008, 0.055, 0.016)
-		tear.mesh = tear_m
-		tear.material_override = mat_gore
-		tear.position = Vector3(side * 0.028, -0.042, -0.072)
-		tear.rotation = Vector3(deg_to_rad(14.0), side * deg_to_rad(-18.0), side * deg_to_rad(32.0))
-		head_group.add_child(tear)
+	# Combined jagged upper & lower teeth (2 meshes instead of 10)
+	var upper_teeth := MeshInstance3D.new()
+	upper_teeth.mesh = GHOST_MODELS.build_pontianak_teeth(true)
+	upper_teeth.material_override = mat_tooth
+	head_group.add_child(upper_teeth)
 
-	# Exposed rotting cheek & forehead gore lesions
-	var lesion_specs := [
-		[Vector3(-0.042, -0.015, -0.068), Vector3(0.024, 0.016, 0.012), Vector3(0.1, 0.4, -0.2)],
-		[Vector3(0.026, 0.062, -0.076),  Vector3(0.020, 0.014, 0.010), Vector3(-0.2, -0.3, 0.3)],
-		[Vector3(0.018, -0.175, -0.048), Vector3(0.016, 0.036, 0.014), Vector3(0.1, 0.0, -0.1)],
-	]
-	for lspec in lesion_specs:
-		var lesion := MeshInstance3D.new()
-		var lm_g := SphereMesh.new()
-		lm_g.radius = 0.5
-		lm_g.height = 1.0
-		lesion.mesh = lm_g
-		lesion.material_override = mat_gore
-		lesion.position = lspec[0]
-		lesion.scale = lspec[1]
-		lesion.rotation = lspec[2]
-		head_group.add_child(lesion)
+	var lower_teeth := MeshInstance3D.new()
+	lower_teeth.mesh = GHOST_MODELS.build_pontianak_teeth(false)
+	lower_teeth.material_override = mat_tooth
+	_jaw_pivot.add_child(lower_teeth)
 
-	# Jagged crooked upper AND lower teeth inside the gaping mouth
-	for t_i in range(-2, 3):
-		var u_tooth := MeshInstance3D.new()
-		var ut_m := CylinderMesh.new()
-		ut_m.top_radius = 0.0042
-		ut_m.bottom_radius = 0.0012
-		ut_m.height = 0.018 if (t_i % 2 == 0) else 0.013
-		u_tooth.mesh = ut_m
-		u_tooth.material_override = mat_tooth
-		u_tooth.position = Vector3(float(t_i) * 0.0068, -0.034, -0.084)
-		u_tooth.rotation = Vector3(deg_to_rad(-12.0), 0.0, float(t_i) * 0.08)
-		head_group.add_child(u_tooth)
-
-		var l_tooth := MeshInstance3D.new()
-		var lt_m := CylinderMesh.new()
-		lt_m.top_radius = 0.0012
-		lt_m.bottom_radius = 0.0040
-		lt_m.height = 0.016 if (t_i % 2 != 0) else 0.011
-		l_tooth.mesh = lt_m
-		l_tooth.material_override = mat_tooth
-		l_tooth.position = Vector3(float(t_i) * 0.0062, -0.158, -0.072)
-		l_tooth.rotation = Vector3(deg_to_rad(14.0), 0.0, float(-t_i) * 0.09)
-		_jaw_pivot.add_child(l_tooth)
-
-	# Multi-mesh layered hair: narrow scalp cap + smooth temple hair + layered back & side locks
+	# Multi-mesh layered hair: narrow scalp cap + temple locks + single batched flowing back hair veil
 	var hair_cap := MeshInstance3D.new()
 	var hc_m := SphereMesh.new()
 	hc_m.radius = 0.130
@@ -2047,7 +1941,6 @@ void fragment() {
 	hair_cap.scale = Vector3(0.73, 1.06, 0.90)
 	head_group.add_child(hair_cap)
 
-	# Soft parted temple locks hugging the narrow skull
 	for side in [-1.0, 1.0]:
 		var bang := MeshInstance3D.new()
 		var bg_m := SphereMesh.new()
@@ -2060,15 +1953,12 @@ void fragment() {
 		bang.rotation = Vector3(deg_to_rad(10.0), 0.0, side * deg_to_rad(-14.0))
 		head_group.add_child(bang)
 
-	# Long layered back hair mounted on _hair_root (behind shoulders/back) so violent
-	# head twitches never whip hair inside the torso or dress during chase.
 	_hair_root = Node3D.new()
 	_hair_root.name = "BackHairRoot"
 	_hair_root.position = Vector3(0.0, 1.80, 0.075)
 	_hair_root.rotation = Vector3(deg_to_rad(10.0), 0.0, 0.0)
 	visual_root.add_child(_hair_root)
 
-	# Upper nape hair mantle tucked neatly behind the neck
 	var nape_veil := MeshInstance3D.new()
 	var nv_m := CylinderMesh.new()
 	nv_m.top_radius = 0.072
@@ -2083,38 +1973,14 @@ void fragment() {
 	nape_veil.scale = Vector3(1.0, 1.0, 0.65)
 	_hair_root.add_child(nape_veil)
 
-	var back_configs := [
-		[-0.095, 0.01,  0.075, 0.80, -0.32],
-		[-0.080, 0.02,  0.085, 0.94, -0.22],
-		[-0.065, 0.03,  0.095, 1.08, -0.14],
-		[-0.045, 0.04,  0.105, 1.18, -0.07],
-		[-0.018, 0.05,  0.115, 1.24, -0.03],
-		[0.015,  0.05,  0.110, 1.06, 0.03],
-		[0.045,  0.04,  0.105, 1.20, 0.07],
-		[0.068,  0.03,  0.095, 1.04, 0.14],
-		[0.082,  0.02,  0.085, 0.92, 0.22],
-		[0.095,  0.01,  0.075, 0.78, 0.32],
-		[-0.035, 0.06,  0.115, 0.86, -0.05],
-		[0.035,  0.06,  0.115, 0.88, 0.05],
-		[0.0,    0.07,  0.120, 1.12, 0.0],
-	]
-	for cfg in back_configs:
-		var lock_len: float = float(cfg[3])
-		var lock_mat := _make_cloth_mat(Color(0.04, 0.04, 0.05, 1.0), Color(0.02, 0.02, 0.025, 1.0), 0.024, lock_len)
-		lock_mat.set_shader_parameter("is_hair", true)
-		var lock_mesh := MeshInstance3D.new()
-		var lm := QuadMesh.new()
-		lm.size = Vector2(float(cfg[2]), lock_len)
-		lm.subdivide_width = 3
-		lm.subdivide_depth = 16
-		lock_mesh.mesh = lm
-		lock_mesh.material_override = lock_mat
-		var top_y := -0.04 if absf(float(cfg[0])) > 0.075 else 0.02
-		lock_mesh.position = Vector3(float(cfg[0]), -lock_len * 0.5 + top_y, float(cfg[1]))
-		lock_mesh.rotation = Vector3(0.0, float(cfg[4]), 0.0)
-		_hair_root.add_child(lock_mesh)
+	var veil_mat := _make_cloth_mat(Color(0.04, 0.04, 0.05, 1.0), Color(0.02, 0.02, 0.025, 1.0), 0.024, 1.32)
+	veil_mat.set_shader_parameter("is_hair", true)
+	var veil_mesh := MeshInstance3D.new()
+	veil_mesh.mesh = GHOST_MODELS.build_pontianak_hair_veil()
+	veil_mesh.material_override = veil_mat
+	_hair_root.add_child(veil_mesh)
 
-	# Short face-framing cheek strands on head_group (short enough to never reach chest/torso)
+	# Short face-framing cheek strands on head_group
 	for side in [-1.0, 1.0]:
 		var strand_len: float = 0.28
 		var strand_mat := _make_cloth_mat(Color(0.04, 0.04, 0.05, 1.0), Color(0.02, 0.02, 0.025, 1.0), 0.015, strand_len)
@@ -2130,40 +1996,28 @@ void fragment() {
 		strand.rotation = Vector3(0.0, side * 0.55, 0.0)
 		head_group.add_child(strand)
 
-	# 3. Rigid Dangling Arms Attached at Shoulders + Clawed Hands (no animation!)
+	# 3. Articulated Gaunt Arms: flared torn upper sleeves + hinged forearms with 5-finger clawed hands
+	_arm_pivots.clear()
+	_forearm_pivots.clear()
 	for side in [-1.0, 1.0]:
 		var arm_pivot := Node3D.new()
-		arm_pivot.position = Vector3(side * 0.142, 1.575, -0.01)
-		arm_pivot.rotation = Vector3(deg_to_rad(12.0), 0.0, side * deg_to_rad(-4.0))
+		arm_pivot.position = Vector3(side * 0.155, 1.565, -0.006)
+		arm_pivot.rotation = Vector3(deg_to_rad(10.0), 0.0, side * deg_to_rad(13.0))
 		visual_root.add_child(arm_pivot)
+		_arm_pivots.append(arm_pivot)
 
-		var arm := MeshInstance3D.new()
-		var arm_m := CylinderMesh.new()
-		arm_m.top_radius = 0.042
-		arm_m.bottom_radius = 0.028
-		arm_m.height = 0.60
-		arm.mesh = arm_m
-		arm.material_override = _static_dress_mat
-		arm.position = Vector3(0.0, -0.30, 0.0)
-		arm_pivot.add_child(arm)
+		var sleeve := MeshInstance3D.new()
+		sleeve.mesh = GHOST_MODELS.build_pontianak_upper_sleeve(side)
+		sleeve.material_override = _static_dress_mat
+		arm_pivot.add_child(sleeve)
 
-		var wrist := MeshInstance3D.new()
-		var wr_m := SphereMesh.new()
-		wr_m.radius = 0.024
-		wr_m.height = 0.06
-		wrist.mesh = wr_m
-		wrist.material_override = mat_skin
-		wrist.position = Vector3(0.0, -0.60, 0.0)
-		arm_pivot.add_child(wrist)
+		var forearm_pivot := Node3D.new()
+		forearm_pivot.position = Vector3(0.0, -0.28, 0.0)
+		forearm_pivot.rotation = Vector3(deg_to_rad(18.0), 0.0, 0.0)
+		arm_pivot.add_child(forearm_pivot)
+		_forearm_pivots.append(forearm_pivot)
 
-		for f_i in [-1.0, 0.0, 1.0]:
-			var claw := MeshInstance3D.new()
-			var cl_m := CylinderMesh.new()
-			cl_m.top_radius = 0.008
-			cl_m.bottom_radius = 0.002
-			cl_m.height = 0.14
-			claw.mesh = cl_m
-			claw.material_override = mat_skin
-			claw.position = Vector3(f_i * 0.012, -0.68, -0.008 * absf(f_i))
-			claw.rotation = Vector3(deg_to_rad(10.0), 0.0, f_i * deg_to_rad(5.0))
-			arm_pivot.add_child(claw)
+		var forearm_hand := MeshInstance3D.new()
+		forearm_hand.mesh = GHOST_MODELS.build_pontianak_forearm_and_claw_hand(side)
+		forearm_hand.material_override = mat_skin
+		forearm_pivot.add_child(forearm_hand)
