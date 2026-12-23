@@ -109,7 +109,7 @@ func build(main_node: Node3D) -> void:
 	var r1016 := _make_group(root, "Rooms1016_DiningKitchenFurnishings")
 	_build_display_cabinet(r1016, "Rm10_ChinaCabinet_East", Vector3(38.62, FLOOR_Y, 6.8), 2.5, 2.30, 0.52, -90.0, "rm10_china", "China Cabinet")
 	_build_bookcase(r1016, "Rm10_WestBookcase", Vector3(17.45, FLOOR_Y, 5.6), 2.6, 2.15, 0.48, 90.0)
-	_build_console_or_dresser(r1016, "Rm10_SouthHallConsole", Vector3(24.0, FLOOR_Y, 10.48), 3.0, 0.88, 0.44, 0.0, true, false, "rm10_console_s", "Dining Console Drawer")
+	_build_console_or_dresser(r1016, "Rm10_SouthHallConsole", Vector3(27.6, FLOOR_Y, 9.10), 3.0, 0.88, 0.44, 180.0, true, false, "rm10_console_s", "Dining Console Drawer")
 	_build_kitchen_island(r1016, "Rm16_KitchenIsland", Vector3(35.5, FLOOR_Y, 13.8), 1.15, 2.30, 0.0, "rm16_island", "Kitchen Island Cabinet")
 	_build_bookcase(r1016, "Rm16_PantryShelf", Vector3(38.65, FLOOR_Y, 12.50), 2.0, 2.20, 0.48, -90.0)
 

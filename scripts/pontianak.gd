@@ -45,7 +45,7 @@ const INDOOR_WAYPOINTS: Array[Vector3] = [
 	Vector3(12.0, 0.2, 3.5),    # Living Room 6 center
 	Vector3(6.5, 0.2, 11.2),    # Central hallway
 	Vector3(22.0, 0.2, -4.0),   # Dining / front hall
-	Vector3(24.5, 0.2, 12.0),   # South-east hallway
+	Vector3(24.5, 0.2, 12.8),   # South-east hallway
 	Vector3(34.5, 0.2, 18.0),   # Kitchen
 	Vector3(16.5, 0.2, 6.0),    # Living / Dining divider
 ]

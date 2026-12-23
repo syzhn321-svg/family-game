@@ -13,7 +13,6 @@ const TEXTURE_DIR := "res://assets/textures/house/"
 const FLOOR_TILE_1FT_SCALE: float = 1.0 / (4.0 * 0.3048) # 4x4 grid of exact 1-ft (0.3048 m) tiles
 const HOUSE_DECORATIONS_SCRIPT := preload("res://scripts/house_decorations.gd")
 const CELLAR_DOOR_SCRIPT := preload("res://scripts/cellar_door.gd")
-const ATTIC_DOOR_SCRIPT := preload("res://scripts/attic_door.gd")
 const ATTIC_ESCAPE_HATCH_SCRIPT := preload("res://scripts/attic_escape_hatch.gd")
 const ATTIC_FURNISHINGS_SCRIPT := preload("res://scripts/attic_furnishings.gd")
 const HOUSE_DOOR_SCRIPT := preload("res://scripts/house_door.gd")
@@ -1542,21 +1541,19 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	parent.add_child(attic)
 
 	# 1. Ground-floor Ceiling / Attic Wooden Floor (Y = 4.78..5.02, top surface at Y = 5.02)
-	# Covers the house (-11..41, -13..25) using 9 exact non-overlapping slabs leaving ONLY two openings:
+	# Covers the house (-11..41, -13..25) using 7 exact non-overlapping slabs leaving ONLY two openings:
 	#   (a) Attic Escape Hatch shaft: X = 7.40..8.80, Z = 9.40..10.80
-	#   (b) Stairwell L-shaft: Flight 2 (X = 24.80..28.80, Z = 7.70..9.20) + Mid-Landing (X = 28.80..30.50, Z = 6.20..9.20)
-	# The area directly above Flight 1 (X = 24.80..28.80, Z = 6.20..7.70) is now solid attic floor.
+	#   (b) Open Stairwell shaft: X = 22.00..27.60, Z = 10.04..11.42 (flush against Cube_011 South face Z=10.04)
+	# Area above lower Flight 1 (X = 27.60..30.40) stays solid attic floor (headroom >= 2.83m at X=27.60).
 	var attic_y := 5.02
 	var ceil_slabs := [
 		[Vector2(-11.00, 7.40),  Vector2(-13.00, 25.00)],  # West of Escape Hatch
 		[Vector2(7.40,   8.80),  Vector2(-13.00, 9.40)],   # North of Escape Hatch
 		[Vector2(7.40,   8.80),  Vector2(10.80,  25.00)],  # South of Escape Hatch
-		[Vector2(8.80,   24.80), Vector2(-13.00, 25.00)],  # Between Escape Hatch & Flight 2
-		[Vector2(24.80,  28.80), Vector2(-13.00, 7.70)],   # North of Flight 2 (seals over Flight 1!)
-		[Vector2(24.80,  28.80), Vector2(9.20,   25.00)],  # South of Flight 2
-		[Vector2(28.80,  30.50), Vector2(-13.00, 6.20)],   # North of Mid-Landing
-		[Vector2(28.80,  30.50), Vector2(9.20,   25.00)],  # South of Mid-Landing
-		[Vector2(30.50,  41.00), Vector2(-13.00, 25.00)],  # East of stairwell
+		[Vector2(8.80,   22.00), Vector2(-13.00, 25.00)],  # Between Escape Hatch & Stairwell
+		[Vector2(22.00,  27.60), Vector2(-13.00, 10.04)],  # North of Stairwell (flush to Cube_011 Z=10.04)
+		[Vector2(22.00,  27.60), Vector2(11.42,  25.00)],  # South of Stairwell
+		[Vector2(27.60,  41.00), Vector2(-13.00, 25.00)],  # East of Stairwell (over lower Flight 1)
 	]
 	for cs in ceil_slabs:
 		var x0: float = cs[0].x
@@ -1565,79 +1562,122 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 		var z1: float = cs[1].y
 		_add_solid_box(attic, Vector3(x1 - x0, 0.24, z1 - z0), mat_wood, Vector3((x0 + x1) * 0.5, attic_y - 0.12, (z0 + z1) * 0.5))
 
-	# 2. 2-Flight Switchback Attic Staircase in the open Dining Room space (X: 24.8..30.4, Z: 6.25..9.15)
-	# Clear of CenterWallTabletop (X<=23.53), CircularDiningTable (X>=34.0), and Cube_011 wall (Z>=9.42).
-	# Flight 1: X=24.8 (Y=0.0) -> X=28.8 (Y=2.51) along Z=6.95 (North side, facing Dining Room)
-	_build_stair_flight_x(attic, Vector3(24.8, 0.0, 6.95), Vector3(28.8, 2.51, 6.95), 1.25, 14, mat_wood_trim)
-	# Mid-Landing at X=28.8..30.4, Z=6.25..9.15, top Y=2.51
-	_add_solid_box(attic, Vector3(1.6, 0.22, 2.9), mat_wood_trim, Vector3(29.6, 2.40, 7.70))
-	# Flight 2: X=28.8 (Y=2.51) -> X=24.8 (Y=5.02) along Z=8.45 (South side along wall)
-	_build_stair_flight_x(attic, Vector3(28.8, 2.51, 8.45), Vector3(24.8, attic_y, 8.45), 1.25, 14, mat_wood_trim)
+	# 2. Open Malaysian Timber-and-Plaster Staircase along South side of Cube_011 (Z = 10.04..11.42)
+	# Straight run with mid-height rest landing ascending East -> West:
+	#   Flight 1 (Lower): 12 steps, X=30.40 (Y=0.00) -> X=26.80 (Y=2.51)
+	#   Mid-Landing:      X=25.60..26.80 (1.20m), top Y=2.51
+	#   Flight 2 (Upper): 12 steps, X=25.60 (Y=2.51) -> X=22.00 (Y=5.02)
+	# Cube_011 is a 1.268m dwarf wall from X=18.89..29.60, so add a seamless full-height plaster
+	# backing wall behind the stairwell (X=21.97..29.595) and trim the remaining open West ledge.
+	_add_solid_box(attic, Vector3(7.625, 3.510, 0.623), mat_wall, Vector3(25.7825, 3.025, 9.7285))
+	_add_box_no_col(attic, Vector3(3.08, 0.045, 0.67), mat_wood_trim, Vector3(20.43, 1.290, 9.7285), false)
+	_add_box_no_col(attic, Vector3(0.04, 3.47, 0.65), mat_wood_trim, Vector3(21.96, 3.045, 9.7285), false)
 
-	# Cleanly seal off the staircase interior (no exposed poles or clunky frames):
-	# 1. Solid center partition wall separating Flight 1 (North) and Flight 2 (South)
-	_add_solid_box(attic, Vector3(4.14, attic_y, 0.18), mat_wall, Vector3(26.73, attic_y * 0.5, 7.70))
-	# 2. Seal off the hollow void underneath the Mid-Landing (X >= 28.80, Y = 0.0..2.30)
-	_add_solid_box(attic, Vector3(0.16, 2.30, 2.96), mat_wall, Vector3(28.80, 1.15, 7.70))
-	# 3. Sloped under-stair soffits sealing the undersides of Flight 1 and Flight 2
-	var soffit_len := sqrt(4.0 * 4.0 + 2.51 * 2.51)
-	var soffit_ang := atan2(2.51, 4.0)
-	var soffit_1 := _create_box(Vector3(soffit_len, 0.24, 1.38), mat_wall, Vector3(26.80, 1.14, 6.91))
-	soffit_1.rotation.z = soffit_ang
-	attic.add_child(soffit_1)
-	var soffit_2 := _create_box(Vector3(soffit_len, 0.24, 1.38), mat_wall, Vector3(26.80, 3.65, 8.49))
-	soffit_2.rotation.z = -soffit_ang
-	attic.add_child(soffit_2)
+	var wall_z := 10.04
+	var stair_back_z := wall_z + 0.005  # Slight 5mm inset from Cube_011 to avoid coplanar Z-fighting
+	var riser_z1 := 11.355
+	var riser_depth := riser_z1 - stair_back_z
+	var riser_cz := (stair_back_z + riser_z1) * 0.5
+	var landing_y := attic_y * 0.5  # 2.51m
+	var rail_z := 11.37
+	var wall_rail_z := wall_z + 0.085
 
-	# 4. Sloped wooden handrails mounted along the center partition wall on both flights
-	var rail_1 := _create_box(Vector3(soffit_len - 0.18, 0.055, 0.065), mat_wood_trim, Vector3(26.80, 2.135, 7.54))
-	rail_1.rotation.z = soffit_ang
-	attic.add_child(rail_1)
-	var rail_2 := _create_box(Vector3(soffit_len - 0.18, 0.055, 0.065), mat_wood_trim, Vector3(26.80, 4.645, 7.86))
-	rail_2.rotation.z = -soffit_ang
-	attic.add_child(rail_2)
+	# Flight 1 & Flight 2 visual steps + smooth walkable ramp colliders
+	_build_heritage_stair_flight_x(attic, 30.40, 26.80, 0.0, landing_y, 12, stair_back_z, riser_z1, true)
+	_build_heritage_stair_flight_x(attic, 25.60, 22.00, landing_y, attic_y, 12, stair_back_z, riser_z1, false)
 
-	# 2b. Full-height Enclosed Attic Stairwell Walls (Y=0.0..4.78, meeting ceiling slab bottom)
-	# Hides the switchback staircase from the Dining Room behind a proper one-way attic entrance & door.
-	var sw_h := attic_y - 0.24  # 4.78m
-	var sw_cy := sw_h * 0.5
-	# North, South, and East enclosing walls (trimmed strictly between corners)
-	_add_solid_box(attic, Vector3(5.80, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 6.14))
-	_add_solid_box(attic, Vector3(5.80, sw_h, 0.16), mat_wall, Vector3(27.56, sw_cy, 9.26))
-	_add_solid_box(attic, Vector3(0.16, sw_h, 3.28), mat_wall, Vector3(30.54, sw_cy, 7.70))
-	# West entrance wall (X=24.58): South wall seals under Flight 2, header + jamb frame a 1.18m x 2.22m doorway at Z=6.33..7.51
-	_add_solid_box(attic, Vector3(0.16, sw_h,        1.78), mat_wall, Vector3(24.58, sw_cy,       8.45))
-	_add_solid_box(attic, Vector3(0.16, sw_h - 2.24, 1.24), mat_wall, Vector3(24.58, 2.24 + (sw_h - 2.24) * 0.5, 6.94))
-	_add_solid_box(attic, Vector3(0.16, 2.24,        0.26), mat_wall, Vector3(24.58, 1.12,        6.19))
+	# Mid-Landing dark-teak decking over solid plastered masonry base
+	_add_box_no_col(attic, Vector3(1.20, landing_y - 0.05, riser_depth), mat_wall, Vector3(26.20, (landing_y - 0.05) * 0.5, riser_cz))
+	_add_box_no_col(attic, Vector3(1.20, 0.05, 1.37), mat_wood_trim, Vector3(26.20, landing_y - 0.025, wall_z + 0.685))
+	# Mid-landing solid box collider (doubles as floor collider)
+	_add_collider_box(attic, Vector3(1.20, landing_y, 1.34), Vector3(26.20, landing_y * 0.5, wall_z + 0.67))
 
-	# Dark wood doorframe trim around the Attic entrance (non-overlapping corners)
-	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(24.58, 1.1125, 6.31))
-	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(24.58, 1.1125, 7.53))
-	_add_solid_box(attic, Vector3(0.20, 0.08, 1.28), mat_wood_trim, Vector3(24.58, 2.26, 6.92))
+	# Recessed solid under-stair box colliders (kept strictly below each ramp surface so capsule never snags)
+	_add_collider_box(attic, Vector3(1.40, 1.40, 1.32), Vector3(27.50, 0.70, wall_z + 0.66))   # Flight 1 upper-half (ramp >= 1.53m at X=28.20)
+	_add_collider_box(attic, Vector3(1.30, 0.54, 1.32), Vector3(28.85, 0.27, wall_z + 0.66))   # Flight 1 lower-mid (ramp >= 0.63m at X=29.50)
+	_add_collider_box(attic, Vector3(3.60, 2.46, 1.32), Vector3(23.80, 1.23, wall_z + 0.66))   # Flight 2 lower solid base
+	_add_collider_box(attic, Vector3(2.00, 1.04, 1.32), Vector3(23.00, 2.98, wall_z + 0.66))   # Flight 2 upper-mid (ramp >= 3.63m at X=24.00)
+	_add_collider_box(attic, Vector3(0.80, 0.85, 1.32), Vector3(22.40, 3.925, wall_z + 0.66))  # Flight 2 top (ramp >= 4.46m at X=22.80)
 
-	# Interactable hinged wooden Attic Door
-	var attic_brass := StandardMaterial3D.new()
-	attic_brass.albedo_color = Color(0.76, 0.60, 0.24)
-	attic_brass.metallic = 0.78
-	attic_brass.roughness = 0.35
-	var attic_door := ATTIC_DOOR_SCRIPT.new()
-	attic_door.name = "AtticDoor"
-	attic_door.position = Vector3(24.58, 0.0, 6.33)
-	attic.add_child(attic_door)
-	attic_door.setup(1.18, 2.22, -1.0, mat_wood_trim, mat_wood, attic_brass, "Attic Door")
+	# West end closure wall beneath ceiling slab (X = 22.00, Y = 0.00..4.78) + corner trim & ceiling cornice
+	var west_h := attic_y - 0.24  # 4.78m
+	_add_solid_box(attic, Vector3(0.06, west_h, riser_depth), mat_wall, Vector3(22.00, west_h * 0.5, riser_cz))
+	_add_box_no_col(attic, Vector3(0.05, west_h, 0.05), mat_wood_trim, Vector3(21.985, west_h * 0.5, 11.37), false)
+	_add_box_no_col(attic, Vector3(0.06, 0.08, 1.40), mat_wood_trim, Vector3(21.98, west_h - 0.04, wall_z + 0.70), false)
 
-	# Warm stairwell sconce light inside the enclosed alcove so stairs are visible when opened
+	# Continuous dark-teak floor baseboard along South under-stair wall & West end
+	_add_box_no_col(attic, Vector3(8.38, 0.14, 0.035), mat_wood_trim, Vector3(26.19, 0.07, 11.378), false)
+	_add_box_no_col(attic, Vector3(0.035, 0.14, 1.36), mat_wood_trim, Vector3(21.958, 0.07, wall_z + 0.68), false)
+
+	# Decorative Malaysian "Stor Bawah Tangga" cupboard door on South under-stair wall (X = 22.85..23.95)
+	_build_under_stair_cupboard_door(attic, 23.40, 11.36, 0.015)
+
+	# Outer dark-teak sloped stringer fascia (Z = 11.355..11.395, proud of plaster wall Z=11.355)
+	var f_run := 3.60
+	var f_rise := landing_y
+	var f_len := sqrt(f_run * f_run + f_rise * f_rise)
+	var f_ang := -atan2(f_rise, f_run)  # Ascending -X (West)
+	var str_1 := _create_box(Vector3(f_len + 0.10, 0.22, 0.04), mat_wood_trim, Vector3(28.60, f_rise * 0.5 - 0.06, rail_z))
+	str_1.rotation.z = f_ang
+	attic.add_child(str_1)
+	var str_mid := _create_box(Vector3(1.24, 0.22, 0.04), mat_wood_trim, Vector3(26.20, landing_y - 0.11, rail_z))
+	attic.add_child(str_mid)
+	var str_2 := _create_box(Vector3(f_len + 0.10, 0.22, 0.04), mat_wood_trim, Vector3(23.80, landing_y + f_rise * 0.5 - 0.06, rail_z))
+	str_2.rotation.z = f_ang
+	attic.add_child(str_2)
+
+	# Wall-side dark-teak skirting trim along Cube_011 (Z = 10.055)
+	var w_sk1 := _create_box(Vector3(f_len + 0.06, 0.12, 0.025), mat_wood_trim, Vector3(28.60, f_rise * 0.5 + 0.06, wall_z + 0.018))
+	w_sk1.rotation.z = f_ang
+	w_sk1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	attic.add_child(w_sk1)
+	var w_skm := _create_box(Vector3(1.22, 0.12, 0.025), mat_wood_trim, Vector3(26.20, landing_y + 0.06, wall_z + 0.018))
+	w_skm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	attic.add_child(w_skm)
+	var w_sk2 := _create_box(Vector3(f_len + 0.06, 0.12, 0.025), mat_wood_trim, Vector3(23.80, landing_y + f_rise * 0.5 + 0.06, wall_z + 0.018))
+	w_sk2.rotation.z = f_ang
+	w_sk2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	attic.add_child(w_sk2)
+
+	# Carved square dark-teak newel posts along the South balustrade
+	_add_newel_post(attic, Vector3(30.38, 0.00, rail_z), 1.12)
+	_add_newel_post(attic, Vector3(26.80, landing_y, rail_z), 1.04)
+	_add_newel_post(attic, Vector3(25.60, landing_y, rail_z), 1.04)
+	_add_newel_post(attic, Vector3(22.00, attic_y, rail_z), 1.04)
+
+	# Sloped & level South dark-teak handrails + vertical balusters + safety rail colliders
+	var rh_off := 0.92
+	_build_sloped_railing_segment(attic, Vector3(30.38, 0.00 + rh_off, rail_z), Vector3(26.80, landing_y + rh_off, rail_z), 21, 0.04)
+	_build_sloped_railing_segment(attic, Vector3(26.80, landing_y + rh_off + 0.02, rail_z), Vector3(25.60, landing_y + rh_off + 0.02, rail_z), 6, 0.02)
+	_build_sloped_railing_segment(attic, Vector3(25.60, landing_y + rh_off, rail_z), Vector3(22.00, attic_y + rh_off, rail_z), 21, 0.04)
+
+	# Invisible safety rail colliders along South edge so players cannot walk sideways off stairs
+	_add_sloped_rail_collider(attic, Vector3(30.38, 0.00, rail_z), Vector3(26.80, landing_y, rail_z), 1.18)
+	_add_collider_box(attic, Vector3(1.24, 1.18, 0.08), Vector3(26.20, landing_y + 0.59, rail_z))
+	_add_sloped_rail_collider(attic, Vector3(25.60, landing_y, rail_z), Vector3(22.00, attic_y, rail_z), 1.18)
+
+	# Wall-mounted dark-teak handrail along Cube_011 with dark-metal brackets
+	_build_wall_handrail(attic, Vector3(30.30, 0.00 + rh_off, wall_rail_z), Vector3(26.80, landing_y + rh_off, wall_rail_z), 4)
+	_build_wall_handrail(attic, Vector3(26.80, landing_y + rh_off, wall_rail_z), Vector3(25.60, landing_y + rh_off, wall_rail_z), 2)
+	_build_wall_handrail(attic, Vector3(25.60, landing_y + rh_off, wall_rail_z), Vector3(22.08, attic_y + rh_off, wall_rail_z), 4)
+
+	# Warm brass wall sconce centered above the mid-height rest landing on Cube_011
+	_add_box_no_col(attic, Vector3(0.14, 0.24, 0.025), mat_metal_dark, Vector3(26.20, 3.88, wall_z + 0.015), false)
+	_add_box_no_col(attic, Vector3(0.035, 0.035, 0.14), mat_door_brass, Vector3(26.20, 3.86, wall_z + 0.09), false)
+	_add_box_no_col(attic, Vector3(0.14, 0.18, 0.14), mat_lamp_glow, Vector3(26.20, 3.92, wall_z + 0.18), false)
+	_add_box_no_col(attic, Vector3(0.18, 0.025, 0.18), mat_door_brass, Vector3(26.20, 4.02, wall_z + 0.18), false)
+
 	var stair_light := OmniLight3D.new()
 	stair_light.name = "AtticStairwellLight"
-	stair_light.light_color = Color(0.95, 0.78, 0.52)
-	stair_light.light_energy = 0.42
-	stair_light.omni_range = 7.5
+	stair_light.light_color = Color(0.96, 0.78, 0.50)
+	stair_light.light_energy = 0.52
+	stair_light.omni_range = 8.5
 	stair_light.omni_attenuation = 1.5
 	stair_light.shadow_enabled = false
 	stair_light.distance_fade_enabled = true
 	stair_light.distance_fade_begin = 14.0
 	stair_light.distance_fade_length = 4.0
-	stair_light.position = Vector3(29.5, 4.2, 7.7)
+	stair_light.position = Vector3(26.20, 3.82, 10.35)
 	attic.add_child(stair_light)
 
 	# 3. Walkable Attic Room above the house (X: 1.0..33.0, Z: -3.0..18.0, Floor Y=5.02, Ceiling Y=7.62)
@@ -1650,46 +1690,39 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	# Attic ceiling / underside of roof
 	_add_solid_box(attic, Vector3(32.4, 0.25, 21.4), mat_wood, Vector3(17.0, attic_y + attic_h + 0.125, 7.5))
 
-	# 3b. Full-height Enclosed Upper Stairwell Bulkhead (Y=5.02..7.62)
-	# Prevents jumping into the stair shaft from anywhere in the attic; access is solely via AtticUpperDoor.
-	_add_solid_box(attic, Vector3(6.74, attic_h, 0.16), mat_wall, Vector3(27.25, attic_cy, 9.26))   # South wall
-	_add_solid_box(attic, Vector3(0.16, attic_h, 2.96), mat_wall, Vector3(30.54, attic_cy, 7.70))   # East wall
-	_add_solid_box(attic, Vector3(1.82, attic_h, 0.16), mat_wall, Vector3(29.71, attic_cy, 6.14))   # North-East landing wall
-	_add_solid_box(attic, Vector3(0.16, attic_h, 1.38), mat_wall, Vector3(28.80, attic_cy, 6.91))   # Step-in corner wall
-	_add_solid_box(attic, Vector3(5.16, attic_h, 0.16), mat_wall, Vector3(26.30, attic_cy, 7.68))   # North Flight-2 wall
+	# 3b. Open Attic Stairwell Rim Trim & 3-Sided Dark-Teak Balustrade (X = 22.00..27.60, Z = 10.04..11.42)
+	# West edge (X = 22.00) stays completely open for stepping smoothly onto/off Flight 2.
+	var open_n_z := 10.06
+	var open_s_z := rail_z  # 11.37
+	# Dark-teak fascia apron lining North, South, and East inner faces of the floor slab opening
+	_add_box_no_col(attic, Vector3(5.60, 0.26, 0.04), mat_wood_trim, Vector3(24.80, attic_y - 0.12, 10.055))
+	_add_box_no_col(attic, Vector3(5.60, 0.26, 0.04), mat_wood_trim, Vector3(24.80, attic_y - 0.12, 11.405))
+	_add_box_no_col(attic, Vector3(0.04, 0.26, 1.38), mat_wood_trim, Vector3(27.585, attic_y - 0.12, 10.73))
 
-	# Upper West doorway wall (X=23.80) framing a 1.18m x 2.22m doorway at Z=7.86..9.04
-	_add_solid_box(attic, Vector3(0.16, attic_h, 0.26), mat_wall, Vector3(23.80, attic_cy, 7.73))
-	_add_solid_box(attic, Vector3(0.16, attic_h, 0.30), mat_wall, Vector3(23.80, attic_cy, 9.19))
-	_add_solid_box(attic, Vector3(0.16, attic_h - 2.22, 1.18), mat_wall, Vector3(23.80, attic_y + 2.22 + (attic_h - 2.22) * 0.5, 8.45))
+	# Corner and mid-span carved newel posts around the 3 enclosed sides (SW corner post shared with top of Flight 2)
+	_add_newel_post(attic, Vector3(22.00, attic_y, open_n_z), 1.04)
+	_add_newel_post(attic, Vector3(24.80, attic_y, open_n_z), 1.04)
+	_add_newel_post(attic, Vector3(27.60, attic_y, open_n_z), 1.04)
+	_add_newel_post(attic, Vector3(27.60, attic_y, open_s_z), 1.04)
+	_add_newel_post(attic, Vector3(24.80, attic_y, open_s_z), 1.04)
 
-	# Dark wood doorframe trim around Upper Attic Stair Door (non-overlapping corners)
-	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(23.80, attic_y + 1.1075, 7.83))
-	_add_solid_box(attic, Vector3(0.20, 2.215, 0.06), mat_wood_trim, Vector3(23.80, attic_y + 1.1075, 9.07))
-	_add_solid_box(attic, Vector3(0.20, 0.08, 1.30), mat_wood_trim, Vector3(23.80, attic_y + 2.26, 8.45))
+	# Upper balustrade runs (shoe rail, balusters, handrail)
+	_build_level_balustrade_run(attic, Vector3(22.00, attic_y, open_n_z), Vector3(24.80, attic_y, open_n_z), 15)
+	_build_level_balustrade_run(attic, Vector3(24.80, attic_y, open_n_z), Vector3(27.60, attic_y, open_n_z), 15)
+	_build_level_balustrade_run(attic, Vector3(27.60, attic_y, open_n_z), Vector3(27.60, attic_y, open_s_z), 7)
+	_build_level_balustrade_run(attic, Vector3(27.60, attic_y, open_s_z), Vector3(24.80, attic_y, open_s_z), 15)
+	_build_level_balustrade_run(attic, Vector3(24.80, attic_y, open_s_z), Vector3(22.00, attic_y, open_s_z), 15)
 
-	# Interactable hinged wooden Upper Attic Stair Door (swings -X out into the attic)
-	var upper_door := ATTIC_DOOR_SCRIPT.new()
-	upper_door.name = "AtticUpperDoor"
-	upper_door.position = Vector3(23.80, attic_y, 7.86)
-	attic.add_child(upper_door)
-	upper_door.setup(1.18, 2.22, -1.0, mat_wood_trim, mat_wood, attic_brass, "Attic Stair Door")
-
-	# Dim warm sconce inside the upper landing bulkhead
-	var upper_sconce := OmniLight3D.new()
-	upper_sconce.name = "AtticUpperLandingLight"
-	upper_sconce.light_color = Color(0.95, 0.78, 0.52)
-	upper_sconce.light_energy = 0.38
-	upper_sconce.omni_range = 6.5
-	upper_sconce.omni_attenuation = 1.6
-	upper_sconce.shadow_enabled = false
-	upper_sconce.distance_fade_enabled = true
-	upper_sconce.distance_fade_begin = 14.0
-	upper_sconce.distance_fade_length = 4.0
-	upper_sconce.position = Vector3(24.5, attic_y + 2.20, 8.45)
-	attic.add_child(upper_sconce)
+	# Solid safety colliders (1.25m tall) on North, East, and South edges (West edge stays open!)
+	_add_collider_box(attic, Vector3(5.68, 1.25, 0.10), Vector3(24.80, attic_y + 0.625, open_n_z))
+	_add_collider_box(attic, Vector3(0.10, 1.25, 1.38), Vector3(27.60, attic_y + 0.625, (open_n_z + open_s_z) * 0.5))
+	_add_collider_box(attic, Vector3(5.68, 1.25, 0.10), Vector3(24.80, attic_y + 0.625, open_s_z))
 
 	# 3c. Secondary Emergency Escape Hatch (West Escape Wing -> Room 6 Central Hallway)
+	var attic_brass := StandardMaterial3D.new()
+	attic_brass.albedo_color = Color(0.76, 0.60, 0.24)
+	attic_brass.metallic = 0.78
+	attic_brass.roughness = 0.35
 	var iron_mat := StandardMaterial3D.new()
 	iron_mat.albedo_color = Color(0.16, 0.16, 0.18)
 	iron_mat.metallic = 0.72
@@ -1711,6 +1744,183 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	# 3d. Detailed Attic Furnishings (trusses, partitions, 4 searchable containers, 2 wardrobes, clutter & lighting)
 	var attic_furn := ATTIC_FURNISHINGS_SCRIPT.new()
 	attic_furn.build(attic, mat_wood, mat_wood_trim, mat_wall)
+
+
+func _add_box_no_col(parent: Node3D, size: Vector3, mat: Material, pos: Vector3, cast_shadows: bool = true) -> MeshInstance3D:
+	var mi := _create_box(size, mat, pos)
+	if not cast_shadows:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+func _build_heritage_stair_flight_x(parent: Node3D, start_x: float, end_x: float, start_y: float, end_y: float, n_steps: int, z0: float, z1: float, flare_first: bool) -> void:
+	var dx := end_x - start_x
+	var dy := end_y - start_y
+	var run_len := absf(dx)
+	var step_w := run_len / float(n_steps)
+	var step_h := dy / float(n_steps)
+	var dir_x := 1.0 if dx >= 0.0 else -1.0
+	var base_depth := z1 - z0
+	var base_cz := (z0 + z1) * 0.5
+	var tread_h := 0.042
+
+	for i in range(n_steps):
+		var sx := start_x + dir_x * (float(i) + 0.5) * step_w
+		var top_y := start_y + float(i + 1) * step_h
+		var riser_top := top_y - tread_h
+		# Merged solid plaster riser + under-stair wall down to ground Y=0.0
+		if riser_top > 0.005:
+			_add_box_no_col(parent, Vector3(step_w, riser_top, base_depth), mat_wall, Vector3(sx, riser_top * 0.5, base_cz))
+
+		# Overhanging dark-teak tread slab with forward bullnose nosing toward ascent origin (-dir_x)
+		var extra_fwd := 0.050 if (flare_first and i == 0) else 0.032
+		var extra_south := 0.060 if (flare_first and i == 0) else 0.055
+		var tread_w := step_w + extra_fwd
+		var tread_d := base_depth + extra_south
+		var tread_cx := sx - dir_x * (extra_fwd * 0.5)
+		var tread_cz := z0 + tread_d * 0.5
+		_add_box_no_col(parent, Vector3(tread_w, tread_h, tread_d), mat_wood_trim, Vector3(tread_cx, top_y - tread_h * 0.5, tread_cz))
+
+	# Single smooth angled ramp collider aligned to the step nosing plane (width 1.30m)
+	var ramp_len := sqrt(run_len * run_len + dy * dy)
+	var slope := atan2(dy, run_len)
+	var rot_z := slope if dx >= 0.0 else -slope
+	var ramp_thick := 0.22
+	var normal := Basis(Vector3.BACK, rot_z) * Vector3.UP
+	var mid := Vector3((start_x + end_x) * 0.5, (start_y + end_y) * 0.5, base_cz) - normal * (ramp_thick * 0.5)
+
+	var ramp_body := StaticBody3D.new()
+	ramp_body.position = mid
+	ramp_body.rotation.z = rot_z
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(ramp_len, ramp_thick, 1.30)
+	cs.shape = bs
+	ramp_body.add_child(cs)
+	parent.add_child(ramp_body)
+
+
+func _build_under_stair_cupboard_door(parent: Node3D, cx: float, wall_z: float, floor_y: float) -> void:
+	var leaf_w := 0.94
+	var leaf_h := 1.97
+	var jamb_w := 0.08
+	var header_h := 0.09
+	var frame_d := 0.055
+	var frame_cz := wall_z + frame_d * 0.5 - 0.005
+
+	# Mitered dark-teak doorframe casing projecting from plaster under-stair wall
+	_add_box_no_col(parent, Vector3(jamb_w, leaf_h, frame_d), mat_wood_trim, Vector3(cx - leaf_w * 0.5 - jamb_w * 0.5, floor_y + leaf_h * 0.5, frame_cz), false)
+	_add_box_no_col(parent, Vector3(jamb_w, leaf_h, frame_d), mat_wood_trim, Vector3(cx + leaf_w * 0.5 + jamb_w * 0.5, floor_y + leaf_h * 0.5, frame_cz), false)
+	_add_box_no_col(parent, Vector3(leaf_w + jamb_w * 2.0 + 0.03, header_h, frame_d + 0.01), mat_wood_trim, Vector3(cx, floor_y + leaf_h + header_h * 0.5, frame_cz + 0.005), false)
+
+	# Recessed wooden cupboard door leaf
+	var leaf_cz := wall_z + 0.015
+	_add_box_no_col(parent, Vector3(leaf_w, leaf_h, 0.03), mat_wood, Vector3(cx, floor_y + leaf_h * 0.5, leaf_cz), false)
+
+	# Upper and lower recessed dark-teak panel molding frames
+	for panel_spec in [
+		{"cy": floor_y + 1.40, "h": 0.72},
+		{"cy": floor_y + 0.52, "h": 0.68},
+	]:
+		var pcy: float = panel_spec["cy"]
+		var ph: float = panel_spec["h"]
+		var pw := 0.64
+		var rail := 0.035
+		var mz := wall_z + 0.036
+		_add_box_no_col(parent, Vector3(pw, rail, 0.016), mat_wood_trim, Vector3(cx, pcy + ph * 0.5 - rail * 0.5, mz), false)
+		_add_box_no_col(parent, Vector3(pw, rail, 0.016), mat_wood_trim, Vector3(cx, pcy - ph * 0.5 + rail * 0.5, mz), false)
+		_add_box_no_col(parent, Vector3(rail, ph - rail * 2.0, 0.016), mat_wood_trim, Vector3(cx - pw * 0.5 + rail * 0.5, pcy, mz), false)
+		_add_box_no_col(parent, Vector3(rail, ph - rail * 2.0, 0.016), mat_wood_trim, Vector3(cx + pw * 0.5 - rail * 0.5, pcy, mz), false)
+
+	# Brass escutcheon plate, doorknob, and two barrel hinges
+	_add_box_no_col(parent, Vector3(0.036, 0.13, 0.012), mat_door_brass, Vector3(cx + 0.38, floor_y + 0.96, wall_z + 0.036), false)
+	_add_box_no_col(parent, Vector3(0.048, 0.048, 0.055), mat_door_brass, Vector3(cx + 0.38, floor_y + 0.96, wall_z + 0.068), false)
+	for hy in [floor_y + 0.44, floor_y + 1.64]:
+		_add_box_no_col(parent, Vector3(0.022, 0.095, 0.022), mat_door_brass, Vector3(cx - leaf_w * 0.5 + 0.01, hy, wall_z + 0.042), false)
+
+
+func _add_newel_post(parent: Node3D, base_pos: Vector3, height: float) -> void:
+	# Square dark-teak shaft
+	_add_box_no_col(parent, Vector3(0.11, height, 0.11), mat_wood_trim, base_pos + Vector3(0.0, height * 0.5, 0.0))
+	# Wider base plinth collar
+	_add_box_no_col(parent, Vector3(0.145, 0.14, 0.145), mat_wood_trim, base_pos + Vector3(0.0, 0.07, 0.0), false)
+	# Neck molding ring
+	_add_box_no_col(parent, Vector3(0.13, 0.035, 0.13), mat_wood_trim, base_pos + Vector3(0.0, height - 0.08, 0.0), false)
+	# Tiered stepped cap
+	_add_box_no_col(parent, Vector3(0.14, 0.035, 0.14), mat_wood_trim, base_pos + Vector3(0.0, height + 0.0175, 0.0), false)
+	_add_box_no_col(parent, Vector3(0.095, 0.030, 0.095), mat_wood_trim, base_pos + Vector3(0.0, height + 0.050, 0.0), false)
+
+
+func _build_sloped_railing_segment(parent: Node3D, start_top: Vector3, end_top: Vector3, n_balusters: int, bot_clearance: float) -> void:
+	var diff := end_top - start_top
+	var run_len := absf(diff.x)
+	var dy := diff.y
+	var seg_len := sqrt(run_len * run_len + dy * dy)
+	var ang := -atan2(dy, run_len) if diff.x < 0.0 else atan2(dy, run_len)
+	var rail := _create_box(Vector3(seg_len + 0.04, 0.055, 0.065), mat_wood_trim, (start_top + end_top) * 0.5)
+	rail.rotation.z = ang
+	parent.add_child(rail)
+
+	for i in range(n_balusters):
+		var t := float(i + 1) / float(n_balusters + 1)
+		var pt := start_top.lerp(end_top, t)
+		var bal_h := 0.92 - bot_clearance
+		var bal := _create_box(Vector3(0.036, bal_h, 0.036), mat_wood_trim, Vector3(pt.x, pt.y - 0.025 - bal_h * 0.5, pt.z))
+		bal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(bal)
+
+
+func _add_sloped_rail_collider(parent: Node3D, start_floor: Vector3, end_floor: Vector3, height: float) -> void:
+	var diff := end_floor - start_floor
+	var run_len := absf(diff.x)
+	var seg_len := sqrt(run_len * run_len + diff.y * diff.y)
+	var ang := -atan2(diff.y, run_len) if diff.x < 0.0 else atan2(diff.y, run_len)
+	var mid := (start_floor + end_floor) * 0.5 + Vector3(0.0, height * 0.5, 0.0)
+	var body := StaticBody3D.new()
+	body.position = mid
+	body.rotation.z = ang
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(seg_len, height, 0.08)
+	cs.shape = bs
+	body.add_child(cs)
+	parent.add_child(body)
+
+
+func _build_wall_handrail(parent: Node3D, start_pos: Vector3, end_pos: Vector3, n_brackets: int) -> void:
+	var diff := end_pos - start_pos
+	var run_len := absf(diff.x)
+	var seg_len := sqrt(run_len * run_len + diff.y * diff.y)
+	var ang := -atan2(diff.y, run_len) if diff.x < 0.0 else atan2(diff.y, run_len)
+	var rail := _create_box(Vector3(seg_len + 0.04, 0.048, 0.052), mat_wood_trim, (start_pos + end_pos) * 0.5)
+	rail.rotation.z = ang
+	rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(rail)
+	for i in range(n_brackets):
+		var t := float(i + 1) / float(n_brackets + 1) if n_brackets > 1 else 0.5
+		var pt := start_pos.lerp(end_pos, t)
+		_add_box_no_col(parent, Vector3(0.032, 0.055, 0.08), mat_metal_dark, Vector3(pt.x, pt.y - 0.035, pt.z - 0.045), false)
+
+
+func _build_level_balustrade_run(parent: Node3D, p0: Vector3, p1: Vector3, n_balusters: int) -> void:
+	var diff := p1 - p0
+	var length := diff.length()
+	var mid := (p0 + p1) * 0.5
+	var yaw := atan2(diff.z, diff.x)
+	# Bottom shoe rail & top handrail
+	var shoe := _create_box(Vector3(length, 0.05, 0.065), mat_wood_trim, Vector3(mid.x, mid.y + 0.025, mid.z))
+	shoe.rotation.y = -yaw
+	shoe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(shoe)
+	var hand := _create_box(Vector3(length, 0.055, 0.065), mat_wood_trim, Vector3(mid.x, mid.y + 0.96, mid.z))
+	hand.rotation.y = -yaw
+	parent.add_child(hand)
+	# Vertical balusters
+	for i in range(n_balusters):
+		var t := float(i + 1) / float(n_balusters + 1)
+		var pt := p0.lerp(p1, t)
+		_add_box_no_col(parent, Vector3(0.036, 0.89, 0.036), mat_wood_trim, Vector3(pt.x, pt.y + 0.49, pt.z), false)
 
 
 func _build_foliage(parent: Node3D) -> void:
@@ -3074,17 +3284,15 @@ func _build_occlusion_cullers(main_node: Node3D) -> void:
 		wall_occ.occluder = ao
 		occ_root.add_child(wall_occ)
 
-	# 9 solid attic ceiling/floor slabs (inset 0.02m so Escape Hatch & stairwell shafts stay clear)
+	# 7 solid attic ceiling/floor slabs (inset 0.02m so Escape Hatch & stairwell shafts stay clear)
 	var attic_slabs := [
 		[Vector2(-11.00, 7.40),  Vector2(-13.00, 25.00)],
 		[Vector2(7.40,   8.80),  Vector2(-13.00, 9.40)],
 		[Vector2(7.40,   8.80),  Vector2(10.80,  25.00)],
-		[Vector2(8.80,   24.80), Vector2(-13.00, 25.00)],
-		[Vector2(24.80,  28.80), Vector2(-13.00, 7.70)],
-		[Vector2(24.80,  28.80), Vector2(9.20,   25.00)],
-		[Vector2(28.80,  30.50), Vector2(-13.00, 6.20)],
-		[Vector2(28.80,  30.50), Vector2(9.20,   25.00)],
-		[Vector2(30.50,  41.00), Vector2(-13.00, 25.00)],
+		[Vector2(8.80,   22.00), Vector2(-13.00, 25.00)],
+		[Vector2(22.00,  27.60), Vector2(-13.00, 10.04)],
+		[Vector2(22.00,  27.60), Vector2(11.42,  25.00)],
+		[Vector2(27.60,  41.00), Vector2(-13.00, 25.00)],
 	]
 	for si in range(attic_slabs.size()):
 		var sl: Array = attic_slabs[si]
@@ -3099,6 +3307,9 @@ func _build_occlusion_cullers(main_node: Node3D) -> void:
 	_add_box_occluder(occ_root, "CellarSlabOcc_0", Vector3(7.24, 0.22, 9.60), Vector3(5.8175, -0.57, 14.20))
 	_add_box_occluder(occ_root, "CellarSlabOcc_1", Vector3(5.12, 0.22, 3.44), Vector3(12.0425, -0.57, 11.1175))
 	_add_box_occluder(occ_root, "CellarSlabOcc_2", Vector3(5.12, 0.22, 3.64), Vector3(12.0425, -0.57, 17.1825))
+
+	# Full-height backing wall occluder sealing the Cube_011 stairwell span
+	_add_box_occluder(occ_root, "StairBackingWallOcc", Vector3(7.50, 3.40, 0.50), Vector3(25.78, 3.02, 9.73))
 
 
 func _tune_furniture_lights(main_node: Node3D) -> void:

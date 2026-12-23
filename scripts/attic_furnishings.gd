@@ -556,10 +556,11 @@ func _build_leaning_portrait(parent: Node3D, pos: Vector3, rot_deg: float, w: fl
 
 
 func _build_floor_runners() -> void:
-	# Thin visual-only faded woven runners guiding eyes from Upper Stair Door -> Center Table -> Escape Hatch
-	# (stopped cleanly north of the hatch curb at Z=9.32 so the opening stays unobstructed when open)
+	# Thin visual-only faded woven runners guiding eyes from Top of Stairs (X=22.0, Z=10.72) -> Archway -> Center Table -> Escape Hatch
+	# (stopped cleanly clear of top stair nosing X=22.0 and north of hatch curb Z=9.32)
 	var g := _make_group("FloorRunners")
-	_add_box(g, Vector3(4.2, 0.008, 1.35), mat_runner, Vector3(21.4, FLOOR_Y + 0.008, 8.45))
+	_add_box(g, Vector3(3.4, 0.008, 1.25), mat_runner, Vector3(20.1, FLOOR_Y + 0.008, 10.72))
+	_add_box(g, Vector3(1.30, 0.008, 3.0), mat_runner, Vector3(17.9, FLOOR_Y + 0.008, 9.35))
 	_add_box(g, Vector3(6.2, 0.008, 1.30), mat_runner, Vector3(13.2, FLOOR_Y + 0.008, 8.45))
 	_add_box(g, Vector3(2.0, 0.008, 1.52), mat_runner, Vector3(8.1, FLOOR_Y + 0.008, 8.56))
 
@@ -567,7 +568,7 @@ func _build_floor_runners() -> void:
 func _build_hanging_lights() -> void:
 	var g := _make_group("AtticLights")
 	var specs := [
-		{"name": "AtticBulb_East", "pos": Vector2(21.4, 8.45), "energy": 0.50, "range": 10.5},
+		{"name": "AtticBulb_East", "pos": Vector2(21.2, 10.72), "energy": 0.50, "range": 10.5},
 		{"name": "AtticBulb_Center", "pos": Vector2(15.5, 6.50), "energy": 0.48, "range": 11.0},
 		{"name": "AtticBulb_WestHatch", "pos": Vector2(8.10, 10.10), "energy": 0.48, "range": 10.5},
 	]
