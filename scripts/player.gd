@@ -157,7 +157,10 @@ var _lockpick_fp_tool_l: Node3D = null
 const DOOR_REACH_DURATION: float = 0.30
 var _door_reach_timer: float = 0.0
 var _door_reach_rattle: bool = false
+const SAFE_KEYPAD_UI_SCRIPT := preload("res://scripts/safe_keypad_ui.gd")
 var is_tooltip_open: bool = false
+var is_ui_overlay_open: bool = false
+var _safe_keypad_ui: Node = null
 var _tooltip_layer: CanvasLayer = null
 var _queued_tooltip_pages: Array[Dictionary] = []
 const TOOLTIP_DISMISS_GRACE_MSEC: int = 700
@@ -232,6 +235,7 @@ const ITEM_DISPLAY_NAMES := {
 	"air_gun": "Air Gun",
 	"car_key": "Car Key",
 	"well_crank": "Well Crank",
+	"easter_egg_keyring": "Estate Keyring (3 Keys)",
 }
 # Items that can be used directly on self while held (shows mobile USE button;
 # world-target items like keys are NOT listed here and instead unlock via door interact).
@@ -1477,6 +1481,29 @@ func set_lockpicking(active: bool, target_pos: Vector3 = Vector3.ZERO, stand_pos
 func show_hint_notice(msg: String) -> void:
 	_hud().show_hint_notice(msg)
 
+
+func _ensure_safe_keypad_ui() -> Node:
+	if _safe_keypad_ui == null or not is_instance_valid(_safe_keypad_ui):
+		_safe_keypad_ui = SAFE_KEYPAD_UI_SCRIPT.new()
+		_safe_keypad_ui.name = "SafeKeypadUI"
+		add_child(_safe_keypad_ui)
+		_safe_keypad_ui.setup(self)
+	return _safe_keypad_ui
+
+
+func open_safe_keypad(safe_node: Node) -> void:
+	if not is_multiplayer_authority():
+		return
+	var ui := _ensure_safe_keypad_ui()
+	ui.open_keypad(safe_node)
+
+
+func open_lore_note(title: String, body: String) -> void:
+	if not is_multiplayer_authority():
+		return
+	var ui := _ensure_safe_keypad_ui()
+	ui.open_lore_note(title, body)
+
 func _get_net_mgr() -> Node:
 	if _net_mgr == null or not is_instance_valid(_net_mgr):
 		_net_mgr = get_node_or_null("/root/NetworkManager")
@@ -1775,6 +1802,10 @@ func _input(event: InputEvent) -> void:
 
 	# Toggle in-game options menu / mouse cursor capture (Escape key / Android Back)
 	if event.is_action_pressed("ui_cancel"):
+		if is_ui_overlay_open and _safe_keypad_ui and is_instance_valid(_safe_keypad_ui):
+			_safe_keypad_ui.close_overlay()
+			get_viewport().set_input_as_handled()
+			return
 		if mobile_controls and mobile_controls.has_method("toggle_options_modal"):
 			mobile_controls.toggle_options_modal()
 			get_viewport().set_input_as_handled()
@@ -1786,7 +1817,9 @@ func _input(event: InputEvent) -> void:
 				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			return
 
-	# Block gameplay controls while in-game options menu is open or during intro cutscene
+	# Block gameplay controls while in-game options menu, keypad/lore overlay, or intro cutscene is open
+	if is_ui_overlay_open:
+		return
 	if mobile_controls and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open():
 		return
 	if is_in_cutscene:
@@ -2119,7 +2152,7 @@ func set_drop_available(available: bool) -> void:
 
 
 func apply_touch_look(relative: Vector2) -> void:
-	if not is_multiplayer_authority() or is_in_cutscene or wake_state != WakeState.AWAKE or is_lockpicking or is_tooltip_open:
+	if not is_multiplayer_authority() or is_in_cutscene or wake_state != WakeState.AWAKE or is_lockpicking or is_tooltip_open or is_ui_overlay_open:
 		return
 	if life_state == LifeState.DOWNED:
 		if _mindscape and is_instance_valid(_mindscape):
@@ -2248,7 +2281,7 @@ func _physics_process(delta: float) -> void:
 	_process_flashlight_power(delta)
 	_update_manual_wardrobe_state(delta)
 	
-	var is_paused: bool = is_lockpicking or is_tooltip_open or (mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open())
+	var is_paused: bool = is_lockpicking or is_tooltip_open or is_ui_overlay_open or (mobile_controls != null and mobile_controls.has_method("is_menu_open") and mobile_controls.is_menu_open())
 
 	# Hand-crank flashlight 3-stage progression + Battery High-Beam Overdrive hold + Lantern preview
 	if Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED or is_paused or _is_mobile_profile():

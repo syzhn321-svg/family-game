@@ -48,6 +48,8 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 			item = build_car_key()
 		"well_crank":
 			item = build_well_crank()
+		"easter_egg_keyring":
+			item = build_easter_egg_keyring()
 		"crank":
 			item = build_crank_flashlight(is_fp)
 		"uv":
@@ -60,7 +62,7 @@ static func create_item(mode: String, is_fp: bool = false, is_active: bool = fal
 			# "normal" and default
 			item = build_normal_flashlight(is_fp)
 	if item and is_fp:
-		if lower_mode in ["key_grille_living", "key_grille_guest", "key_grille_porch", "key_grille_garage", "key_grille_kitchen", "key_front_gate", "key_back_gate", "bolt_cutter", "crowbar", "gate_fuse", "spark_plug", "air_gun", "car_key", "well_crank"]:
+		if lower_mode in ["key_grille_living", "key_grille_guest", "key_grille_porch", "key_grille_garage", "key_grille_kitchen", "key_front_gate", "key_back_gate", "bolt_cutter", "crowbar", "gate_fuse", "spark_plug", "air_gun", "car_key", "well_crank", "easter_egg_keyring"]:
 			item.scale = Vector3(1.12, 1.12, 1.12)
 			item.position = Vector3(0.0, -0.02, -0.03)
 		elif lower_mode in ["car_battery", "petrol_can"]:
@@ -1617,3 +1619,69 @@ static func _create_tube_path(points: Array[Vector3], radius: float, mat: Materi
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+
+static func build_easter_egg_keyring() -> Node3D:
+	## Single-mesh brass split-ring carrying 3 distinct colored keys (Barn, Secret Cellar, Supply Case).
+	var root := Node3D.new()
+	root.name = "EstateKeyring"
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var append_b := func(sz: Vector3, ctr: Vector3, col: Color) -> void:
+		var hx := sz.x * 0.5
+		var hy := sz.y * 0.5
+		var hz := sz.z * 0.5
+		var faces := [
+			[Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3(0, 0, 1)],
+			[Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(0, 0, -1)],
+			[Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(1, 0, 0)],
+			[Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(-1, 0, 0)],
+			[Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz), Vector3(0, 1, 0)],
+			[Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz), Vector3(0, -1, 0)],
+		]
+		for f in faces:
+			st.set_color(col)
+			st.set_normal(f[4])
+			st.add_vertex(ctr + f[0])
+			st.add_vertex(ctr + f[1])
+			st.add_vertex(ctr + f[2])
+			st.add_vertex(ctr + f[0])
+			st.add_vertex(ctr + f[2])
+			st.add_vertex(ctr + f[3])
+
+	# Octagonal brass split-ring
+	var c_ring := Color(0.84, 0.68, 0.28)
+	for i in range(8):
+		var a0 := float(i) / 8.0 * TAU
+		var px := cos(a0) * 0.030
+		var py := sin(a0) * 0.030
+		append_b.call(Vector3(0.016, 0.010, 0.010), Vector3(px, py, 0.0), c_ring)
+
+	# 3 compact hanging keys (bow + shaft + teeth)
+	var key_specs := [
+		{"col": Color(0.56, 0.36, 0.18), "x": -0.026, "y": -0.056}, # Barn key
+		{"col": Color(0.24, 0.26, 0.30), "x": 0.0,    "y": -0.068}, # Secret cellar key
+		{"col": Color(0.86, 0.72, 0.30), "x": 0.026,  "y": -0.054}, # Supply case key
+	]
+	for ks in key_specs:
+		var kc: Color = ks["col"]
+		var kx: float = float(ks["x"])
+		var ky: float = float(ks["y"])
+		append_b.call(Vector3(0.024, 0.022, 0.008), Vector3(kx, ky + 0.020, 0.0), kc)
+		append_b.call(Vector3(0.009, 0.062, 0.007), Vector3(kx, ky - 0.018, 0.0), kc)
+		append_b.call(Vector3(0.018, 0.008, 0.007), Vector3(kx + 0.009, ky - 0.036, 0.0), kc)
+		append_b.call(Vector3(0.014, 0.008, 0.007), Vector3(kx + 0.007, ky - 0.022, 0.0), kc)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "KeyringMesh"
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.metallic = 0.78
+	mat.roughness = 0.30
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	return root

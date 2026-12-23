@@ -14,6 +14,12 @@ const FLOOR_TILE_1FT_SCALE: float = 1.0 / (4.0 * 0.3048) # 4x4 grid of exact 1-f
 const HOUSE_DECORATIONS_SCRIPT := preload("res://scripts/house_decorations.gd")
 const CELLAR_DOOR_SCRIPT := preload("res://scripts/cellar_door.gd")
 const ATTIC_ESCAPE_HATCH_SCRIPT := preload("res://scripts/attic_escape_hatch.gd")
+const UNDER_STAIR_SAFE_SCRIPT := preload("res://scripts/under_stair_safe.gd")
+const UV_SAFE_CLUES_SCRIPT := preload("res://scripts/uv_safe_clues.gd")
+const UNDER_STAIR_SUPPLY_CASE_SCRIPT := preload("res://scripts/under_stair_supply_case.gd")
+const BARN_DORPER_SHEEP_SCRIPT := preload("res://scripts/barn_dorper_sheep.gd")
+const LORE_NOTE_PROP_SCRIPT := preload("res://scripts/lore_note_prop.gd")
+const HANGING_CABINET_DOORS_SCRIPT := preload("res://scripts/hanging_cabinet_doors.gd")
 const ATTIC_FURNISHINGS_SCRIPT := preload("res://scripts/attic_furnishings.gd")
 const HOUSE_DOOR_SCRIPT := preload("res://scripts/house_door.gd")
 const TUNNEL_HATCH_SCRIPT := preload("res://scripts/tunnel_hatch.gd")
@@ -1458,10 +1464,30 @@ func _build_basement_cellar(parent: Node3D) -> void:
 	_add_solid_box(cellar, Vector3(5.165, 0.30, 3.685), mat_cellar_wall, Vector3(12.0425, ceil_y + 0.15, 17.1825))
 
 	# Outer Molded Concrete Cellar Walls (non-overlapping corners)
-	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.35), mat_cellar_wall, Vector3(2.0, wall_cy, 14.2))
+	# West wall (X = 2.0) is split around the locked Secret Cellar Room doorway (Z = 13.55..14.85, Y = -3.20..-0.96)
+	_add_solid_box(cellar, Vector3(0.35, wall_h, 4.525), mat_cellar_wall, Vector3(2.0, wall_cy, 11.2875))
+	_add_solid_box(cellar, Vector3(0.35, wall_h, 4.525), mat_cellar_wall, Vector3(2.0, wall_cy, 17.1125))
+	_add_solid_box(cellar, Vector3(0.35, 0.24,   1.30),  mat_cellar_wall, Vector3(2.0, ceil_y - 0.12, 14.20))
 	_add_solid_box(cellar, Vector3(0.35, wall_h, 10.35), mat_cellar_wall, Vector3(14.8, wall_cy, 14.2))
 	_add_solid_box(cellar, Vector3(12.45, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 9.2))
 	_add_solid_box(cellar, Vector3(12.45, wall_h, 0.35), mat_cellar_wall, Vector3(8.4, wall_cy, 19.2))
+
+	# Locked Secret Cellar Doorway Casing & Door (opposite cellar stairs)
+	var sc_jamb_w := 0.06
+	_add_solid_box(cellar, Vector3(0.38, 2.24, sc_jamb_w), mat_wood_trim, Vector3(2.0, floor_y + 1.12, 13.58))
+	_add_solid_box(cellar, Vector3(0.38, 2.24, sc_jamb_w), mat_wood_trim, Vector3(2.0, floor_y + 1.12, 14.82))
+	_add_solid_box(cellar, Vector3(0.38, 0.07, 1.30), mat_wood_trim, Vector3(2.0, floor_y + 2.205, 14.20))
+
+	var secret_door = HOUSE_DOOR_SCRIPT.new()
+	secret_door.name = "SecretCellarDoor"
+	secret_door.position = Vector3(2.0, floor_y, 13.61)
+	secret_door.rotation.y = -PI * 0.5
+	cellar.add_child(secret_door)
+	secret_door.setup_wood_swing(1.18, 2.17, -1.0, "Secret Cellar Door", mat_door_wood_ext, mat_door_trim, mat_door_brass, true)
+	secret_door.configure_lock("easter_egg_keyring", "Estate Keyring", false)
+
+	# Forbidden Ancestral Ritual Chamber (Bilik Rahsia: X = -3.60..2.00, Z = 11.20..17.20)
+	_build_secret_cellar_chamber(cellar, floor_y, ceil_y, wall_h)
 
 	# Basement Stairs: smooth walkable ramp (32.6 deg) descending East (X=14.6, Y=0.0) -> West (X=9.6, Y=-3.20)
 	_build_stair_flight_x(cellar, Vector3(9.6, floor_y, 14.1), Vector3(14.6, 0.0, 14.1), 2.18, 16, mat_cellar_wall)
@@ -1582,22 +1608,30 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	var rail_z := 11.37
 	var wall_rail_z := wall_z + 0.085
 
-	# Flight 1 & Flight 2 visual steps + smooth walkable ramp colliders
-	_build_heritage_stair_flight_x(attic, 30.40, 26.80, 0.0, landing_y, 12, stair_back_z, riser_z1, true)
-	_build_heritage_stair_flight_x(attic, 25.60, 22.00, landing_y, attic_y, 12, stair_back_z, riser_z1, false)
+	# Flight 1 (solid masonry forms East wall of storeroom) & Flight 2 (hollow walkable storeroom below!)
+	_build_heritage_stair_flight_x(attic, 30.40, 26.80, 0.0, landing_y, 12, stair_back_z, riser_z1, true, false)
+	_build_heritage_stair_flight_x(attic, 25.60, 22.00, landing_y, attic_y, 12, stair_back_z, riser_z1, false, true)
 
-	# Mid-Landing dark-teak decking over solid plastered masonry base
-	_add_box_no_col(attic, Vector3(1.20, landing_y - 0.05, riser_depth), mat_wall, Vector3(26.20, (landing_y - 0.05) * 0.5, riser_cz))
+	# Sloped white-plaster soffit ceiling sealing the underside of hollow Flight 2
+	var f2_run := 3.60
+	var f2_rise := attic_y - landing_y
+	var f2_len := sqrt(f2_run * f2_run + f2_rise * f2_rise)
+	var f2_ang := -atan2(f2_rise, f2_run)
+	var f2_nrm := Basis(Vector3.BACK, f2_ang) * Vector3.UP
+	var soffit_2 := _create_box(Vector3(f2_len + 0.18, 0.16, riser_depth + 0.02), mat_wall, Vector3(23.80, landing_y + f2_rise * 0.5, riser_cz) - f2_nrm * 0.27)
+	soffit_2.rotation.z = f2_ang
+	attic.add_child(soffit_2)
+
+	# Mid-Landing dark-teak decking over horizontal plastered ceiling slab (clear headroom below = 2.29m)
+	_add_box_no_col(attic, Vector3(1.20, 0.17, riser_depth), mat_wall, Vector3(26.20, 2.375, riser_cz))
 	_add_box_no_col(attic, Vector3(1.20, 0.05, 1.37), mat_wood_trim, Vector3(26.20, landing_y - 0.025, wall_z + 0.685))
-	# Mid-landing solid box collider (doubles as floor collider)
-	_add_collider_box(attic, Vector3(1.20, landing_y, 1.34), Vector3(26.20, landing_y * 0.5, wall_z + 0.67))
+	# Mid-landing horizontal floor/ceiling slab collider (leaves X=25.60..26.80, Y=0.0..2.29 walkable!)
+	_add_collider_box(attic, Vector3(1.20, 0.22, 1.34), Vector3(26.20, landing_y - 0.11, wall_z + 0.67))
 
-	# Recessed solid under-stair box colliders (kept strictly below each ramp surface so capsule never snags)
+	# Flight 1 solid under-stair colliders (East side of storeroom; X=26.80 becomes East storeroom wall)
 	_add_collider_box(attic, Vector3(1.40, 1.40, 1.32), Vector3(27.50, 0.70, wall_z + 0.66))   # Flight 1 upper-half (ramp >= 1.53m at X=28.20)
 	_add_collider_box(attic, Vector3(1.30, 0.54, 1.32), Vector3(28.85, 0.27, wall_z + 0.66))   # Flight 1 lower-mid (ramp >= 0.63m at X=29.50)
-	_add_collider_box(attic, Vector3(3.60, 2.46, 1.32), Vector3(23.80, 1.23, wall_z + 0.66))   # Flight 2 lower solid base
-	_add_collider_box(attic, Vector3(2.00, 1.04, 1.32), Vector3(23.00, 2.98, wall_z + 0.66))   # Flight 2 upper-mid (ramp >= 3.63m at X=24.00)
-	_add_collider_box(attic, Vector3(0.80, 0.85, 1.32), Vector3(22.40, 3.925, wall_z + 0.66))  # Flight 2 top (ramp >= 4.46m at X=22.80)
+	_add_collider_box(attic, Vector3(0.10, 2.32, 1.32), Vector3(26.85, 1.16, wall_z + 0.66))   # East storeroom interior wall closure
 
 	# West end closure wall beneath ceiling slab (X = 22.00, Y = 0.00..4.78) + corner trim & ceiling cornice
 	var west_h := attic_y - 0.24  # 4.78m
@@ -1605,12 +1639,22 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	_add_box_no_col(attic, Vector3(0.05, west_h, 0.05), mat_wood_trim, Vector3(21.985, west_h * 0.5, 11.37), false)
 	_add_box_no_col(attic, Vector3(0.06, 0.08, 1.40), mat_wood_trim, Vector3(21.98, west_h - 0.04, wall_z + 0.70), false)
 
-	# Continuous dark-teak floor baseboard along South under-stair wall & West end
-	_add_box_no_col(attic, Vector3(8.38, 0.14, 0.035), mat_wood_trim, Vector3(26.19, 0.07, 11.378), false)
+	# Hollow Storeroom South enclosing wall (Z=11.27..11.355) framed around walk-in doorway X=22.90..23.90, Y=0.0..2.02
+	var sw_t := 0.085
+	var sw_cz := 11.3125
+	_add_solid_box(attic, Vector3(0.90, 4.18, sw_t), mat_wall, Vector3(22.45, 2.09, sw_cz))     # West pier (X=22.00..22.90)
+	_add_solid_box(attic, Vector3(1.00, 1.56, sw_t), mat_wall, Vector3(23.40, 2.80, sw_cz))     # Door header (Y=2.02..3.58)
+	_add_solid_box(attic, Vector3(0.85, 3.06, sw_t), mat_wall, Vector3(24.325, 1.53, sw_cz))    # East segment A (X=23.90..24.75)
+	_add_solid_box(attic, Vector3(0.85, 2.48, sw_t), mat_wall, Vector3(25.175, 1.24, sw_cz))    # East segment B (X=24.75..25.60)
+	_add_solid_box(attic, Vector3(1.20, 2.29, sw_t), mat_wall, Vector3(26.20, 1.145, sw_cz))    # Under Mid-Landing (X=25.60..26.80)
+
+	# Continuous dark-teak floor baseboard along South wall (split cleanly at doorway X=22.90..23.90) & West end
+	_add_box_no_col(attic, Vector3(0.90, 0.14, 0.035), mat_wood_trim, Vector3(22.45, 0.07, 11.378), false)
+	_add_box_no_col(attic, Vector3(6.48, 0.14, 0.035), mat_wood_trim, Vector3(27.14, 0.07, 11.378), false)
 	_add_box_no_col(attic, Vector3(0.035, 0.14, 1.36), mat_wood_trim, Vector3(21.958, 0.07, wall_z + 0.68), false)
 
-	# Decorative Malaysian "Stor Bawah Tangga" cupboard door on South under-stair wall (X = 22.85..23.95)
-	_build_under_stair_cupboard_door(attic, 23.40, 11.36, 0.015)
+	# Real Walk-In Storeroom Door (StorBawahTanggaDoor, swings outward +Z into corridor)
+	_build_storeroom_door_and_interior(attic, parent, wall_z)
 
 	# Outer dark-teak sloped stringer fascia (Z = 11.355..11.395, proud of plaster wall Z=11.355)
 	var f_run := 3.60
@@ -1754,7 +1798,7 @@ func _add_box_no_col(parent: Node3D, size: Vector3, mat: Material, pos: Vector3,
 	return mi
 
 
-func _build_heritage_stair_flight_x(parent: Node3D, start_x: float, end_x: float, start_y: float, end_y: float, n_steps: int, z0: float, z1: float, flare_first: bool) -> void:
+func _build_heritage_stair_flight_x(parent: Node3D, start_x: float, end_x: float, start_y: float, end_y: float, n_steps: int, z0: float, z1: float, flare_first: bool, hollow_under: bool = false) -> void:
 	var dx := end_x - start_x
 	var dy := end_y - start_y
 	var run_len := absf(dx)
@@ -1769,8 +1813,12 @@ func _build_heritage_stair_flight_x(parent: Node3D, start_x: float, end_x: float
 		var sx := start_x + dir_x * (float(i) + 0.5) * step_w
 		var top_y := start_y + float(i + 1) * step_h
 		var riser_top := top_y - tread_h
-		# Merged solid plaster riser + under-stair wall down to ground Y=0.0
-		if riser_top > 0.005:
+		if hollow_under:
+			var r_h := step_h - tread_h
+			if r_h > 0.005:
+				_add_box_no_col(parent, Vector3(step_w, r_h, base_depth), mat_wall, Vector3(sx, riser_top - r_h * 0.5, base_cz), false)
+		elif riser_top > 0.005:
+			# Merged solid plaster riser + under-stair wall down to ground Y=0.0
 			_add_box_no_col(parent, Vector3(step_w, riser_top, base_depth), mat_wall, Vector3(sx, riser_top * 0.5, base_cz))
 
 		# Overhanging dark-teak tread slab with forward bullnose nosing toward ascent origin (-dir_x)
@@ -1801,43 +1849,165 @@ func _build_heritage_stair_flight_x(parent: Node3D, start_x: float, end_x: float
 	parent.add_child(ramp_body)
 
 
-func _build_under_stair_cupboard_door(parent: Node3D, cx: float, wall_z: float, floor_y: float) -> void:
-	var leaf_w := 0.94
-	var leaf_h := 1.97
-	var jamb_w := 0.08
-	var header_h := 0.09
-	var frame_d := 0.055
-	var frame_cz := wall_z + frame_d * 0.5 - 0.005
+func _build_storeroom_door_and_interior(attic: Node3D, main_node: Node3D, wall_z: float) -> void:
+	var floor_y := 0.015
+	# Dark-teak doorframe casing around X = 22.90..23.90, Y = 0.015..2.02
+	var jamb_w := 0.05
+	var header_h := 0.06
+	var frame_d := 0.14
+	var frame_cz := 11.335
+	_add_box_no_col(attic, Vector3(jamb_w, 2.005, frame_d), mat_wood_trim, Vector3(22.925, floor_y + 1.0025, frame_cz), false)
+	_add_box_no_col(attic, Vector3(jamb_w, 2.005, frame_d), mat_wood_trim, Vector3(23.875, floor_y + 1.0025, frame_cz), false)
+	_add_box_no_col(attic, Vector3(1.04, header_h, frame_d + 0.02), mat_wood_trim, Vector3(23.40, floor_y + 2.005 + header_h * 0.5, frame_cz), false)
 
-	# Mitered dark-teak doorframe casing projecting from plaster under-stair wall
-	_add_box_no_col(parent, Vector3(jamb_w, leaf_h, frame_d), mat_wood_trim, Vector3(cx - leaf_w * 0.5 - jamb_w * 0.5, floor_y + leaf_h * 0.5, frame_cz), false)
-	_add_box_no_col(parent, Vector3(jamb_w, leaf_h, frame_d), mat_wood_trim, Vector3(cx + leaf_w * 0.5 + jamb_w * 0.5, floor_y + leaf_h * 0.5, frame_cz), false)
-	_add_box_no_col(parent, Vector3(leaf_w + jamb_w * 2.0 + 0.03, header_h, frame_d + 0.01), mat_wood_trim, Vector3(cx, floor_y + leaf_h + header_h * 0.5, frame_cz + 0.005), false)
+	# Outward-swinging unlocked wooden Storeroom Door (hinge at X=22.95, Z=11.355; swing_dir=-1.0 opens +Z outward)
+	var stor_door = HOUSE_DOOR_SCRIPT.new()
+	stor_door.name = "StorBawahTanggaDoor"
+	stor_door.position = Vector3(22.95, floor_y, 11.355)
+	stor_door.rotation.y = 0.0
+	attic.add_child(stor_door)
+	stor_door.setup_wood_swing(0.90, 1.97, -1.0, "Storeroom Door", mat_wood, mat_wood_trim, mat_door_brass, false)
 
-	# Recessed wooden cupboard door leaf
-	var leaf_cz := wall_z + 0.015
-	_add_box_no_col(parent, Vector3(leaf_w, leaf_h, 0.03), mat_wood, Vector3(cx, floor_y + leaf_h * 0.5, leaf_cz), false)
+	# Hanging Wall Cabinet #1 (Main, X = 22.85..24.05, Y = 1.38..2.12, Z = 10.045..10.48)
+	# Houses the hidden steel combination safe bolted to Cube_011 inside!
+	var c1_x := 23.45
+	var c1_w := 1.20
+	var c1_h := 0.74
+	var c1_d := 0.435
+	var c1_y0 := 1.38
+	var c1_z0 := wall_z + 0.005
+	var ct := 0.032
+	_add_solid_box(attic, Vector3(c1_w, ct, c1_d), mat_wood_trim, Vector3(c1_x, c1_y0 + ct * 0.5, c1_z0 + c1_d * 0.5))
+	_add_solid_box(attic, Vector3(c1_w, ct, c1_d), mat_wood_trim, Vector3(c1_x, c1_y0 + c1_h - ct * 0.5, c1_z0 + c1_d * 0.5))
+	_add_solid_box(attic, Vector3(ct, c1_h - ct * 2.0, c1_d), mat_wood_trim, Vector3(c1_x - c1_w * 0.5 + ct * 0.5, c1_y0 + c1_h * 0.5, c1_z0 + c1_d * 0.5))
+	_add_solid_box(attic, Vector3(ct, c1_h - ct * 2.0, c1_d), mat_wood_trim, Vector3(c1_x + c1_w * 0.5 - ct * 0.5, c1_y0 + c1_h * 0.5, c1_z0 + c1_d * 0.5))
+	_add_box_no_col(attic, Vector3(c1_w - ct * 2.0, c1_h - ct * 2.0, 0.02), mat_wood, Vector3(c1_x, c1_y0 + c1_h * 0.5, c1_z0 + 0.01), false)
 
-	# Upper and lower recessed dark-teak panel molding frames
-	for panel_spec in [
-		{"cy": floor_y + 1.40, "h": 0.72},
-		{"cy": floor_y + 0.52, "h": 0.68},
-	]:
-		var pcy: float = panel_spec["cy"]
-		var ph: float = panel_spec["h"]
-		var pw := 0.64
-		var rail := 0.035
-		var mz := wall_z + 0.036
-		_add_box_no_col(parent, Vector3(pw, rail, 0.016), mat_wood_trim, Vector3(cx, pcy + ph * 0.5 - rail * 0.5, mz), false)
-		_add_box_no_col(parent, Vector3(pw, rail, 0.016), mat_wood_trim, Vector3(cx, pcy - ph * 0.5 + rail * 0.5, mz), false)
-		_add_box_no_col(parent, Vector3(rail, ph - rail * 2.0, 0.016), mat_wood_trim, Vector3(cx - pw * 0.5 + rail * 0.5, pcy, mz), false)
-		_add_box_no_col(parent, Vector3(rail, ph - rail * 2.0, 0.016), mat_wood_trim, Vector3(cx + pw * 0.5 - rail * 0.5, pcy, mz), false)
+	var cab_doors := HANGING_CABINET_DOORS_SCRIPT.new()
+	cab_doors.name = "StorMainCabinetDoors"
+	cab_doors.position = Vector3(c1_x, c1_y0 + ct, c1_z0 + c1_d + 0.004)
+	attic.add_child(cab_doors)
+	cab_doors.setup(c1_w - ct * 2.0, c1_h - ct * 2.0, mat_wood, mat_wood_trim, mat_door_brass)
 
-	# Brass escutcheon plate, doorknob, and two barrel hinges
-	_add_box_no_col(parent, Vector3(0.036, 0.13, 0.012), mat_door_brass, Vector3(cx + 0.38, floor_y + 0.96, wall_z + 0.036), false)
-	_add_box_no_col(parent, Vector3(0.048, 0.048, 0.055), mat_door_brass, Vector3(cx + 0.38, floor_y + 0.96, wall_z + 0.068), false)
-	for hy in [floor_y + 0.44, floor_y + 1.64]:
-		_add_box_no_col(parent, Vector3(0.022, 0.095, 0.022), mat_door_brass, Vector3(cx - leaf_w * 0.5 + 0.01, hy, wall_z + 0.042), false)
+	# Steel Combination Safe bolted inside Hanging Wall Cabinet #1
+	var wall_safe := UNDER_STAIR_SAFE_SCRIPT.new()
+	wall_safe.name = "UnderStairSafe"
+	wall_safe.position = Vector3(c1_x, c1_y0 + ct + 0.005, c1_z0 + 0.21)
+	attic.add_child(wall_safe)
+	wall_safe.setup("4827")
+
+	# Hanging Wall Cabinet #2 (Secondary static storeroom cabinet + dusty jars, X = 24.45..25.55)
+	_add_solid_box(attic, Vector3(1.10, 0.66, 0.36), mat_wood, Vector3(25.00, 1.81, c1_z0 + 0.18))
+	_add_box_no_col(attic, Vector3(1.14, 0.04, 0.38), mat_wood_trim, Vector3(25.00, 2.15, c1_z0 + 0.19), false)
+	_add_box_no_col(attic, Vector3(1.06, 0.03, 0.30), mat_wood_trim, Vector3(25.00, 1.24, c1_z0 + 0.15), false)
+	_add_box_no_col(attic, Vector3(0.16, 0.18, 0.16), mat_metal_dark, Vector3(24.75, 1.345, c1_z0 + 0.16), false)
+	_add_box_no_col(attic, Vector3(0.14, 0.14, 0.14), mat_shack_shelf_wood, Vector3(25.25, 1.325, c1_z0 + 0.16), false)
+
+	# Low wooden crate in East end holding the locked Supply Stash Case
+	_add_solid_box(attic, Vector3(0.96, 0.50, 0.62), mat_shack_shelf_wood, Vector3(26.10, floor_y + 0.25, c1_z0 + 0.31))
+	_add_box_no_col(attic, Vector3(0.42, 0.30, 0.36), mat_wood_trim, Vector3(22.40, floor_y + 0.15, c1_z0 + 0.22), false)
+
+	var supply_case := UNDER_STAIR_SUPPLY_CASE_SCRIPT.new()
+	supply_case.name = "UnderStairSupplyCase"
+	supply_case.position = Vector3(26.10, floor_y + 0.50, c1_z0 + 0.31)
+	attic.add_child(supply_case)
+	supply_case.setup()
+
+	# Dim overhead dangling storeroom bulb
+	_add_box_no_col(attic, Vector3(0.03, 0.16, 0.03), mat_metal_dark, Vector3(24.20, 2.38, 10.68), false)
+	_add_box_no_col(attic, Vector3(0.10, 0.08, 0.10), mat_lamp_glow, Vector3(24.20, 2.28, 10.68), false)
+	var stor_lt := OmniLight3D.new()
+	stor_lt.name = "StorRoomLight"
+	stor_lt.position = Vector3(24.20, 2.20, 10.68)
+	stor_lt.light_color = Color(0.96, 0.78, 0.50)
+	stor_lt.light_energy = 0.50
+	stor_lt.omni_range = 5.5
+	stor_lt.omni_attenuation = 1.6
+	stor_lt.shadow_enabled = false
+	stor_lt.distance_fade_enabled = true
+	stor_lt.distance_fade_begin = 12.0
+	stor_lt.distance_fade_length = 4.0
+	attic.add_child(stor_lt)
+
+	# Attach UV-only scattered code clues controller outside batched static roots
+	var old_clues := main_node.get_node_or_null("UvSafeClues")
+	if old_clues:
+		main_node.remove_child(old_clues)
+		old_clues.queue_free()
+	var clues := UV_SAFE_CLUES_SCRIPT.new()
+	clues.name = "UvSafeClues"
+	main_node.add_child(clues)
+
+
+func _build_secret_cellar_chamber(cellar: Node3D, floor_y: float, ceil_y: float, wall_h: float) -> void:
+	var chamber_cy := floor_y + wall_h * 0.5
+	# Damp concrete chamber: X = -3.60..2.00, Z = 11.20..17.20
+	_add_solid_box(cellar, Vector3(5.60, 0.26, 6.00), mat_cellar_floor, Vector3(-0.80, floor_y - 0.13, 14.20))
+	_add_solid_box(cellar, Vector3(5.60, 0.30, 6.00), mat_cellar_wall, Vector3(-0.80, ceil_y + 0.15, 14.20))
+	_add_solid_box(cellar, Vector3(0.32, wall_h, 6.32), mat_cellar_wall, Vector3(-3.60, chamber_cy, 14.20))
+	_add_solid_box(cellar, Vector3(5.44, wall_h, 0.32), mat_cellar_wall, Vector3(-0.80, chamber_cy, 11.20))
+	_add_solid_box(cellar, Vector3(5.44, wall_h, 0.32), mat_cellar_wall, Vector3(-0.80, chamber_cy, 17.20))
+
+	# Dark teak ancestral ritual altar table
+	var tbl_x := -1.65
+	var tbl_z := 14.20
+	_add_solid_box(cellar, Vector3(1.06, 0.06, 1.80), mat_wood_trim, Vector3(tbl_x, floor_y + 0.79, tbl_z))
+	for lx in [-0.44, 0.44]:
+		for lz in [-0.78, 0.78]:
+			_add_box_no_col(cellar, Vector3(0.08, 0.76, 0.08), mat_wood_trim, Vector3(tbl_x + lx, floor_y + 0.38, tbl_z + lz), false)
+
+	# Weathered yellow cloth runner (kain kuning)
+	var mat_kuning := StandardMaterial3D.new()
+	mat_kuning.albedo_color = Color(0.76, 0.58, 0.14)
+	mat_kuning.roughness = 0.90
+	_add_box_no_col(cellar, Vector3(0.78, 0.015, 1.94), mat_kuning, Vector3(tbl_x, floor_y + 0.825, tbl_z), false)
+
+	# Brass kemenyan incense bowl with dim glowing ember
+	var mat_ember := StandardMaterial3D.new()
+	mat_ember.albedo_color = Color(0.95, 0.28, 0.08)
+	mat_ember.emission_enabled = true
+	mat_ember.emission = Color(0.98, 0.32, 0.08)
+	mat_ember.emission_energy_multiplier = 2.0
+	_add_box_no_col(cellar, Vector3(0.20, 0.10, 0.20), mat_door_brass, Vector3(tbl_x, floor_y + 0.88, tbl_z), false)
+	_add_box_no_col(cellar, Vector3(0.12, 0.03, 0.12), mat_ember, Vector3(tbl_x, floor_y + 0.94, tbl_z), false)
+
+	# 4 melted wax candles with warm flame tips
+	var mat_wax := StandardMaterial3D.new()
+	mat_wax.albedo_color = Color(0.86, 0.82, 0.70)
+	mat_wax.roughness = 0.78
+	for cz_off in [-0.66, 0.66]:
+		for cx_off in [-0.28, 0.28]:
+			var ch := 0.18 if (cx_off < 0.0) else 0.14
+			_add_box_no_col(cellar, Vector3(0.045, ch, 0.045), mat_wax, Vector3(tbl_x + cx_off, floor_y + 0.83 + ch * 0.5, tbl_z + cz_off), false)
+			_add_box_no_col(cellar, Vector3(0.024, 0.045, 0.024), mat_lamp_glow, Vector3(tbl_x + cx_off, floor_y + 0.83 + ch + 0.024, tbl_z + cz_off), false)
+
+	# Eerie painted dark ritual tally marks on West wall behind table
+	var mat_mark := StandardMaterial3D.new()
+	mat_mark.albedo_color = Color(0.28, 0.06, 0.06)
+	mat_mark.roughness = 0.96
+	for mi in range(5):
+		_add_box_no_col(cellar, Vector3(0.02, 0.52, 0.045), mat_mark, Vector3(-3.42, floor_y + 1.48, tbl_z - 0.36 + float(mi) * 0.18), false)
+	_add_box_no_col(cellar, Vector3(0.02, 0.045, 0.96), mat_mark, Vector3(-3.42, floor_y + 1.48, tbl_z), false)
+
+	# Interactive readable journal page on table
+	var note := LORE_NOTE_PROP_SCRIPT.new()
+	note.name = "SecretCellarLoreNote"
+	note.position = Vector3(tbl_x + 0.22, floor_y + 0.832, tbl_z - 0.30)
+	cellar.add_child(note)
+	note.setup()
+
+	var sc_lt := OmniLight3D.new()
+	sc_lt.name = "SecretCellarLight"
+	sc_lt.position = Vector3(tbl_x + 0.15, floor_y + 1.75, tbl_z)
+	sc_lt.light_color = Color(1.0, 0.68, 0.34)
+	sc_lt.light_energy = 0.62
+	sc_lt.omni_range = 7.0
+	sc_lt.omni_attenuation = 1.5
+	sc_lt.shadow_enabled = false
+	sc_lt.distance_fade_enabled = true
+	sc_lt.distance_fade_begin = 14.0
+	sc_lt.distance_fade_length = 4.0
+	cellar.add_child(sc_lt)
 
 
 func _add_newel_post(parent: Node3D, base_pos: Vector3, height: float) -> void:
@@ -3166,7 +3336,16 @@ func _build_raised_animal_barn(parent: Node3D) -> void:
 	end_door.position = Vector3(end_gate_x, deck_top_y, 28.94)
 	end_door.rotation.y = -PI * 0.5
 	end_pen.add_child(end_door)
-	end_door.setup_wood_gate_swing(1.22, 1.12, 1.0, "Barn End Gate", mat_barn_plank, mat_barn_timber, mat_barn_timber, false)
+	end_door.setup_wood_gate_swing(1.22, 1.12, 1.0, "Barn End Gate", mat_barn_plank, mat_barn_timber, mat_barn_timber, true)
+	end_door.configure_lock("easter_egg_keyring", "Estate Keyring", false)
+
+	# Easter egg black-and-white Dorper sheep resting inside the locked rear pen
+	var dorper_sheep := BARN_DORPER_SHEEP_SCRIPT.new()
+	dorper_sheep.name = "BarnDorperSheep"
+	dorper_sheep.position = Vector3(47.10, deck_top_y, 29.55)
+	dorper_sheep.rotation.y = -PI * 0.5
+	end_pen.add_child(dorper_sheep)
+	dorper_sheep.setup()
 
 	# Spacious rear pen interior details along East back fence (center X=45.2..48.4 wide open left-to-right)
 	for tz in [27.70, 31.40]:
@@ -3374,6 +3553,17 @@ func _batch_rigid_interactable_submeshes(main_node: Node3D) -> void:
 				if padlock is Node and is_instance_valid(padlock):
 					skip_d.append(padlock)
 				_batch_static_meshes(n as Node3D, 64.0, skip_d)
+				if padlock is Node3D and is_instance_valid(padlock):
+					_batch_static_meshes(padlock as Node3D, 64.0)
+			continue
+		if scr_path.ends_with("cellar_door.gd"):
+			var skip_cd: Array = []
+			var cd_padlock = n.get("_padlock_node")
+			if cd_padlock is Node and is_instance_valid(cd_padlock):
+				skip_cd.append(cd_padlock)
+			_batch_static_meshes(n as Node3D, 64.0, skip_cd)
+			if cd_padlock is Node3D and is_instance_valid(cd_padlock):
+				_batch_static_meshes(cd_padlock as Node3D, 64.0)
 			continue
 		if scr_path.ends_with("compound_gate.gd"):
 			for leaf_name in ["GateLeafLeft", "GateLeafRight"]:

@@ -628,6 +628,7 @@ func _run_escape_routes_stage1() -> void:
 	_check_garage_car_route()
 	_check_stone_well_route()
 	_check_underground_tunnel_route()
+	_check_easter_egg_safe_puzzle()
 	_prepare_attic_escape_hatch_check()
 
 
@@ -1532,6 +1533,110 @@ func _check_underground_tunnel_route() -> void:
 			_failures.append("crowbar was unexpectedly consumed at '%s'" % hatch.name)
 
 	print("[CI] UndergroundTunnel hatches verified (outside_only block + crowbar kept).")
+
+
+func _check_easter_egg_safe_puzzle() -> void:
+	var attic := _main_inst.get_node_or_null("HouseAttic")
+	var safe := attic.get_node_or_null("UnderStairSafe") if attic else null
+	var cab_doors := attic.get_node_or_null("StorMainCabinetDoors") if attic else null
+	var supply_case := attic.get_node_or_null("UnderStairSupplyCase") if attic else null
+	var clues := _main_inst.get_node_or_null("UvSafeClues")
+	var barn_door := _main_inst.get_node_or_null("RaisedAnimalBarn/EndPen_Combined/Door_EndPen")
+	var sheep := _main_inst.get_node_or_null("RaisedAnimalBarn/EndPen_Combined/BarnDorperSheep")
+	var cellar := _main_inst.get_node_or_null("BasementCellar")
+	var secret_door := cellar.get_node_or_null("SecretCellarDoor") if cellar else null
+	var lore_note := cellar.get_node_or_null("SecretCellarLoreNote") if cellar else null
+
+	for pair in [
+		["UnderStairSafe", safe],
+		["StorMainCabinetDoors", cab_doors],
+		["UnderStairSupplyCase", supply_case],
+		["UvSafeClues", clues],
+		["Door_EndPen", barn_door],
+		["BarnDorperSheep", sheep],
+		["SecretCellarDoor", secret_door],
+		["SecretCellarLoreNote", lore_note],
+	]:
+		if pair[1] == null:
+			_failures.append("Easter egg node missing: %s" % str(pair[0]))
+			return
+
+	# Ensure UV clues exist (4) and start hidden without UV light
+	clues.call("update_visibility_now", 1.0)
+	var clue_nodes: Array = clues.call("get_clue_nodes")
+	if clue_nodes.size() != 4:
+		_failures.append("Expected 4 UvSafeClues, found %d" % clue_nodes.size())
+	else:
+		for cn in clue_nodes:
+			if cn is CanvasItem or cn is Node3D:
+				if (cn as Node3D).visible:
+					_failures.append("UvSafeClue '%s' must be invisible without UV Blacklight" % cn.name)
+
+	# Verify wrong code alerts noise, right code unlocks & grants reusable keyring
+	var code := str(safe.get("safe_code"))
+	if code.length() != 4:
+		_failures.append("Invalid safe code length: '%s'" % code)
+	var wrong_code := "0000" if code != "0000" else "9999"
+	_reset_actor("", false, Vector3(23.45, 0.2, 10.6))
+	_test_actor.set("noise_impulse", 0.0)
+	_test_actor.set("noise_level", 0.0)
+	var wrong_ok := bool(safe.call("submit_code", wrong_code, _test_actor))
+	if wrong_ok or bool(safe.get("is_unlocked")):
+		_failures.append("UnderStairSafe accepted wrong code '%s'" % wrong_code)
+	if float(_test_actor.get("noise_impulse")) < 0.5:
+		_failures.append("UnderStairSafe wrong code failed to emit noise impulse")
+
+	var right_ok := bool(safe.call("submit_code", code, _test_actor))
+	if not right_ok or not bool(safe.get("is_unlocked")):
+		_failures.append("UnderStairSafe rejected correct code '%s'" % code)
+
+	# Simulate player holding reusable 3-key Estate Keyring to unlock all 3 secrets
+	_reset_actor("easter_egg_keyring", false, Vector3(45.0, 2.32, 29.5))
+	if not bool(barn_door.get("is_locked")) or str(barn_door.get("required_item_id")) != "easter_egg_keyring":
+		_failures.append("Door_EndPen must be locked with easter_egg_keyring")
+	else:
+		barn_door.call("interact", _test_actor)
+		if bool(barn_door.get("is_locked")):
+			_failures.append("Door_EndPen did not unlock with easter_egg_keyring")
+		if str(_test_actor.get("carried_item_id")) != "easter_egg_keyring":
+			_failures.append("easter_egg_keyring was consumed at Door_EndPen")
+
+	if not bool(secret_door.get("is_locked")) or str(secret_door.get("required_item_id")) != "easter_egg_keyring":
+		_failures.append("SecretCellarDoor must be locked with easter_egg_keyring")
+	else:
+		secret_door.call("interact", _test_actor)
+		if bool(secret_door.get("is_locked")):
+			_failures.append("SecretCellarDoor did not unlock with easter_egg_keyring")
+		if str(_test_actor.get("carried_item_id")) != "easter_egg_keyring":
+			_failures.append("easter_egg_keyring was consumed at SecretCellarDoor")
+
+	supply_case.call("interact", _test_actor)
+	if not bool(supply_case.get("is_unlocked")):
+		_failures.append("UnderStairSupplyCase did not unlock with easter_egg_keyring")
+	if str(_test_actor.get("carried_item_id")) != "easter_egg_keyring":
+		_failures.append("easter_egg_keyring was consumed at UnderStairSupplyCase")
+
+	# Verify storeroom supply case spawned 2 batteries + 1 sanity pills (then clean up test-spawned bonus pickups)
+	var sb1 := _main_inst.get_node_or_null("SupplyStash_Battery_1")
+	var sb2 := _main_inst.get_node_or_null("SupplyStash_Battery_2")
+	var sp1 := _main_inst.get_node_or_null("SupplyStash_SanityPills")
+	if sb1 == null or sb2 == null or sp1 == null:
+		_failures.append("UnderStairSupplyCase did not spawn expected 2 batteries + 1 sanity pills")
+	for spawned_node in [sb1, sb2, sp1]:
+		if spawned_node != null and is_instance_valid(spawned_node):
+			_main_inst.remove_child(spawned_node)
+			spawned_node.free()
+
+	# Verify Dorper sheep pet interaction executes cleanly (and boosts sanity if actor tracks it)
+	if _test_actor.get("sanity") != null:
+		_test_actor.set("sanity", 50.0)
+		sheep.call("interact", _test_actor)
+		if float(_test_actor.get("sanity")) <= 50.0:
+			_failures.append("Petting BarnDorperSheep did not grant sanity boost")
+	else:
+		sheep.call("interact", _test_actor)
+
+	print("[CI] Easter egg verified (storeroom safe, 4 UV-only clues, reusable keyring -> Dorper barn, secret cellar, supply case).")
 
 
 func _prepare_attic_escape_hatch_check() -> void:

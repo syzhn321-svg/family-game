@@ -81,8 +81,6 @@ const BARN_PEN_SPECS: Array[Dictionary] = [
 	{"root": "RaisedAnimalBarn", "path": "Cage_Right_1", "offset": Vector3(40.08, 2.32, 31.46)},
 	{"root": "RaisedAnimalBarn", "path": "Cage_Right_2", "offset": Vector3(42.28, 2.32, 31.46)},
 	{"root": "RaisedAnimalBarn", "path": "Cage_Right_3", "offset": Vector3(44.48, 2.32, 31.46)},
-	{"root": "RaisedAnimalBarn", "path": "EndPen_Combined", "offset": Vector3(47.40, 2.32, 27.65)},
-	{"root": "RaisedAnimalBarn", "path": "EndPen_Combined", "offset": Vector3(47.40, 2.32, 31.45)},
 ]
 
 const ESCAPE_ITEM_LABELS := {
@@ -137,6 +135,8 @@ var _well_item_id: String = ""
 var _sanity_pills_entries: Array = []
 var _sanity_pills_container_ids: Array[String] = []
 var _battery_pack_entries: Array = []
+var _safe_code: String = ""
+var _safe_clue_indices: Array = []
 var _placed_lanterns: Dictionary = {}  # lantern_id -> Node3D
 var _escaped_peers: Dictionary = {}
 var _extraction_active: bool = false
@@ -152,7 +152,7 @@ var _victory_layer: CanvasLayer = null
 
 func _ready() -> void:
 	# Clean up any previous editor preview children if reopening/reloading
-	for old_name in ["HouseEnvironment", "HouseDoors", "GarageBackShack", "UndergroundTunnel", "RaisedAnimalBarn", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "DecorationsRoot", "GarageCar", "StoneWellCrank", "HorrorAmbienceController", "HouseAmbiencePlayer"]:
+	for old_name in ["HouseEnvironment", "HouseDoors", "GarageBackShack", "UndergroundTunnel", "RaisedAnimalBarn", "PerimeterBrickWall", "PathAndRoad", "TropicalFoliage", "GroundTerrain", "BasementCellar", "HouseAttic", "UvSafeClues", "DecorationsRoot", "GarageCar", "StoneWellCrank", "HorrorAmbienceController", "HouseAmbiencePlayer"]:
 		var old_node := get_node_or_null(old_name)
 		if old_node and is_instance_valid(old_node):
 			old_node.queue_free()
@@ -197,6 +197,7 @@ func _ready() -> void:
 		_spawn_escape_items()
 		_spawn_sanity_pills()
 		_spawn_battery_packs()
+		_init_easter_egg_safe_puzzle()
 		_spawn_player(1)
 		return
 
@@ -214,6 +215,7 @@ func _ready() -> void:
 		_spawn_escape_items()
 		_spawn_sanity_pills()
 		_spawn_battery_packs()
+		_init_easter_egg_safe_puzzle()
 		_clients_in_world = {1: true}
 		_world_players_spawned = false
 		if net:
@@ -599,6 +601,8 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 			active_batts.append(entry)
 	if not active_batts.is_empty():
 		_rpc_spawn_battery_packs.rpc_id(peer_id, active_batts)
+	if not _safe_code.is_empty() and _safe_clue_indices.size() >= 4:
+		_rpc_sync_safe_puzzle.rpc_id(peer_id, _safe_code, _safe_clue_indices)
 	for lid in _placed_lanterns.keys():
 		var ln: Node3D = _placed_lanterns[lid]
 		if ln and is_instance_valid(ln):
@@ -947,6 +951,42 @@ func _rpc_spawn_sanity_pills(entries: Array, container_ids: Array = []) -> void:
 		pills.position = pos
 		add_child(pills)
 		pills.setup()
+
+
+func _init_easter_egg_safe_puzzle() -> void:
+	var code := "%04d" % randi_range(1000, 9999)
+	var clues_node := get_node_or_null("UvSafeClues")
+	var total_spots := 16
+	if clues_node:
+		var scr := clues_node.get_script() as Script
+		if scr:
+			var spots_arr: Array = scr.get_script_constant_map().get("CLUE_SPOTS", [])
+			if spots_arr.size() >= 4:
+				total_spots = spots_arr.size()
+	var pool: Array[int] = []
+	for i in range(total_spots):
+		pool.append(i)
+	pool.shuffle()
+	var chosen: Array = [pool[0], pool[1], pool[2], pool[3]]
+	_safe_code = code
+	_safe_clue_indices = chosen
+	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	if not is_offline and multiplayer.is_server():
+		_rpc_sync_safe_puzzle.rpc(code, chosen)
+	else:
+		_rpc_sync_safe_puzzle(code, chosen)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_sync_safe_puzzle(code: String, spot_indices: Array) -> void:
+	_safe_code = code
+	_safe_clue_indices = spot_indices.duplicate()
+	var safe := get_node_or_null("HouseAttic/UnderStairSafe")
+	if safe and safe.has_method("set_safe_code"):
+		safe.call("set_safe_code", code)
+	var clues := get_node_or_null("UvSafeClues")
+	if clues and clues.has_method("apply_puzzle"):
+		clues.call("apply_puzzle", code, spot_indices)
 
 
 func _spawn_battery_packs() -> void:
