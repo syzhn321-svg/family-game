@@ -1195,44 +1195,78 @@ func _check_match_loot_spawns() -> void:
 				var pos: Vector3 = sp.get("pos", Vector3.ZERO)
 				var rot_y: float = float(sp.get("rot_y", 0.0))
 				var room: String = str(sp.get("room", "Spot_%d" % si))
-				var nrm := (Basis(Vector3.UP, deg_to_rad(rot_y)) * Vector3(0.0, 0.0, 1.0)).normalized()
+				var is_floor_spot := str(sp.get("surface", "wall")) == "floor"
 				var spot_ok := true
 
-				# 1. Wall-backing check (solid wall within 0.15m behind clue pos)
-				var q_back := PhysicsRayQueryParameters3D.create(pos + nrm * 0.12, pos - nrm * 0.35, 1)
-				var h_back := space.intersect_ray(q_back)
-				if h_back.is_empty():
-					_failures.append("UV clue spot %d (%s) has no solid wall backing at %s" % [si, room, str(pos)])
-					spot_ok = false
+				if is_floor_spot:
+					# 1. Floor-backing check (solid floor within 0.10m below clue pos)
+					var q_down := PhysicsRayQueryParameters3D.create(pos + Vector3(0.0, 0.12, 0.0), pos - Vector3(0.0, 0.25, 0.0), 1)
+					var h_down := space.intersect_ray(q_down)
+					if h_down.is_empty():
+						_failures.append("UV floor clue spot %d (%s) has no solid floor backing at %s" % [si, room, str(pos)])
+						spot_ok = false
+					else:
+						var fl_dist := pos.y - (h_down.get("position", pos) as Vector3).y
+						if fl_dist < -0.02 or fl_dist > 0.10:
+							_failures.append("UV floor clue spot %d (%s) floats/sinks %.2fm from floor at %s" % [si, room, fl_dist, str(pos)])
+							spot_ok = false
+
+					# 2. Furniture/overhead clearance check (center + 4 corners unobstructed)
+					for off_spec in [
+						{"off": Vector3(0.0, 0.0, 0.0), "h": 1.65},
+						{"off": Vector3(-0.22, 0.0, -0.22), "h": 1.10},
+						{"off": Vector3(0.22, 0.0, -0.22), "h": 1.10},
+						{"off": Vector3(-0.22, 0.0, 0.22), "h": 1.10},
+						{"off": Vector3(0.22, 0.0, 0.22), "h": 1.10},
+					]:
+						var o_pos: Vector3 = pos + (off_spec["off"] as Vector3)
+						var o_h: float = float(off_spec["h"])
+						var q_up := PhysicsRayQueryParameters3D.create(o_pos + Vector3(0.0, 0.04, 0.0), o_pos + Vector3(0.0, o_h, 0.0), 1)
+						var h_up := space.intersect_ray(q_up)
+						if not h_up.is_empty():
+							var hit_fc: Variant = h_up.get("collider", null)
+							var hit_fn: String = str((hit_fc as Node).name) if hit_fc is Node else "unknown"
+							_failures.append("UV floor clue spot %d (%s) covered/blocked by '%s' at %s" % [si, room, hit_fn, str(pos)])
+							spot_ok = false
+							break
 				else:
-					var back_dist := (h_back.get("position", pos) as Vector3).distance_to(pos)
-					if back_dist > 0.15:
-						_failures.append("UV clue spot %d (%s) floats %.2fm off wall at %s" % [si, room, back_dist, str(pos)])
+					var nrm := (Basis(Vector3.UP, deg_to_rad(rot_y)) * Vector3(0.0, 0.0, 1.0)).normalized()
+
+					# 1. Wall-backing check (solid wall within 0.15m behind clue pos)
+					var q_back := PhysicsRayQueryParameters3D.create(pos + nrm * 0.12, pos - nrm * 0.35, 1)
+					var h_back := space.intersect_ray(q_back)
+					if h_back.is_empty():
+						_failures.append("UV clue spot %d (%s) has no solid wall backing at %s" % [si, room, str(pos)])
+						spot_ok = false
+					else:
+						var back_dist := (h_back.get("position", pos) as Vector3).distance_to(pos)
+						if back_dist > 0.15:
+							_failures.append("UV clue spot %d (%s) floats %.2fm off wall at %s" % [si, room, back_dist, str(pos)])
+							spot_ok = false
+
+					# 2. Front-clearance check (unobstructed 1.30m in front of clue)
+					var q_fwd := PhysicsRayQueryParameters3D.create(pos + nrm * 0.05, pos + nrm * 1.30, 1)
+					var h_fwd := space.intersect_ray(q_fwd)
+					if not h_fwd.is_empty():
+						var fwd_dist := (h_fwd.get("position", pos) as Vector3).distance_to(pos)
+						var hit_col: Variant = h_fwd.get("collider", null)
+						var hit_name: String = str((hit_col as Node).name) if hit_col is Node else "unknown"
+						_failures.append("UV clue spot %d (%s) blocked %.2fm in front by '%s' at %s" % [si, room, fwd_dist, hit_name, str(pos)])
 						spot_ok = false
 
-				# 2. Front-clearance check (unobstructed 1.30m in front of clue)
-				var q_fwd := PhysicsRayQueryParameters3D.create(pos + nrm * 0.05, pos + nrm * 1.30, 1)
-				var h_fwd := space.intersect_ray(q_fwd)
-				if not h_fwd.is_empty():
-					var fwd_dist := (h_fwd.get("position", pos) as Vector3).distance_to(pos)
-					var hit_col: Variant = h_fwd.get("collider", null)
-					var hit_name: String = str((hit_col as Node).name) if hit_col is Node else "unknown"
-					_failures.append("UV clue spot %d (%s) blocked %.2fm in front by '%s' at %s" % [si, room, fwd_dist, hit_name, str(pos)])
-					spot_ok = false
-
-				# 3. Walkable-floor check (1.0m in front of clue)
-				var view_pos := pos + nrm * 1.0
-				var q_flr := PhysicsRayQueryParameters3D.create(view_pos, view_pos - Vector3(0.0, 2.30, 0.0), 1)
-				var h_flr := space.intersect_ray(q_flr)
-				if h_flr.is_empty():
-					_failures.append("UV clue spot %d (%s) has no floor beneath viewing spot %s" % [si, room, str(view_pos)])
-					spot_ok = false
-				else:
-					var floor_y := (h_flr.get("position", view_pos) as Vector3).y
-					var height_above := pos.y - floor_y
-					if height_above < 0.90 or height_above > 2.10:
-						_failures.append("UV clue spot %d (%s) height above floor=%.2fm (expected 0.90..2.10m)" % [si, room, height_above])
+					# 3. Walkable-floor check (1.0m in front of clue)
+					var view_pos := pos + nrm * 1.0
+					var q_flr := PhysicsRayQueryParameters3D.create(view_pos, view_pos - Vector3(0.0, 2.30, 0.0), 1)
+					var h_flr := space.intersect_ray(q_flr)
+					if h_flr.is_empty():
+						_failures.append("UV clue spot %d (%s) has no floor beneath viewing spot %s" % [si, room, str(view_pos)])
 						spot_ok = false
+					else:
+						var floor_y := (h_flr.get("position", view_pos) as Vector3).y
+						var height_above := pos.y - floor_y
+						if height_above < 0.90 or height_above > 2.10:
+							_failures.append("UV clue spot %d (%s) height above floor=%.2fm (expected 0.90..2.10m)" % [si, room, height_above])
+							spot_ok = false
 
 				if spot_ok:
 					clue_spots_ok += 1
@@ -1342,8 +1376,8 @@ func _check_match_loot_spawns() -> void:
 	if clues_node != null and safe_node != null and rolls_passed == LOOT_STRESS_ROLLS:
 		if seen_safe_codes.size() < 10:
 			_failures.append("Safe code randomization too low across %d rolls: %d unique (expected >= 10)" % [LOOT_STRESS_ROLLS, seen_safe_codes.size()])
-		if seen_clue_spots.size() < 10:
-			_failures.append("UV clue spot randomization too low across %d rolls: %d unique spots (expected >= 10)" % [LOOT_STRESS_ROLLS, seen_clue_spots.size()])
+		if seen_clue_spots.size() < 14:
+			_failures.append("UV clue spot randomization too low across %d rolls: %d unique spots (expected >= 14)" % [LOOT_STRESS_ROLLS, seen_clue_spots.size()])
 
 	if rolls_passed == LOOT_STRESS_ROLLS:
 		print("[CI] Loot spawns stress-tested across %d random rolls (%d/%d unique items, indoor grille keys & bulky-size rules, pills %d..%d, %d containers, %d+%d+%d tables, %d/%d UV clue spots verified, %d unique safe codes across %d spots)." % [LOOT_STRESS_ROLLS, expected_items.size(), expected_items.size(), min_pills, max_pills, containers.size(), indoor_spots.size(), garage_spots.size(), barn_spots.size(), clue_spots_ok, clue_spots.size(), seen_safe_codes.size(), seen_clue_spots.size()])
@@ -1690,7 +1724,10 @@ func _check_easter_egg_safe_puzzle() -> void:
 				pl.set("flashlight_is_on", true)
 				pl.set("flashlight_energy", 1.8)
 				pl.set("active_slot", 0)
-				pl.global_position = c_pos + c_nrm * 1.15 - Vector3(0.0, 1.40, 0.0)
+				if c_nrm.y > 0.7:
+					pl.global_position = c_pos + Vector3(0.80, -0.02, 0.0)
+				else:
+					pl.global_position = c_pos + c_nrm * 1.15 - Vector3(0.0, 1.40, 0.0)
 				pl.call("_update_light_visibility")
 				fl.look_at(c_pos, Vector3.UP)
 				clues.call("update_visibility_now", 1.0)

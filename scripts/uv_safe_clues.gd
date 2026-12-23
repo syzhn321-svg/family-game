@@ -1,11 +1,12 @@
 class_name UvSafeClues
 extends Node3D
 
-## Manages the 4 UV-only wall code clues scattered across indoor rooms.
+## Manages the 4 UV-only code clues scattered across indoor walls and floors.
 ## Clues are 100% invisible without an active UV Blacklight beam or UV Overcharge Pulse
 ## and respect wall occlusion so they never glow through walls.
 
 const CLUE_SPOTS: Array[Dictionary] = [
+	# --- Existing 16 verified indoor wall spots ---
 	{"pos": Vector3(12.50, 6.42, -2.81), "rot_y": 0.0,    "room": "Attic North"},
 	{"pos": Vector3(20.80, 6.42, -2.81), "rot_y": 0.0,    "room": "Attic East North"},
 	{"pos": Vector3(13.00, 6.42, 17.81), "rot_y": 180.0,  "room": "Attic South"},
@@ -22,6 +23,24 @@ const CLUE_SPOTS: Array[Dictionary] = [
 	{"pos": Vector3(38.91, 1.55, 0.40),  "rot_y": -90.0,  "room": "Dining East Wall"},
 	{"pos": Vector3(11.40, 1.55, 9.12),  "rot_y": 0.0,    "room": "Cellar Stair Hall"},
 	{"pos": Vector3(2.22, -1.72, 15.20), "rot_y": 90.0,   "room": "Basement Cellar"},
+	# --- 6 additional indoor wall spots across bedrooms & kitchen ---
+	{"pos": Vector3(1.50,  1.55, 5.27),  "rot_y": 0.0,    "room": "Bedroom 3 North"},
+	{"pos": Vector3(-6.77, 1.55, 7.00),  "rot_y": 90.0,   "room": "Bedroom 3 West"},
+	{"pos": Vector3(0.50,  1.55, 22.66), "rot_y": 180.0,  "room": "Suite 5 South"},
+	{"pos": Vector3(11.50, 1.55, 15.59), "rot_y": 0.0,    "room": "Bedroom 12 North"},
+	{"pos": Vector3(26.50, 1.55, 15.59), "rot_y": 0.0,    "room": "Bedroom 15 North"},
+	{"pos": Vector3(33.50, 1.55, 22.66), "rot_y": 180.0,  "room": "Kitchen 16 South"},
+	# --- 10 flat indoor floor spots across rooms & attic ---
+	{"pos": Vector3(-1.20, 0.035, -3.50), "rot_y": 0.0,   "surface": "floor", "room": "Master Bedroom Floor"},
+	{"pos": Vector3(1.20,  0.035, 7.20),  "rot_y": 90.0,  "surface": "floor", "room": "Bedroom 3 Floor"},
+	{"pos": Vector3(0.60,  0.035, 18.80), "rot_y": 180.0, "surface": "floor", "room": "Suite 5 Floor"},
+	{"pos": Vector3(9.20,  0.035, 2.80),  "rot_y": -90.0, "surface": "floor", "room": "Living Room Floor"},
+	{"pos": Vector3(23.00, 0.035, -7.20), "rot_y": 90.0,  "surface": "floor", "room": "Guest Parlor Floor"},
+	{"pos": Vector3(29.80, 0.035, 2.80),  "rot_y": 0.0,   "surface": "floor", "room": "Dining Room Floor"},
+	{"pos": Vector3(11.80, 0.035, 19.20), "rot_y": 180.0, "surface": "floor", "room": "Bedroom 12 Floor"},
+	{"pos": Vector3(24.20, 0.035, 19.20), "rot_y": 90.0,  "surface": "floor", "room": "Bedroom 15 Floor"},
+	{"pos": Vector3(33.80, 0.035, 17.80), "rot_y": -90.0, "surface": "floor", "room": "Kitchen 16 Floor"},
+	{"pos": Vector3(13.20, 5.045, 3.80),  "rot_y": 0.0,   "surface": "floor", "room": "Attic Center Floor"},
 ]
 
 const UPDATE_INTERVAL: float = 0.08
@@ -69,13 +88,14 @@ func apply_puzzle(code: String, spot_indices: Array) -> void:
 
 		var mi := MeshInstance3D.new()
 		mi.name = "UvClue_%d" % (i + 1)
+		var is_floor := str(spot.get("surface", "wall")) == "floor"
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.46, 0.30)
+		qm.size = Vector2(0.52, 0.34) if is_floor else Vector2(0.46, 0.30)
 		mi.mesh = qm
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.position = spot["pos"] as Vector3
-		mi.rotation_degrees = Vector3(0.0, float(spot["rot_y"]), 0.0)
+		mi.rotation_degrees = Vector3(-90.0, float(spot["rot_y"]), 0.0) if is_floor else Vector3(0.0, float(spot["rot_y"]), 0.0)
 		mi.visible = false
 		add_child(mi)
 
