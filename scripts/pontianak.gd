@@ -117,6 +117,8 @@ var _nav_path_idx: int = 0
 var _nav_using_indoor: bool = false
 var _nav_repath_timer: float = 0.0
 var _nav_last_goal: Vector3 = Vector3.INF
+var _crossing_portal_name: String = ""
+var _crossing_portal_exit: Vector3 = Vector3.ZERO
 var _portal_edge_ids: Dictionary = {}
 var _smooth_move_dir: Vector3 = Vector3.ZERO
 var _steer_bias_side: float = 1.0
@@ -183,6 +185,8 @@ func reset_to_roam() -> void:
 	_nav_path.clear()
 	_nav_path_idx = 0
 	_nav_repath_timer = 0.0
+	_crossing_portal_name = ""
+	_crossing_portal_exit = Vector3.ZERO
 	_smooth_move_dir = Vector3.ZERO
 	_steer_bias_timer = 0.0
 	_stuck_timer = 0.0
@@ -574,6 +578,18 @@ func _set_investigate_target(target_pos: Vector3, self_inside: bool, open_portal
 	_has_investigate_pos = true
 
 
+func _is_aligned_in_portal_corridor(pos: Vector3, wp_entry: Vector3, wp_exit: Vector3) -> bool:
+	var seg := Vector2(wp_exit.x - wp_entry.x, wp_exit.z - wp_entry.z)
+	var seg_len := seg.length()
+	if seg_len < 0.1:
+		return true
+	var seg_dir := seg / seg_len
+	var rel := Vector2(pos.x - wp_entry.x, pos.z - wp_entry.z)
+	var along := rel.dot(seg_dir)
+	var perp := absf(rel.x * (-seg_dir.y) + rel.y * seg_dir.x)
+	return perp <= 1.05 and along >= -1.05 and along <= seg_len + 0.4
+
+
 func _route_across_portals(goal: Vector3, self_inside: bool, open_portals: Array[Dictionary]) -> Vector3:
 	var goal_inside := is_point_inside_house(goal)
 	if self_inside == goal_inside:
@@ -599,9 +615,9 @@ func _route_across_portals(goal: Vector3, self_inside: bool, open_portals: Array
 			chosen = p_info
 	var wp_entry := (chosen["inside"] if self_inside else chosen["outside"]) as Vector3
 	var wp_exit := (chosen["outside"] if self_inside else chosen["inside"]) as Vector3
-	if Vector2(global_position.x - wp_entry.x, global_position.z - wp_entry.z).length() > 1.25:
-		return wp_entry
-	return wp_exit
+	if Vector2(global_position.x - wp_entry.x, global_position.z - wp_entry.z).length() <= 1.25 or _is_aligned_in_portal_corridor(global_position, wp_entry, wp_exit):
+		return wp_exit
+	return wp_entry
 
 
 func _refresh_unlocked_interior_door_rids() -> void:
@@ -873,6 +889,19 @@ func _compute_nav_target(goal: Vector3, self_inside: bool, open_portals: Array[D
 	var effective_goal := goal
 	var effective_inside := goal_inside
 
+	# Continue committed exterior portal crossing straight through the doorway threshold
+	if not _crossing_portal_name.is_empty():
+		var portal_still_open := false
+		for p_info: Dictionary in open_portals:
+			if str(p_info["name"]) == _crossing_portal_name:
+				portal_still_open = true
+				break
+		var exit_inside := is_point_inside_house(_crossing_portal_exit)
+		if portal_still_open and goal_inside == exit_inside and Vector2(global_position.x - _crossing_portal_exit.x, global_position.z - _crossing_portal_exit.z).length() > 0.85:
+			_nav_path.clear()
+			return _crossing_portal_exit
+		_crossing_portal_name = ""
+
 	if self_inside != goal_inside:
 		if open_portals.is_empty():
 			var best_edge_pt := (EXTERIOR_PORTALS[0]["inside"] if self_inside else EXTERIOR_PORTALS[0]["outside"]) as Vector3
@@ -897,12 +926,14 @@ func _compute_nav_target(goal: Vector3, self_inside: bool, open_portals: Array[D
 					chosen = p_info
 			var wp_entry := (chosen["inside"] if self_inside else chosen["outside"]) as Vector3
 			var wp_exit := (chosen["outside"] if self_inside else chosen["inside"]) as Vector3
-			if Vector2(global_position.x - wp_entry.x, global_position.z - wp_entry.z).length() > 1.05:
-				effective_goal = wp_entry
-				effective_inside = self_inside
-			else:
+			if Vector2(global_position.x - wp_entry.x, global_position.z - wp_entry.z).length() <= 1.15 or _is_aligned_in_portal_corridor(global_position, wp_entry, wp_exit):
+				_crossing_portal_name = str(chosen["name"])
+				_crossing_portal_exit = wp_exit
 				_nav_path.clear()
 				return wp_exit
+			else:
+				effective_goal = wp_entry
+				effective_inside = self_inside
 
 	if self_inside == effective_inside and _has_clear_walk_segment(global_position, effective_goal):
 		_nav_path.clear()
@@ -1129,6 +1160,8 @@ func _relocate_if_stuck(self_inside: bool) -> void:
 	_stuck_timer = 0.0
 	_nav_path.clear()
 	_nav_repath_timer = 0.0
+	_crossing_portal_name = ""
+	_crossing_portal_exit = Vector3.ZERO
 	if not is_chasing and not _has_investigate_pos:
 		var pool := _get_active_patrol_pool(self_inside, get_open_exterior_portals())
 		if not pool.is_empty():

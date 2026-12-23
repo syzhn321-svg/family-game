@@ -1756,6 +1756,45 @@ func _check_enemy_pathfinding_and_stealth() -> void:
 	if int(ponti.get("relocate_count")) != 0:
 		_failures.append("Pontianak triggered stuck-relocate %d time(s) during indoor chase" % int(ponti.get("relocate_count")))
 
+	# 3b. Regression test: Pontianak must cross Ext_FrontLiving smoothly both ways without twisting/oscillating
+	for p_test in [
+		{"name": "Ext_FrontLiving_OutToIn", "start": Vector3(10.33, 0.2, -13.8), "goal": Vector3(10.33, 0.2, -5.0), "dir_z": 1.0, "target_z": -8.8},
+		{"name": "Ext_FrontLiving_InToOut", "start": Vector3(10.33, 0.2, -8.0), "goal": Vector3(10.33, 0.2, -15.5), "dir_z": -1.0, "target_z": -12.5},
+	]:
+		ponti.global_position = p_test["start"]
+		ponti.set("relocate_count", 0)
+		ponti.set("_smooth_move_dir", Vector3.ZERO)
+		ponti.set("_stuck_anchor", ponti.global_position)
+		ponti.set("_stuck_timer", 0.0)
+		ponti.set("_nav_path", PackedVector3Array())
+		ponti.set("_nav_repath_timer", 0.0)
+		ponti.set("_crossing_portal_name", "")
+		ponti.set("_crossing_portal_exit", Vector3.ZERO)
+		var p_goal: Vector3 = p_test["goal"]
+		var p_dir_z: float = float(p_test["dir_z"])
+		var p_target_z: float = float(p_test["target_z"])
+		var crossed := false
+		var back_reversals := 0
+		for _step in range(180):
+			ponti.call("step_nav_chase_sim", p_goal, 0.03)
+			var vz: float = (ponti.velocity as Vector3).z
+			if p_dir_z > 0.0 and ponti.global_position.z > -12.6 and vz < -0.15:
+				back_reversals += 1
+			elif p_dir_z < 0.0 and ponti.global_position.z < -9.0 and vz > 0.15:
+				back_reversals += 1
+			if (p_dir_z > 0.0 and ponti.global_position.z >= p_target_z) or (p_dir_z < 0.0 and ponti.global_position.z <= p_target_z):
+				crossed = true
+				break
+		if not crossed:
+			_failures.append("Pontianak portal test %s failed to cross (ended at %s)" % [str(p_test["name"]), str(ponti.global_position)])
+		if back_reversals > 0:
+			_failures.append("Pontianak portal test %s oscillated backward %d frame(s)" % [str(p_test["name"]), back_reversals])
+		if int(ponti.get("relocate_count")) != 0:
+			_failures.append("Pontianak portal test %s triggered stuck-relocate" % str(p_test["name"]))
+	ponti.set("_crossing_portal_name", "")
+	ponti.set("_crossing_portal_exit", Vector3.ZERO)
+	ponti.set("relocate_count", 0)
+
 	# Confirm interior doors along chase routes were pushed open
 	for d_name in ["Int_Room1_Master", "Int_Room15_Bedroom"]:
 		var grp := _main_inst.get_node_or_null("HouseDoors/%s" % d_name)
