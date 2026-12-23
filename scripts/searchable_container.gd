@@ -12,6 +12,9 @@ enum ContainerKind {
 }
 
 const WORLD_ITEM_PICKUP_SCRIPT := preload("res://scripts/world_item_pickup.gd")
+const ITEM_MODELS_SCRIPT := preload("res://scripts/item_models.gd")
+const UV_XRAY_SHADER := preload("res://shaders/uv_xray_item.gdshader")
+static var _uv_halo_tex: ImageTexture = null
 
 
 class ContainerInteractZone extends Area3D:
@@ -58,8 +61,12 @@ var _interact_zones: Array[ContainerInteractZone] = []
 
 var _sfx_player: AudioStreamPlayer3D = null
 var _sfx_slide: AudioStreamWAV = null
-var _uv_clue_mesh: MeshInstance3D = null
-var _uv_clue_mat: StandardMaterial3D = null
+var _uv_clue_mesh: Node3D = null
+var _uv_xray_mat: ShaderMaterial = null
+var _uv_halo_mat: StandardMaterial3D = null
+var _uv_xray_item_id: String = ""
+var _uv_clue_alpha: float = 0.0
+var _uv_clue_target: float = 0.0
 var _uv_clue_accum: float = 0.0
 
 
@@ -206,6 +213,7 @@ func setup_container(cfg: Dictionary) -> void:
 func set_stored_item(item_id: String, item_label: String) -> void:
 	stored_item_id = item_id
 	stored_item_label = item_label
+	_clear_uv_xray_clue()
 	_spawn_stored_pickup()
 	_refresh_processing()
 
@@ -332,6 +340,12 @@ func _rpc_set_side_open(side: int, target_open: bool) -> void:
 	_apply_side_open_state(side, target_open, true)
 
 
+func _is_closed_for_uv() -> bool:
+	if kind == ContainerKind.DOUBLE_CABINET:
+		return (not is_left_open) and (not is_right_open)
+	return not is_open
+
+
 func _refresh_processing() -> void:
 	var needs_anim := false
 	if kind == ContainerKind.DOUBLE_CABINET:
@@ -342,97 +356,178 @@ func _refresh_processing() -> void:
 		var t := 1.0 if is_open else 0.0
 		needs_anim = absf(_open_t - t) > 0.001
 	var needs_uv_clue := (
-		kind != ContainerKind.DOUBLE_CABINET
-		and not stored_item_id.is_empty()
-		and not is_open
+		(not stored_item_id.is_empty())
+		and _is_closed_for_uv()
 		and _pickup_node != null
 		and is_instance_valid(_pickup_node)
 	)
-	set_process(needs_anim or needs_uv_clue)
+	set_process(needs_anim or needs_uv_clue or _uv_clue_alpha > 0.005)
 
 
 func _process(delta: float) -> void:
+	var anim_dirty := false
 	if kind == ContainerKind.DOUBLE_CABINET:
 		var tl := 1.0 if is_left_open else 0.0
 		var tr := 1.0 if is_right_open else 0.0
-		var dirty := false
 		if absf(_open_left_t - tl) > 0.001:
 			_open_left_t = move_toward(_open_left_t, tl, delta * 4.8)
-			dirty = true
+			anim_dirty = true
 		if absf(_open_right_t - tr) > 0.001:
 			_open_right_t = move_toward(_open_right_t, tr, delta * 4.8)
-			dirty = true
-		if dirty:
+			anim_dirty = true
+		if anim_dirty:
 			_open_t = maxf(_open_left_t, _open_right_t)
 			_apply_animation_poses(_open_left_t, _open_right_t)
-		else:
-			set_process(false)
-		return
-
-	var target := 1.0 if is_open else 0.0
-	var anim_dirty := false
-	if absf(_open_t - target) > 0.001:
-		_open_t = move_toward(_open_t, target, delta * 4.8)
-		_apply_animation_poses(_open_t, _open_t)
-		anim_dirty = true
+	else:
+		var target := 1.0 if is_open else 0.0
+		if absf(_open_t - target) > 0.001:
+			_open_t = move_toward(_open_t, target, delta * 4.8)
+			_apply_animation_poses(_open_t, _open_t)
+			anim_dirty = true
 
 	_update_uv_clue(delta)
 	if not anim_dirty:
 		_refresh_processing()
 
 
-func _ensure_uv_clue_mesh() -> void:
+static func _get_uv_halo_texture() -> ImageTexture:
+	if _uv_halo_tex != null:
+		return _uv_halo_tex
+	var sz: int = 64
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var half: float = float(sz - 1) * 0.5
+	for y in range(sz):
+		for x in range(sz):
+			var dx: float = (float(x) - half) / half
+			var dy: float = (float(y) - half) / half
+			var r: float = sqrt(dx * dx + dy * dy)
+			var a: float = pow(clampf(1.0 - r, 0.0, 1.0), 2.3)
+			img.set_pixel(x, y, Color(0.68, 0.34, 1.0, a))
+	_uv_halo_tex = ImageTexture.create_from_image(img)
+	return _uv_halo_tex
+
+
+func _clear_uv_xray_clue() -> void:
 	if _uv_clue_mesh != null and is_instance_valid(_uv_clue_mesh):
+		if _uv_clue_mesh.get_parent():
+			_uv_clue_mesh.get_parent().remove_child(_uv_clue_mesh)
+		_uv_clue_mesh.queue_free()
+	_uv_clue_mesh = null
+	_uv_xray_mat = null
+	_uv_halo_mat = null
+	_uv_xray_item_id = ""
+	_uv_clue_alpha = 0.0
+	_uv_clue_target = 0.0
+
+
+func _apply_xray_material_recursive(node: Node, mat: ShaderMaterial) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_apply_xray_material_recursive(ch, mat)
+
+
+func _ensure_uv_clue_mesh() -> void:
+	if _uv_clue_mesh != null and is_instance_valid(_uv_clue_mesh) and _uv_xray_item_id == stored_item_id:
 		return
-	var mi := MeshInstance3D.new()
-	mi.name = "UVResidueClue"
+	_clear_uv_xray_clue()
+	if stored_item_id.is_empty():
+		return
+
+	var xray_root := Node3D.new()
+	xray_root.name = "UVXRayItemClue"
+	xray_root.visible = false
+
+	var host_parent: Node = self
+	var anchor_pos := Vector3(0.0, 0.55, 0.0)
+	if _item_anchor and is_instance_valid(_item_anchor):
+		if _item_anchor.get_parent():
+			host_parent = _item_anchor.get_parent()
+		anchor_pos = _item_anchor.position
+	elif _anim_root and is_instance_valid(_anim_root):
+		host_parent = _anim_root
+	host_parent.add_child(xray_root)
+	xray_root.position = anchor_pos
+
+	_uv_xray_mat = ShaderMaterial.new()
+	_uv_xray_mat.shader = UV_XRAY_SHADER
+	_uv_xray_mat.set_shader_parameter("reveal_strength", 0.0)
+
+	var ghost_model: Node3D = ITEM_MODELS_SCRIPT.create_item(stored_item_id, false, false)
+	if ghost_model:
+		ghost_model.name = "XRayItemModel"
+		var is_tool := stored_item_id in ["bolt_cutter", "crowbar"]
+		var sc: float = 1.15 if is_tool else 1.45
+		if not is_large:
+			sc *= 0.75
+		var is_small_clue := stored_item_id.begins_with("key_") or stored_item_id in ["car_key", "spark_plug", "gate_fuse", "sanity_pills"]
+		if is_small_clue:
+			sc *= 1.22
+		ghost_model.scale = Vector3(sc, sc, sc)
+		ghost_model.position = Vector3(0.0, 0.02, 0.0)
+		ghost_model.rotation_degrees = Vector3(0.0, 26.0, 0.0)
+		_apply_xray_material_recursive(ghost_model, _uv_xray_mat)
+		xray_root.add_child(ghost_model)
+
+	_uv_halo_mat = StandardMaterial3D.new()
+	_uv_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_uv_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_uv_halo_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_uv_halo_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_uv_halo_mat.no_depth_test = true
+	_uv_halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_uv_halo_mat.albedo_texture = _get_uv_halo_texture()
+	_uv_halo_mat.albedo_color = Color(0.72, 0.36, 1.0, 0.0)
+
+	var halo := MeshInstance3D.new()
+	halo.name = "UVXRayHalo"
 	var qm := QuadMesh.new()
-	qm.size = Vector2(0.18, 0.14)
-	mi.mesh = qm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.62, 0.28, 1.0, 0.0)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visible = false
-	var anchor_pos := Vector3(0.0, 0.55, 0.34)
-	if not _interact_zones.is_empty() and is_instance_valid(_interact_zones[0]):
-		anchor_pos = _interact_zones[0].position
-		anchor_pos.z += 0.08
-	if _anim_root and is_instance_valid(_anim_root):
-		_anim_root.add_child(mi)
-	else:
-		add_child(mi)
-	mi.position = anchor_pos
-	_uv_clue_mesh = mi
-	_uv_clue_mat = mat
+	qm.size = Vector2(0.36, 0.36)
+	halo.mesh = qm
+	halo.position = Vector3(0.0, 0.08, 0.0)
+	halo.material_override = _uv_halo_mat
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	xray_root.add_child(halo)
+
+	_uv_clue_mesh = xray_root
+	_uv_xray_item_id = stored_item_id
 
 
 func _update_uv_clue(delta: float) -> void:
-	if stored_item_id.is_empty() or is_open or _pickup_node == null or not is_instance_valid(_pickup_node):
+	if stored_item_id.is_empty() or not _is_closed_for_uv() or _pickup_node == null or not is_instance_valid(_pickup_node):
 		if _uv_clue_mesh and is_instance_valid(_uv_clue_mesh):
 			_uv_clue_mesh.visible = false
+		_uv_clue_alpha = 0.0
+		_uv_clue_target = 0.0
 		_refresh_processing()
 		return
 	_uv_clue_accum += delta
-	if _uv_clue_accum < 0.12:
+	if _uv_clue_accum >= 0.06:
+		_uv_clue_accum = 0.0
+		_ensure_uv_clue_mesh()
+		var best_s := 0.0
+		if _uv_clue_mesh and is_instance_valid(_uv_clue_mesh):
+			for pl in get_tree().get_nodes_in_group("players"):
+				if is_instance_valid(pl) and pl.is_multiplayer_authority():
+					if str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and int(pl.get("active_slot")) == 0 and pl.has_method("get_uv_reveal_strength_at"):
+						best_s = maxf(best_s, float(pl.get_uv_reveal_strength_at(_uv_clue_mesh.global_position)))
+					break
+		_uv_clue_target = best_s
+
+	if _uv_clue_mesh == null or not is_instance_valid(_uv_clue_mesh):
 		return
-	_uv_clue_accum = 0.0
-	_ensure_uv_clue_mesh()
-	if not _uv_clue_mesh or not is_instance_valid(_uv_clue_mesh):
-		return
-	var best_s := 0.0
-	for pl in get_tree().get_nodes_in_group("players"):
-		if is_instance_valid(pl) and pl.is_multiplayer_authority():
-			if str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and pl.has_method("get_uv_reveal_strength_at"):
-				best_s = maxf(best_s, float(pl.get_uv_reveal_strength_at(_uv_clue_mesh.global_position)))
-			break
-	if best_s > 0.04:
+
+	_uv_clue_alpha = lerpf(_uv_clue_alpha, _uv_clue_target, clampf(delta * 10.0, 0.0, 1.0))
+	if _uv_clue_alpha > 0.015:
 		_uv_clue_mesh.visible = true
-		_uv_clue_mat.albedo_color.a = clampf(best_s * 0.78, 0.0, 0.78)
+		if _uv_xray_mat:
+			_uv_xray_mat.set_shader_parameter("reveal_strength", _uv_clue_alpha)
+		if _uv_halo_mat:
+			_uv_halo_mat.albedo_color.a = _uv_clue_alpha * 0.28
 	else:
+		_uv_clue_alpha = 0.0
 		_uv_clue_mesh.visible = false
 
 

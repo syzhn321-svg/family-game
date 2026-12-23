@@ -1091,7 +1091,61 @@ func _check_flashlight_roles() -> void:
 						_failures.append("Lantern flame_fx did not re-enable when turned back on")
 			mdl.free()
 
-	print("[CI] Flashlight roles verified (profiles, classic models + LanternFlameFX, crank stabilize, battery refill + flinch, lantern ward/place, UV pulse/cone).")
+	# Verify UV spectral mist shader + trail pool + SearchableContainer 3D X-Ray silhouette
+	var mist_sh := load("res://shaders/uv_spectral_mist.gdshader") as Shader
+	var xray_sh := load("res://shaders/uv_xray_item.gdshader") as Shader
+	if mist_sh == null or xray_sh == null:
+		_failures.append("Failed to load UV mist or UV X-Ray shader")
+	else:
+		var ponti_uv := _main_inst.get_node_or_null("Pontianak")
+		if ponti_uv != null:
+			ponti_uv.call("_ensure_uv_trail_pool")
+			var trail_pool: Array = ponti_uv.get("_uv_trail_pool")
+			if trail_pool.size() != 24:
+				_failures.append("Expected 24 Pontianak UV mist wisps, got %d" % trail_pool.size())
+			elif trail_pool[0] is MeshInstance3D:
+				var tm := (trail_pool[0] as MeshInstance3D).material_override as ShaderMaterial
+				if tm == null or tm.shader != mist_sh:
+					_failures.append("Pontianak UV trail wisp does not use uv_spectral_mist.gdshader")
+
+		var tested_drawer := false
+		var tested_cab := false
+		for c_node in get_nodes_in_group("searchable_containers"):
+			if not (c_node is Node) or str(c_node.get("stored_item_id")).is_empty():
+				continue
+			var c_kind := int(c_node.get("kind"))
+			if c_kind == 0 and not tested_drawer:
+				tested_drawer = true
+			elif c_kind == 1 and not tested_cab:
+				tested_cab = true
+			else:
+				continue
+			c_node.call("_ensure_uv_clue_mesh")
+			var clue := c_node.get("_uv_clue_mesh") as Node3D
+			if clue == null or clue.name != "UVXRayItemClue":
+				_failures.append("Container '%s' failed to create UVXRayItemClue" % c_node.name)
+			else:
+				var xm := clue.get_node_or_null("XRayItemModel")
+				if xm == null:
+					_failures.append("Container '%s' UVXRayItemClue missing XRayItemModel" % c_node.name)
+				var xmat := c_node.get("_uv_xray_mat") as ShaderMaterial
+				if xmat == null or xmat.shader != xray_sh:
+					_failures.append("Container '%s' UVXRayItemClue missing uv_xray_item.gdshader" % c_node.name)
+				c_node.set("is_open", true)
+				if c_kind == 1:
+					c_node.set("is_left_open", true)
+				c_node.call("_update_uv_clue", 0.1)
+				if clue.visible:
+					_failures.append("Container '%s' UVXRayItemClue stayed visible when open" % c_node.name)
+				c_node.set("is_open", false)
+				if c_kind == 1:
+					c_node.set("is_left_open", false)
+			if tested_drawer and tested_cab:
+				break
+		if not tested_drawer or not tested_cab:
+			_failures.append("Could not find seeded drawer & double cabinet for UV X-Ray check (drawer=%s cab=%s)" % [str(tested_drawer), str(tested_cab)])
+
+	print("[CI] Flashlight roles verified (profiles, classic models + LanternFlameFX, UV mist + X-Ray, crank stabilize, battery refill + flinch, lantern ward/place, UV pulse/cone).")
 
 
 func _check_match_loot_spawns() -> void:

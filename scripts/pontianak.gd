@@ -135,10 +135,15 @@ const LANTERN_BAIT_INSPECT_DURATION: float = 3.2
 const LANTERN_BAIT_COOLDOWN: float = 22.0
 var _lantern_bait_cooldowns: Dictionary = {}
 var _investigating_lantern_id: String = ""
-const UV_TRAIL_POOL_SIZE: int = 16
-const UV_TRAIL_STEP_DIST: float = 2.4
+const UV_MIST_SHADER := preload("res://shaders/uv_spectral_mist.gdshader")
+const UV_TRAIL_POOL_SIZE: int = 24
+const UV_TRAIL_STEP_DIST: float = 1.15
+const UV_TRAIL_MAX_AGE: float = 28.0
 var _uv_trail_pool: Array[MeshInstance3D] = []
-var _uv_trail_mats: Array[StandardMaterial3D] = []
+var _uv_trail_mats: Array[ShaderMaterial] = []
+var _uv_trail_spawn_times: PackedFloat32Array = PackedFloat32Array()
+var _uv_trail_alphas: PackedFloat32Array = PackedFloat32Array()
+var _uv_trail_clock: float = 0.0
 var _uv_trail_write_idx: int = 0
 var _uv_trail_last_pos: Vector3 = Vector3.INF
 var _uv_trail_update_accum: float = 0.0
@@ -1384,6 +1389,8 @@ func _exit_tree() -> void:
 			q.queue_free()
 	_uv_trail_pool.clear()
 	_uv_trail_mats.clear()
+	_uv_trail_spawn_times.clear()
+	_uv_trail_alphas.clear()
 
 
 func request_high_beam_flinch() -> void:
@@ -1415,32 +1422,40 @@ func apply_high_beam_flinch() -> bool:
 func _ensure_uv_trail_pool() -> void:
 	if not _uv_trail_pool.is_empty():
 		return
-	var parent_node := get_tree().current_scene if get_tree() else null
+	var parent_node := _get_world_root()
 	if parent_node == null:
 		return
+	_uv_trail_spawn_times.resize(UV_TRAIL_POOL_SIZE)
+	_uv_trail_alphas.resize(UV_TRAIL_POOL_SIZE)
 	for i in range(UV_TRAIL_POOL_SIZE):
 		var mi := MeshInstance3D.new()
 		mi.name = "PontianakUVTrail_%d" % i
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(0.75, 0.75)
-		mi.mesh = pm
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(0.58, 0.24, 1.0, 0.0)
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1.45, 1.05)
+		mi.mesh = qm
+		var mat := ShaderMaterial.new()
+		mat.shader = UV_MIST_SHADER
+		mat.set_shader_parameter("reveal_strength", 0.0)
+		mat.set_shader_parameter("phase", randf_range(0.0, 100.0))
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
 		parent_node.add_child(mi)
 		_uv_trail_pool.append(mi)
 		_uv_trail_mats.append(mat)
+		_uv_trail_spawn_times[i] = -999.0
+		_uv_trail_alphas[i] = 0.0
 
 
 func _hide_uv_trails() -> void:
-	for q in _uv_trail_pool:
+	for i in range(_uv_trail_pool.size()):
+		var q := _uv_trail_pool[i]
 		if q and is_instance_valid(q):
 			q.visible = false
+		if i < _uv_trail_spawn_times.size():
+			_uv_trail_spawn_times[i] = -999.0
+		if i < _uv_trail_alphas.size():
+			_uv_trail_alphas[i] = 0.0
 	_uv_trail_last_pos = Vector3.INF
 
 
@@ -1452,42 +1467,64 @@ func _update_uv_trails(delta: float) -> void:
 	if _uv_trail_pool.is_empty():
 		return
 
+	_uv_trail_clock += delta
 	if _uv_trail_last_pos == Vector3.INF or global_position.distance_to(_uv_trail_last_pos) >= UV_TRAIL_STEP_DIST:
 		_uv_trail_last_pos = global_position
-		var q := _uv_trail_pool[_uv_trail_write_idx]
+		var idx := _uv_trail_write_idx
+		var q := _uv_trail_pool[idx]
 		if q and is_instance_valid(q):
-			q.global_position = Vector3(global_position.x, global_position.y + 0.025, global_position.z)
-			q.rotation.y = randf() * TAU
+			q.global_position = Vector3(
+				global_position.x + randf_range(-0.18, 0.18),
+				global_position.y + randf_range(0.42, 0.62),
+				global_position.z + randf_range(-0.18, 0.18)
+			)
+			var sc := randf_range(0.88, 1.18)
+			q.scale = Vector3(sc, sc, sc)
 			q.visible = false
-		_uv_trail_write_idx = (_uv_trail_write_idx + 1) % _uv_trail_pool.size()
+		_uv_trail_spawn_times[idx] = _uv_trail_clock
+		_uv_trail_alphas[idx] = 0.0
+		_uv_trail_mats[idx].set_shader_parameter("reveal_strength", 0.0)
+		_uv_trail_write_idx = (idx + 1) % _uv_trail_pool.size()
 
 	_uv_trail_update_accum += delta
-	if _uv_trail_update_accum < 0.10:
+	if _uv_trail_update_accum < 0.05:
 		return
+	var step_dt := _uv_trail_update_accum
 	_uv_trail_update_accum = 0.0
 
 	var local_uv_players: Array[Node] = []
 	for pl in get_tree().get_nodes_in_group("players"):
-		if is_instance_valid(pl) and str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and int(pl.get("active_slot")) == 0:
+		if is_instance_valid(pl) and pl.is_multiplayer_authority() and str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and int(pl.get("active_slot")) == 0:
 			local_uv_players.append(pl)
 
-	if local_uv_players.is_empty():
-		for q in _uv_trail_pool:
-			if q and is_instance_valid(q):
-				q.visible = false
-		return
-
+	var fade_t := clampf(step_dt * 9.0, 0.0, 1.0)
 	for i in range(_uv_trail_pool.size()):
 		var q := _uv_trail_pool[i]
-		if not q or not is_instance_valid(q) or q.global_position == Vector3.ZERO:
+		if not q or not is_instance_valid(q):
 			continue
+		var age := _uv_trail_clock - _uv_trail_spawn_times[i]
+		if age < 0.0 or age >= UV_TRAIL_MAX_AGE or local_uv_players.is_empty():
+			var a_off := lerpf(_uv_trail_alphas[i], 0.0, fade_t)
+			_uv_trail_alphas[i] = a_off
+			if a_off > 0.015:
+				q.visible = true
+				_uv_trail_mats[i].set_shader_parameter("reveal_strength", a_off)
+			else:
+				_uv_trail_alphas[i] = 0.0
+				q.visible = false
+			continue
+
+		var age_factor := clampf(1.0 - (age / UV_TRAIL_MAX_AGE), 0.0, 1.0)
 		var best_s := 0.0
 		for pl in local_uv_players:
 			if pl.has_method("get_uv_reveal_strength_at"):
 				best_s = maxf(best_s, float(pl.get_uv_reveal_strength_at(q.global_position)))
-		if best_s > 0.02:
+		var target_a := best_s * age_factor
+		var next_a := lerpf(_uv_trail_alphas[i], target_a, fade_t)
+		_uv_trail_alphas[i] = next_a
+		if next_a > 0.015:
 			q.visible = true
-			_uv_trail_mats[i].albedo_color.a = clampf(best_s * 0.72, 0.0, 0.72)
+			_uv_trail_mats[i].set_shader_parameter("reveal_strength", next_a)
 		else:
 			q.visible = false
 
