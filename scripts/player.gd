@@ -845,13 +845,13 @@ func _update_fp_item_model() -> void:
 		# Position item container and arms in camera screen view
 		var fp_piv := fp_right_arm.get_node_or_null("ForearmPivot") as Node3D if fp_right_arm else null
 		if flashlight_mode == "lantern":
-			fp_item_container.position = Vector3(0.305, 0.015, -0.37)
-			fp_item_container.rotation_degrees = Vector3(3.0, -54.0, 0.0)
+			fp_item_container.position = Vector3(0.245, 0.005, -0.30)
+			fp_item_container.rotation_degrees = Vector3(2.0, -74.0, 0.0)
 			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.315, 0.012, -0.342)
-				fp_right_arm.rotation_degrees = Vector3(8.0, 22.0, -8.0)
+				fp_right_arm.position = Vector3(0.254, 0.008, -0.262)
+				fp_right_arm.rotation_degrees = Vector3(10.0, -4.0, 2.0)
 				if fp_piv:
-					fp_piv.rotation_degrees = Vector3(52.0, -8.0, 6.0)
+					fp_piv.rotation_degrees = Vector3(24.0, 10.0, 8.0)
 		elif flashlight_mode == "crank":
 			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
 			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)

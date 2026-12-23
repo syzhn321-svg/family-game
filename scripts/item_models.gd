@@ -536,7 +536,7 @@ static func build_lantern(is_fp: bool = false) -> Node3D:
 	## animated kerosene flame inside. Root (0,0,0) sits at the top handle grip.
 	var root := Node3D.new()
 	root.name = "Lantern"
-	var sf: float = 1.00 if is_fp else 1.15
+	var sf: float = 0.80 if is_fp else 1.15
 
 	var mat_iron := _make_mat(Color(0.20, 0.215, 0.19), 0.50, 0.72)
 	var mat_iron_dark := _make_mat(Color(0.14, 0.15, 0.14), 0.62, 0.62)
