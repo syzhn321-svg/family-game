@@ -674,6 +674,9 @@ func _check_horror_audio_system() -> void:
 				_failures.append("Looping AudioStreamWAV '%s' missing LOOP_FORWARD" % nm)
 			elif expected_frames <= 0 or absi(wav.loop_end - expected_frames) > 16:
 				_failures.append("Looping AudioStreamWAV '%s' loop_end mismatch: got %d expected ~%d (len=%.3fs rate=%d fmt=%d)" % [nm, wav.loop_end, expected_frames, wav.get_length(), wav.mix_rate, wav.format])
+		elif "loop" in st:
+			if not bool(st.get("loop")) or st.get_length() <= 0.5:
+				_failures.append("Looping stream '%s' invalid loop/length (loop=%s len=%.2fs)" % [nm, str(st.get("loop")), st.get_length()])
 	var oneshot_names := [
 		"sfx_footstep_tile_1", "sfx_footstep_tile_2",
 		"sfx_footstep_wood_1", "sfx_footstep_wood_2",

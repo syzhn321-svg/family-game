@@ -7,10 +7,10 @@ extends Node3D
 const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 const ZONE_PEAK_DB := {
-	"outdoor": -9.0,
-	"indoor": -11.0,
-	"cellar": -8.5,
-	"attic": -10.0,
+	"outdoor": -18.0,
+	"indoor": -22.0,
+	"cellar": -19.0,
+	"attic": -21.0,
 }
 
 const ZONE_BASE_NAMES := {
@@ -245,7 +245,7 @@ func _play_zone_oneshot(zone: String, center_pos: Vector3) -> void:
 	_oneshot_player.global_position = center_pos + Vector3(cos(angle) * dist, y_off, sin(angle) * dist)
 	_oneshot_player.stream = stream
 	_oneshot_player.pitch_scale = randf_range(0.90, 1.12)
-	_oneshot_player.volume_db = randf_range(-4.0, 0.0)
+	_oneshot_player.volume_db = randf_range(-6.0, -2.0)
 	_oneshot_player.play()
 
 

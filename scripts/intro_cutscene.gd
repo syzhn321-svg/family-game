@@ -134,8 +134,9 @@ func _ready() -> void:
 	_sfx_hum = load("res://assets/audio/sfx_pontianak_hum.wav") as AudioStream
 	_sfx_pocong_scare = load("res://assets/audio/sfx_pocong_jumpscare.wav") as AudioStream
 	_sfx_click = load("res://assets/audio/sfx_click_switch.wav") as AudioStream
-	_sfx_step_1 = load("res://assets/audio/sfx_footstep_wood_1.wav") as AudioStream
-	_sfx_step_2 = load("res://assets/audio/sfx_footstep_wood_2.wav") as AudioStream
+	var audio_bank := preload("res://scripts/audio_bank.gd")
+	_sfx_step_1 = audio_bank.load_sound("sfx_footstep_wood_1", false)
+	_sfx_step_2 = audio_bank.load_sound("sfx_footstep_wood_2", false)
 	_sfx_thud = _make_knockout_thud_wav()
 	_sfx_car_jerk = _make_car_jerk_wav()
 	_sfx_hop_thud = _make_hop_thud_wav()

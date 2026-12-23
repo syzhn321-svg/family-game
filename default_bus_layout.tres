@@ -5,31 +5,26 @@ resource_name = "Reverb"
 room_size = 0.45
 damping = 0.55
 spread = 0.7
-dry = 1.0
 wet = 0.0
 
 [sub_resource type="AudioEffectLowPassFilter" id="AudioEffectLowPassFilter_amb"]
 resource_name = "LowPassFilter"
 cutoff_hz = 20500.0
-resonance = 0.5
 
 [sub_resource type="AudioEffectReverb" id="AudioEffectReverb_sfx"]
 resource_name = "Reverb"
 room_size = 0.4
 damping = 0.6
 spread = 0.6
-dry = 1.0
 wet = 0.0
 
 [sub_resource type="AudioEffectLowPassFilter" id="AudioEffectLowPassFilter_sfx"]
 resource_name = "LowPassFilter"
 cutoff_hz = 20500.0
-resonance = 0.5
 
 [sub_resource type="AudioEffectLowPassFilter" id="AudioEffectLowPassFilter_enemies"]
 resource_name = "LowPassFilter"
 cutoff_hz = 20500.0
-resonance = 0.5
 
 [resource]
 bus/1/name = &"Ambience"

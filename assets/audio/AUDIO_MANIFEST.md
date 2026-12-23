@@ -7,7 +7,7 @@ Drop a replacement file in `res://assets/audio/` using the exact **Base Name** b
 `AudioBank` automatically picks the highest-priority format present:
 1. `.ogg` (recommended for loops & long SFX — smallest APK footprint)
 2. `.mp3`
-3. `.wav` (starter synthesized banks — best for very short mono clicks/footsteps)
+3. `.wav` (starter synthesized banks — best for very short mono clicks)
 
 If you keep the old `.wav` while adding a `.ogg` with the same base name, the `.ogg` takes priority automatically. Remove the unused `.wav` afterward to save APK size.
 
@@ -21,28 +21,28 @@ If you keep the old `.wav` while adding a `.ogg` with the same base name, the `.
 ## Sound Bank Inventory
 
 ### Zone Ambience Loops (loop = `true`, bus = `Ambience`)
-| Base Name | Zone | Starter File |
+| Base Name | Zone | File & Source |
 | :--- | :--- | :--- |
-| `ambience_outdoor_night` | Yard, driveway, road | `ambience_outdoor_night.wav` (6.0s) |
-| `ambience_indoor_house` | Ground-floor rooms | `ambience_indoor_house.wav` (6.0s) |
-| `ambience_cellar_tunnel` | Basement cellar & underground tunnel | `ambience_cellar_tunnel.wav` (6.0s) |
-| `ambience_attic` | House attic | `ambience_attic.wav` (6.0s) |
+| `ambience_outdoor_night` | Yard, driveway, road | `ambience_outdoor_night.mp3` (CC0 OpenGameArt: Crickets Ambient Noise) |
+| `ambience_indoor_house` | Ground-floor rooms | `ambience_indoor_house.ogg` (CC0 OpenGameArt: Ambient Horror) |
+| `ambience_cellar_tunnel` | Basement cellar & underground tunnel | `ambience_cellar_tunnel.wav` (quiet zero-wind stillness + distant drip) |
+| `ambience_attic` | House attic | `ambience_attic.wav` (quiet zero-wind stillness + dry wood ticks) |
 
 ### Spatial Ambient One-Shots (loop = `false`, bus = `Ambience`)
-| Base Name | Trigger Zone | Starter File |
+| Base Name | Trigger Zone | File & Source |
 | :--- | :--- | :--- |
-| `sfx_amb_wood_creak` | `indoor`, `attic` | `sfx_amb_wood_creak.wav` (1.25s) |
-| `sfx_amb_water_drip` | `cellar` | `sfx_amb_water_drip.wav` (0.75s) |
-| `sfx_amb_night_animal` | `outdoor` | `sfx_amb_night_animal.wav` (1.35s) |
+| `sfx_amb_wood_creak` | `indoor`, `attic` | `sfx_amb_wood_creak.ogg` (CC0 OpenGameArt: Tree Creaking) |
+| `sfx_amb_water_drip` | `cellar` | `sfx_amb_water_drip.wav` (synthesized echoing drop) |
+| `sfx_amb_night_animal` | `outdoor` | `sfx_amb_night_animal.wav` (synthesized night call) |
 
 ### Surface Footsteps (loop = `false`, bus = `SFX`)
-| Base Names | Surface / Area | Starter Files |
+| Base Names | Surface / Area | Files & Source (All CC0) |
 | :--- | :--- | :--- |
-| `sfx_footstep_tile_1`, `sfx_footstep_tile_2` | Ground-floor heritage tiles | `.wav` (0.16s each) |
-| `sfx_footstep_wood_1`, `sfx_footstep_wood_2` | Attic, attic stairs, raised animal barn | `.wav` (existing) |
-| `sfx_footstep_concrete_1`, `sfx_footstep_concrete_2` | Cellar, tunnel, garage, back shack | `.wav` (0.18s each) |
-| `sfx_footstep_grass_1`, `sfx_footstep_grass_2` | Compound yard grass | `.wav` (0.20s each) |
-| `sfx_footstep_gravel_1`, `sfx_footstep_gravel_2` | Driveway & main road | `.wav` (0.20s each) |
+| `sfx_footstep_tile_1`, `sfx_footstep_tile_2` | Ground-floor heritage tiles | `.ogg` (CC0 OpenGameArt: `01/02-footstep.ogg`) |
+| `sfx_footstep_wood_1`, `sfx_footstep_wood_2` | Attic, attic stairs, raised animal barn | `.ogg` (CC0 Kenney.nl RPG Audio: `footstep00/01.ogg`) |
+| `sfx_footstep_concrete_1`, `sfx_footstep_concrete_2` | Cellar, tunnel, garage, back shack | `.ogg` (CC0 OpenGameArt: Fantozzi `StoneL1/R1.ogg`) |
+| `sfx_footstep_grass_1`, `sfx_footstep_grass_2` | Compound yard grass | `.ogg` (CC0 Kenney.nl RPG Audio: `footstep08/09.ogg`) |
+| `sfx_footstep_gravel_1`, `sfx_footstep_gravel_2` | Driveway & main road | `.ogg` (CC0 OpenGameArt: Fantozzi `SandL1/R1.ogg`) |
 
 ### Player Interactions (loop = `false`, bus = `SFX`)
 | Base Name | Trigger | Starter File |
@@ -61,3 +61,11 @@ If you keep the old `.wav` while adding a `.ogg` with the same base name, the `.
 | `sfx_pocong_hop` | `false` | Pocong heavy bound-body hop thud |
 | `sfx_pocong_jumpscare` | `false` | Pocong jumpscare sting (existing) |
 | `sfx_stinger_breach` | `false` | Pontianak house breach / wardrobe rip stinger |
+
+## CC0 Credits (Optional Attribution)
+- Crickets Ambient Noise (Loopable) by *Wolfgang_* / Ted Kerr (CC0, OpenGameArt)
+- Ambient Horror (CC0, OpenGameArt)
+- Tree Creaking (CC0, OpenGameArt)
+- Fantozzi's Footsteps (CC0, OpenGameArt)
+- Footsteps (`01/02-footstep.ogg`, CC0, OpenGameArt)
+- RPG Audio Pack by *Kenney.nl* (CC0)

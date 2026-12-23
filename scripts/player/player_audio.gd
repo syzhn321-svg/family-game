@@ -7,11 +7,11 @@ extends RefCounted
 const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 const SURFACE_VOLUME_DB := {
-	"tile": 4.5,
-	"wood": 3.5,
-	"concrete": 4.0,
-	"gravel": 4.5,
-	"grass": 2.0,
+	"tile": 2.0,
+	"wood": 2.5,
+	"concrete": 2.0,
+	"gravel": 2.5,
+	"grass": 1.5,
 }
 
 var p: CharacterBody3D = null
