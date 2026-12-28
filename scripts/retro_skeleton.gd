@@ -12,7 +12,6 @@ extends Node3D
 
 @export var character_name: String = "Syazril"
 @export var is_male: bool = true
-@export var is_dad: bool = false
 @export var custom_avatar: Dictionary = {}
 
 const CUSTOM_SKIN_TONES: Array[Color] = [
@@ -27,8 +26,9 @@ const PATH_ALEYSA_FACE   := "res://assets/characters/aleysa_face.png"
 const PATH_AMELYA_FACE   := "res://assets/characters/amelya_face.png"
 const PATH_SYAZRIL_FACE  := "res://assets/characters/syazril_face.png"
 const PATH_SYAHIRUL_FACE := "res://assets/characters/syahirul_face.png"
-const PATH_DAD_FACE      := "res://assets/characters/dad_face.png"
-const ITEM_MODELS_SCRIPT  := preload("res://scripts/item_models.gd")
+const ITEM_MODELS_SCRIPT := preload("res://scripts/item_models.gd")
+const PSX_RIG_SCRIPT     := preload("res://scripts/psx_character_rig.gd")
+const USE_PSX_RIG        := true
 
 static var _texture_cache: Dictionary = {}
 
@@ -69,6 +69,9 @@ var right_hand: Node3D = null
 var held_item_mount: Node3D = null
 var held_item_model: Node3D = null
 var current_held_mode: String = ""
+var chest_light_mount: Node3D = null
+var chest_light_model: Node3D = null
+var current_mounted_light_mode: String = ""
 var _visual_layer_mask: int = 1
 var crank_arm_ref: Node3D = null
 var _lockpick_tool_r: Node3D = null
@@ -116,6 +119,7 @@ var _paper_bag_panic: Array[Node3D] = []
 var _paper_bag_downed: Array[Node3D] = []
 var _stealth_dim_mats: Array[Dictionary] = []
 var _cosmetic_anim_t: float = 0.0
+var _psx_rig: PsxCharacterRig = null
 
 
 static func create_character(p_name: String, avatar: Dictionary = {}) -> RetroSkeleton:
@@ -123,21 +127,14 @@ static func create_character(p_name: String, avatar: Dictionary = {}) -> RetroSk
 	skel.character_name = p_name
 	skel.custom_avatar = avatar.duplicate()
 	var norm_name := p_name.to_lower()
-	if "dad" in norm_name or "ayah" in norm_name:
+	if "syazril" in norm_name or "syahirul" in norm_name:
 		skel.is_male = true
-		skel.is_dad = true
-	elif "syazril" in norm_name or "syahirul" in norm_name:
-		skel.is_male = true
-		skel.is_dad = false
 	elif "amelya" in norm_name or "aleysa" in norm_name:
 		skel.is_male = false
-		skel.is_dad = false
 	elif norm_name == "custom" or norm_name == "survivor":
 		skel.is_male = (int(avatar.get("gender", 0)) == 0)
-		skel.is_dad = false
 	else:
 		skel.is_male = true
-		skel.is_dad = false
 	skel._build_skeleton()
 	return skel
 
@@ -152,16 +149,13 @@ func _build_skeleton() -> void:
 	var is_amelya   := ("amelya" in norm)
 	var is_syazril  := ("syazril" in norm)
 	var is_syahirul := ("syahirul" in norm)
-	var is_dad_char := ("dad" in norm or "ayah" in norm)
-	var is_custom   := (norm == "custom" or norm == "survivor") or (not (is_aleysa or is_amelya or is_syazril or is_syahirul or is_dad_char))
+	var is_custom   := (norm == "custom" or norm == "survivor") or (not (is_aleysa or is_amelya or is_syazril or is_syahirul))
 	var is_female   := is_aleysa or is_amelya
 	var is_custom_headscarf := is_custom and int(custom_avatar.get("accessory", 0)) == 1
 	var is_custom_full_head := is_custom and (int(custom_avatar.get("accessory", 0)) in [1, 5, 7, 9])
 
-	# Proportions: Male (~1.82m, Dad ~1.85m), Female (~1.66m)
+	# Proportions: Male (~1.82m), Female (~1.66m)
 	var height_mult: float = 1.05 if is_male else 0.92
-	if is_dad:
-		height_mult = 1.07
 
 	var shoulder_hw: float = 0.22 if is_male else 0.17
 	var hip_hw: float = 0.11 if is_male else 0.072
@@ -169,9 +163,6 @@ func _build_skeleton() -> void:
 	var chest_h: float = 0.44 * height_mult
 	var chest_d: float = 0.21 if is_male else 0.17
 	var limb_thickness: float = 1.08 if is_male else 0.89
-	if is_dad:
-		chest_w *= 1.05
-		chest_d *= 1.08
 
 	base_pelvis_y = 0.86 * height_mult
 
@@ -187,8 +178,6 @@ func _build_skeleton() -> void:
 		face_tex = _get_tex(PATH_SYAZRIL_FACE)
 	elif is_syahirul:
 		face_tex = _get_tex(PATH_SYAHIRUL_FACE)
-	else:
-		face_tex = _get_tex(PATH_DAD_FACE)
 
 	var p := _get_custom_palette() if is_custom else _get_palette()
 	var skin_mat   := _make_mat(p.skin)
@@ -197,6 +186,10 @@ func _build_skeleton() -> void:
 	var shoes_mat  := _make_mat(p.shoes)
 	var hair_mat   := _make_mat(p.hair)
 	var tudung_mat := _make_mat(p.get("tudung", p.hair))
+
+	if USE_PSX_RIG:
+		_build_psx_skeleton(is_aleysa, is_amelya, is_syazril, is_syahirul, is_custom, p, height_mult, shoulder_hw, hip_hw, chest_w, chest_h, chest_d, limb_thickness, hair_mat, tudung_mat)
+		return
 
 	# === ROOT / PELVIS ===
 	pelvis_node = Node3D.new()
@@ -354,18 +347,6 @@ func _build_skeleton() -> void:
 		# Subtle darker red crewneck collar ribbing (matching red crewneck tee)
 		var collar_rim := _create_box(Vector3(0.16, 0.020, 0.14), _make_mat(Color(0.56, 0.07, 0.14)), Vector3(0.0, chest_h + 0.005, -0.015))
 		chest_node.add_child(collar_rim)
-
-	elif is_dad:
-		# Dad Polo Shirt Collar flaps & buttons (front is -Z)
-		var collar_mat := _make_mat(Color(0.58, 0.52, 0.38))
-		var collar_l := _create_box(Vector3(0.065, 0.042, 0.015), collar_mat, Vector3(-0.055, chest_h - 0.01, -chest_d * 0.5 - 0.008))
-		collar_l.rotation_degrees.z = -18.0
-		var collar_r := _create_box(Vector3(0.065, 0.042, 0.015), collar_mat, Vector3(0.055, chest_h - 0.01, -chest_d * 0.5 - 0.008))
-		collar_r.rotation_degrees.z = 18.0
-		var button_strip := _create_box(Vector3(0.028, 0.13, 0.012), _make_mat(Color(0.42, 0.36, 0.25)), Vector3(0.0, chest_h - 0.08, -chest_d * 0.5 - 0.006))
-		chest_node.add_child(collar_l)
-		chest_node.add_child(collar_r)
-		chest_node.add_child(button_strip)
 
 	if is_custom:
 		_build_custom_top_and_accessory(chest_w, chest_h, chest_d, shirt_mat, p)
@@ -542,16 +523,6 @@ func _build_skeleton() -> void:
 			head_node.add_child(sg_arm_l)
 			head_node.add_child(sg_arm_r)
 
-		elif is_dad:
-			# Mature swept hair with grey temple flecks flush to skull
-			var hairline := _create_ellipsoid(0.076, 0.016, 0.022, hair_mat, Vector3(0.0, 0.198, -0.070), 10, 6)
-			var grey_mat := _make_mat(Color(0.52, 0.50, 0.49))
-			var grey_l := _create_ellipsoid(0.014, 0.024, 0.024, grey_mat, Vector3(-0.084, 0.150, 0.010), 8, 6)
-			var grey_r := _create_ellipsoid(0.014, 0.024, 0.024, grey_mat, Vector3(0.084, 0.150, 0.010), 8, 6)
-			head_node.add_child(hairline)
-			head_node.add_child(grey_l)
-			head_node.add_child(grey_r)
-
 	# === SHOULDERS & ARMS (Simple Colored) ===
 	var arm_len := 0.26 * height_mult
 	var forearm_len := 0.24 * height_mult
@@ -603,17 +574,12 @@ func _build_skeleton() -> void:
 		var l_farm_mesh := _create_tapered_limb(0.039 * limb_thickness, 0.039 * limb_thickness, 0.032 * limb_thickness, 0.032 * limb_thickness, forearm_len * 1.06, skin_mat, Vector3(0.0, -forearm_len * 0.48, 0.0))
 		left_forearm.add_child(l_farm_mesh)
 
-	# Syazril G-Shock Watch on Left Wrist / Dad Gold Watch on Left Wrist
+	# Syazril G-Shock Watch on Left Wrist
 	if is_syazril:
 		var watch_mesh := _create_cylinder(0.036 * limb_thickness, 0.036 * limb_thickness, 0.028, _make_mat(Color(0.11, 0.11, 0.13)), Vector3(0.0, -forearm_len * 0.85, 0.0))
 		var watch_dial := _create_box(Vector3(0.032, 0.030, 0.012), _make_mat(Color(0.62, 0.66, 0.68)), Vector3(0.0, -forearm_len * 0.85, -0.036 * limb_thickness))
 		left_forearm.add_child(watch_mesh)
 		left_forearm.add_child(watch_dial)
-	elif is_dad:
-		var watch_mesh := _create_cylinder(0.035 * limb_thickness, 0.035 * limb_thickness, 0.022, _make_mat(Color(0.20, 0.18, 0.15)), Vector3(0.0, -forearm_len * 0.88, 0.0))
-		var watch_face := _create_box(Vector3(0.028, 0.024, 0.012), _make_mat(Color(0.85, 0.70, 0.30)), Vector3(0.0, -forearm_len * 0.88, -0.035 * limb_thickness))
-		left_forearm.add_child(watch_mesh)
-		left_forearm.add_child(watch_face)
 
 	left_hand = Node3D.new()
 	left_hand.name = "LeftHand"
@@ -682,6 +648,11 @@ func _build_skeleton() -> void:
 	held_item_mount.position = Vector3(0.0, -0.045, -0.035)
 	right_hand.add_child(held_item_mount)
 
+	chest_light_mount = Node3D.new()
+	chest_light_mount.name = "ChestLightMount"
+	chest_light_mount.position = Vector3(-0.105, 0.135, -0.172) if is_male else Vector3(-0.085, 0.115, -0.142)
+	chest_node.add_child(chest_light_mount)
+
 	# === HIPS & LEGS (Simple Colored) ===
 	var thigh_len := 0.40 * height_mult
 	var shin_len := 0.38 * height_mult
@@ -711,7 +682,7 @@ func _build_skeleton() -> void:
 	left_foot.name = "LeftFoot"
 	left_foot.position.y = -shin_len
 	left_shin.add_child(left_foot)
-	var sole_col := Color(0.12, 0.08, 0.06) if (is_dad or is_amelya) else Color(0.84, 0.84, 0.84)
+	var sole_col := Color(0.12, 0.08, 0.06) if is_amelya else Color(0.84, 0.84, 0.84)
 	left_foot.add_child(_create_sculpted_shoe(limb_thickness, shoes_mat, _make_mat(sole_col)))
 
 	# Right Leg (+X)
@@ -891,13 +862,55 @@ func update_held_item(mode: String, is_light_on: bool = false) -> void:
 		crank_arm_ref = held_item_model.get_meta("crank_arm") if held_item_model.has_meta("crank_arm") else null
 
 
-func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0, wake_state: int = 2, wake_progress: float = 1.0, is_paranoid: bool = false, is_dead: bool = false, is_lockpicking: bool = false, door_reach_blend: float = 0.0, hide_mode: int = 0) -> void:
+func update_mounted_light(mode: String, is_light_on: bool = false) -> void:
+	var want_mounted: bool = (not mode.is_empty()) and mode != "disabled" and mode != "lantern"
+	if not want_mounted:
+		current_mounted_light_mode = ""
+		if is_instance_valid(chest_light_model):
+			chest_light_model.queue_free()
+		chest_light_model = null
+		if current_held_mode != "crank":
+			crank_arm_ref = null
+		return
+	if mode == current_mounted_light_mode and is_instance_valid(chest_light_model):
+		ITEM_MODELS_SCRIPT.set_item_light_state(chest_light_model, is_light_on, mode)
+		return
+	current_mounted_light_mode = mode
+	if is_instance_valid(chest_light_model):
+		chest_light_model.queue_free()
+		chest_light_model = null
+	if chest_light_mount == null:
+		return
+	chest_light_model = ITEM_MODELS_SCRIPT.create_item(mode, false, is_light_on)
+	if chest_light_model:
+		chest_light_model.scale = Vector3(0.86, 0.86, 0.86)
+		chest_light_mount.add_child(chest_light_model)
+		var bracket := ITEM_MODELS_SCRIPT.build_chest_mount_bracket()
+		if bracket:
+			chest_light_model.add_child(bracket)
+		if _visual_layer_mask != 1:
+			_apply_visual_layer_recursive(chest_light_model, _visual_layer_mask)
+		if mode == "crank":
+			crank_arm_ref = chest_light_model.get_meta("pull_cord", null) as Node3D if chest_light_model.has_meta("pull_cord") else (chest_light_model.get_meta("crank_arm", null) as Node3D if chest_light_model.has_meta("crank_arm") else null)
+
+
+func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float, is_sprinting: bool = false, held_mode: String = "", is_cranking: bool = false, head_pitch: float = 0.0, is_light_on: bool = false, crank_reach_blend: float = 0.0, wake_state: int = 2, wake_progress: float = 1.0, is_paranoid: bool = false, is_dead: bool = false, is_lockpicking: bool = false, door_reach_blend: float = 0.0, hide_mode: int = 0, mounted_light_mode: String = "", is_mounted_light_on: bool = false) -> void:
 	anim_timer += delta
 
 	var hide_held: bool = is_paranoid or is_dead or is_lockpicking or (hide_mode == 2 or hide_mode == 3)
 	var has_item: bool = (not hide_held) and not (held_mode.is_empty() or held_mode == "disabled")
 	var is_lantern: bool = (held_mode == "lantern")
-	var is_crank_item: bool = (held_mode == "crank")
+	var is_held_crank: bool = (held_mode == "crank")
+	var is_crank_item: bool = is_held_crank or (mounted_light_mode == "crank")
+
+	# Sync chest/shoulder-mounted flashlight (hidden when dead/laying/hiding/lockpicking)
+	if is_dead or wake_state != 2 or hide_mode == 2 or hide_mode == 3:
+		if chest_light_model and is_instance_valid(chest_light_model):
+			chest_light_model.visible = false
+	else:
+		update_mounted_light(mounted_light_mode, is_mounted_light_on)
+		if chest_light_model and is_instance_valid(chest_light_model):
+			chest_light_model.visible = true
 
 	# Check and synchronize held item in 3rd person
 	if hide_held:
@@ -911,10 +924,12 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 
 	if is_dead:
 		_update_unconscious_pose(delta)
+		if _psx_rig: _psx_rig.sync_from_retro_joints(self)
 		return
 
 	if is_paranoid:
 		_update_paranoid_pose(delta)
+		if _psx_rig: _psx_rig.sync_from_retro_joints(self)
 		return
 
 	if wake_state != 2:
@@ -923,6 +938,7 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 		if _lockpick_tool_l and is_instance_valid(_lockpick_tool_l):
 			_lockpick_tool_l.visible = false
 		_update_laying_or_waking_pose(delta, wake_state, wake_progress)
+		if _psx_rig: _psx_rig.sync_from_retro_joints(self)
 		return
 
 	if is_lockpicking:
@@ -932,6 +948,7 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 		if _lockpick_tool_l and is_instance_valid(_lockpick_tool_l):
 			_lockpick_tool_l.visible = true
 		_update_lockpicking_pose(delta)
+		if _psx_rig: _psx_rig.sync_from_retro_joints(self)
 		return
 	else:
 		if _lockpick_tool_r and is_instance_valid(_lockpick_tool_r):
@@ -941,11 +958,19 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 
 	if hide_mode == 2 or hide_mode == 3:
 		_update_hiding_pose(delta, hide_mode, head_pitch)
+		if _psx_rig: _psx_rig.sync_from_retro_joints(self)
 		return
 
-	# Rotate mechanical crank arm on dynamo model when cranking
-	if is_cranking and crank_arm_ref and is_instance_valid(crank_arm_ref):
-		crank_arm_ref.rotation.x += delta * 24.0
+	# Animate pull-cord dynamo ripcord stretch when pulling
+	if crank_arm_ref and is_instance_valid(crank_arm_ref):
+		if is_cranking and is_crank_item:
+			var pc := fmod(anim_timer * 2.6, 1.0)
+			var yank := smoothstep(0.0, 0.42, pc) if pc < 0.42 else (1.0 - smoothstep(0.42, 1.0, pc))
+			crank_arm_ref.scale = Vector3(1.0, 1.0 + yank * 1.45, 1.0)
+			crank_arm_ref.rotation.x = deg_to_rad(-16.0 * yank)
+		else:
+			crank_arm_ref.scale = crank_arm_ref.scale.lerp(Vector3.ONE, minf(1.0, delta * 12.0))
+			crank_arm_ref.rotation.x = lerpf(crank_arm_ref.rotation.x, 0.0, minf(1.0, delta * 12.0))
 
 	# === BIOMECHANICAL AIM KINEMATICS (Hips, Spine, Neck, Head) ===
 	# Natural multi-joint distribution of player aim pitch across the full skeletal chain:
@@ -1107,7 +1132,7 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 			# Flashlight, Hand-Crank Dynamo, or UV Blacklight aimed forward (tracks head pitch seamlessly with torso)
 			var hold_bob := sin(walk_cycle if is_moving else (anim_timer * 1.6)) * (0.025 if is_moving else 0.01)
 			var crank_blend_amt: float = 1.0 if is_cranking else clampf(crank_reach_blend, 0.0, 1.0)
-			if (is_cranking or crank_blend_amt > 0.01) and is_crank_item:
+			if (is_cranking or crank_blend_amt > 0.01) and is_held_crank:
 				# Bring right arm towards chest center so the right-side crank is accessible to the left hand
 				var tgt_rs_x: float = deg_to_rad(30.0) + pitch_clamped * 0.25
 				var tgt_rs_y: float = deg_to_rad(14.0)
@@ -1144,7 +1169,7 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 
 		# LEFT ARM:
 		var left_crank_blend: float = 1.0 if is_cranking else clampf(crank_reach_blend, 0.0, 1.0)
-		if (is_cranking or left_crank_blend > 0.01) and is_crank_item:
+		if (is_cranking or left_crank_blend > 0.01) and is_held_crank:
 			# Left arm reaches across chest to right side where the crank handle physically sits on the flashlight!
 			var crank_phase := fmod(anim_timer * 24.0, TAU)
 			var rot_wobble_x := (sin(crank_phase) * 0.18) if is_cranking else 0.0
@@ -1248,7 +1273,25 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 				right_hand.rotation.x = lerpf(right_hand.rotation.x, 0.0, delta * 8.0)
 
 	var is_cranking_left: bool = is_crank_item and (is_cranking or crank_reach_blend > 0.01)
-	if not is_cranking_left:
+	if is_cranking_left:
+		# Pull-Cord Chest Dynamo: left hand reaches straight up to LEFT chest strap and yanks down
+		var lb: float = 1.0 if is_cranking else clampf(crank_reach_blend, 0.0, 1.0)
+		var pc_l := fmod(anim_timer * 2.6, 1.0)
+		var yank_l := (smoothstep(0.0, 0.42, pc_l) if pc_l < 0.42 else (1.0 - smoothstep(0.42, 1.0, pc_l))) if is_cranking else 0.0
+		var tgt_ls_x := lerpf(deg_to_rad(42.0), deg_to_rad(14.0), yank_l)
+		var tgt_ls_y := lerpf(deg_to_rad(-16.0), deg_to_rad(-6.0), yank_l)
+		var tgt_ls_z := lerpf(deg_to_rad(-12.0), deg_to_rad(-6.0), yank_l)
+		var tgt_le_x := lerpf(deg_to_rad(100.0), deg_to_rad(52.0), yank_l)
+		if left_shoulder:
+			left_shoulder.rotation.x = lerpf(left_shoulder.rotation.x, tgt_ls_x, lb * minf(1.0, delta * 16.0))
+			left_shoulder.rotation.y = lerpf(left_shoulder.rotation.y, tgt_ls_y, lb * minf(1.0, delta * 16.0))
+			left_shoulder.rotation.z = lerpf(left_shoulder.rotation.z, tgt_ls_z, lb * minf(1.0, delta * 16.0))
+		if left_elbow:
+			left_elbow.rotation.x = lerpf(left_elbow.rotation.x, tgt_le_x, lb * minf(1.0, delta * 16.0))
+		if left_hand:
+			left_hand.rotation.x = lerpf(left_hand.rotation.x, deg_to_rad(-12.0), lb * minf(1.0, delta * 16.0))
+			left_hand.rotation.z = lerpf(left_hand.rotation.z, deg_to_rad(4.0), lb * minf(1.0, delta * 16.0))
+	elif not is_cranking_left:
 		if door_reach_blend > 0.01:
 			var b := clampf(door_reach_blend, 0.0, 1.0)
 			if left_shoulder:
@@ -1262,6 +1305,141 @@ func update_pose(speed: float, is_moving: bool, is_crouching: bool, delta: float
 				left_hand.rotation.z = lerpf(left_hand.rotation.z, deg_to_rad(-18.0), b)
 		elif left_hand:
 			left_hand.rotation.z = lerpf(left_hand.rotation.z, 0.0, delta * 10.0)
+	if _psx_rig:
+		_psx_rig.sync_from_retro_joints(self)
+
+
+func _build_psx_skeleton(is_aleysa: bool, is_amelya: bool, is_syazril: bool, is_syahirul: bool, is_custom: bool, p: Dictionary, height_mult: float, shoulder_hw: float, hip_hw: float, chest_w: float, chest_h: float, chest_d: float, limb_thickness: float, hair_mat: StandardMaterial3D, tudung_mat: StandardMaterial3D) -> void:
+	# Lightweight invisible joint-pivot hierarchy driving ALL existing procedural animation math
+	pelvis_node = Node3D.new()
+	pelvis_node.name = "Pelvis"
+	pelvis_node.position.y = base_pelvis_y
+	add_child(pelvis_node)
+
+	chest_node = Node3D.new()
+	chest_node.name = "Chest"
+	chest_node.position.y = 0.08 * height_mult
+	pelvis_node.add_child(chest_node)
+
+	neck_node = Node3D.new()
+	neck_node.name = "Neck"
+	neck_node.position.y = chest_h
+	chest_node.add_child(neck_node)
+
+	head_node = Node3D.new()
+	head_node.name = "Head"
+	head_node.position.y = 0.075 * height_mult
+	neck_node.add_child(head_node)
+
+	var arm_len := 0.26 * height_mult
+	var forearm_len := 0.24 * height_mult
+
+	left_shoulder = Node3D.new(); left_shoulder.position = Vector3(-shoulder_hw, chest_h * 0.90, 0.0); chest_node.add_child(left_shoulder)
+	left_upper_arm = Node3D.new(); left_shoulder.add_child(left_upper_arm)
+	left_elbow = Node3D.new(); left_elbow.position.y = -arm_len; left_upper_arm.add_child(left_elbow)
+	left_forearm = Node3D.new(); left_elbow.add_child(left_forearm)
+	left_hand = Node3D.new(); left_hand.position.y = -forearm_len; left_forearm.add_child(left_hand)
+
+	right_shoulder = Node3D.new(); right_shoulder.position = Vector3(shoulder_hw, chest_h * 0.90, 0.0); chest_node.add_child(right_shoulder)
+	right_upper_arm = Node3D.new(); right_shoulder.add_child(right_upper_arm)
+	right_elbow = Node3D.new(); right_elbow.position.y = -arm_len; right_upper_arm.add_child(right_elbow)
+	right_forearm = Node3D.new(); right_elbow.add_child(right_forearm)
+	right_hand = Node3D.new(); right_hand.position.y = -forearm_len; right_forearm.add_child(right_hand)
+
+	var thigh_len := 0.40 * height_mult
+	var shin_len := 0.38 * height_mult
+
+	left_hip = Node3D.new(); left_hip.position = Vector3(-hip_hw, -0.06, 0.0); pelvis_node.add_child(left_hip)
+	left_thigh = Node3D.new(); left_hip.add_child(left_thigh)
+	left_knee = Node3D.new(); left_knee.position.y = -thigh_len; left_thigh.add_child(left_knee)
+	left_shin = Node3D.new(); left_knee.add_child(left_shin)
+	left_foot = Node3D.new(); left_foot.position.y = -shin_len; left_shin.add_child(left_foot)
+
+	right_hip = Node3D.new(); right_hip.position = Vector3(hip_hw, -0.06, 0.0); pelvis_node.add_child(right_hip)
+	right_thigh = Node3D.new(); right_hip.add_child(right_thigh)
+	right_knee = Node3D.new(); right_knee.position.y = -thigh_len; right_thigh.add_child(right_knee)
+	right_shin = Node3D.new(); right_knee.add_child(right_shin)
+	right_foot = Node3D.new(); right_foot.position.y = -shin_len; right_shin.add_child(right_foot)
+
+	# Build real Mixamo PSX rig
+	_psx_rig = PSX_RIG_SCRIPT.new()
+	_psx_rig.name = "PsxCharacterRig"
+	add_child(_psx_rig)
+	if is_custom:
+		_psx_rig.setup_custom(is_male, p, custom_avatar)
+	else:
+		var char_key := "syazril"
+		if is_aleysa: char_key = "aleysa"
+		elif is_amelya: char_key = "amelya"
+		elif is_syahirul: char_key = "syahirul"
+		_psx_rig.setup_story(char_key)
+
+	# Mount held item right on the PSX Mixamo right hand BoneAttachment3D
+	held_item_mount = Node3D.new()
+	held_item_mount.name = "HeldItemMount"
+	held_item_mount.position = Vector3(0.0, -0.045, -0.025)
+	if _psx_rig.right_hand_anchor:
+		_psx_rig.right_hand_anchor.add_child(held_item_mount)
+	else:
+		right_hand.add_child(held_item_mount)
+
+	chest_light_mount = Node3D.new()
+	chest_light_mount.name = "ChestLightMount"
+	chest_light_mount.position = Vector3(-0.105, 0.135, -0.172) if is_male else Vector3(-0.085, 0.115, -0.142)
+	if _psx_rig.chest_anchor:
+		_psx_rig.chest_anchor.add_child(chest_light_mount)
+	else:
+		chest_node.add_child(chest_light_mount)
+
+	# Attach ALL Custom Survivor cosmetics onto Mixamo BoneAttachment3Ds (save/restore joint refs!)
+	if is_custom:
+		var saved_chest := chest_node
+		var saved_head := head_node
+		var saved_lua := left_upper_arm
+		var saved_rua := right_upper_arm
+		var saved_lfa := left_forearm
+		var saved_rfa := right_forearm
+		var saved_lth := left_thigh
+		var saved_rth := right_thigh
+		var saved_lsh := left_shin
+		var saved_rsh := right_shin
+		var saved_lft := left_foot
+		var saved_rft := right_foot
+
+		if _psx_rig.chest_anchor: chest_node = _psx_rig.chest_anchor
+		if _psx_rig.head_anchor: head_node = _psx_rig.head_anchor
+		if _psx_rig.left_upper_arm_anchor: left_upper_arm = _psx_rig.left_upper_arm_anchor
+		if _psx_rig.right_upper_arm_anchor: right_upper_arm = _psx_rig.right_upper_arm_anchor
+		if _psx_rig.left_forearm_anchor: left_forearm = _psx_rig.left_forearm_anchor
+		if _psx_rig.right_forearm_anchor: right_forearm = _psx_rig.right_forearm_anchor
+		if _psx_rig.left_thigh_anchor: left_thigh = _psx_rig.left_thigh_anchor
+		if _psx_rig.right_thigh_anchor: right_thigh = _psx_rig.right_thigh_anchor
+		if _psx_rig.left_shin_anchor: left_shin = _psx_rig.left_shin_anchor
+		if _psx_rig.right_shin_anchor: right_shin = _psx_rig.right_shin_anchor
+		if _psx_rig.left_foot_anchor: left_foot = _psx_rig.left_foot_anchor
+		if _psx_rig.right_foot_anchor: right_foot = _psx_rig.right_foot_anchor
+
+		var shirt_mat := _make_mat(p.shirt)
+		_build_custom_top_and_accessory(chest_w, chest_h, chest_d, shirt_mat, p)
+		var head_scale: float = (1.03 if is_male else 0.96) * _psx_rig.head_scale_mult
+		_build_custom_headwear(head_scale, hair_mat, tudung_mat)
+		_build_custom_limb_details(height_mult, limb_thickness, arm_len, forearm_len, thigh_len, shin_len)
+
+		chest_node = saved_chest
+		head_node = saved_head
+		left_upper_arm = saved_lua
+		right_upper_arm = saved_rua
+		left_forearm = saved_lfa
+		right_forearm = saved_rfa
+		left_thigh = saved_lth
+		right_thigh = saved_rth
+		left_shin = saved_lsh
+		right_shin = saved_rsh
+		left_foot = saved_lft
+		right_foot = saved_rft
+
+	# Relax arms out of A-pose immediately for static Lobby/Customize previews
+	_psx_rig.sync_from_retro_joints(self)
 
 
 func _update_laying_or_waking_pose(delta: float, wake_state: int, wake_progress: float) -> void:
@@ -1403,7 +1581,9 @@ func _ensure_lockpick_tools() -> void:
 	handle_mat.albedo_color = Color(0.14, 0.14, 0.16)
 	handle_mat.roughness = 0.75
 
-	if _lockpick_tool_r == null and right_hand and is_instance_valid(right_hand):
+	var target_r: Node3D = _psx_rig.right_hand_anchor if (_psx_rig and _psx_rig.right_hand_anchor) else right_hand
+	var target_l: Node3D = _psx_rig.left_hand_anchor if (_psx_rig and _psx_rig.left_hand_anchor) else left_hand
+	if _lockpick_tool_r == null and target_r and is_instance_valid(target_r):
 		_lockpick_tool_r = Node3D.new()
 		_lockpick_tool_r.name = "LockpickToolRight"
 		_lockpick_tool_r.position = Vector3(0.0, -0.055, -0.018)
@@ -1414,9 +1594,9 @@ func _ensure_lockpick_tools() -> void:
 		_lockpick_tool_r.add_child(pick_rod)
 		_lockpick_tool_r.add_child(pick_tip)
 		_lockpick_tool_r.visible = false
-		right_hand.add_child(_lockpick_tool_r)
+		target_r.add_child(_lockpick_tool_r)
 
-	if _lockpick_tool_l == null and left_hand and is_instance_valid(left_hand):
+	if _lockpick_tool_l == null and target_l and is_instance_valid(target_l):
 		_lockpick_tool_l = Node3D.new()
 		_lockpick_tool_l.name = "LockpickToolLeft"
 		_lockpick_tool_l.position = Vector3(0.0, -0.055, -0.018)
@@ -1426,7 +1606,7 @@ func _ensure_lockpick_tools() -> void:
 		_lockpick_tool_l.add_child(wrench_arm)
 		_lockpick_tool_l.add_child(wrench_tip)
 		_lockpick_tool_l.visible = false
-		left_hand.add_child(_lockpick_tool_l)
+		target_l.add_child(_lockpick_tool_l)
 
 
 func _update_lockpicking_pose(delta: float) -> void:
@@ -1583,6 +1763,8 @@ func _apply_visual_layer_recursive(node: Node, mask: int) -> void:
 
 
 func set_head_visible(vis: bool) -> void:
+	if _psx_rig:
+		_psx_rig.set_head_visible(vis)
 	if neck_node and is_instance_valid(neck_node):
 		neck_node.visible = vis
 	if head_node and is_instance_valid(head_node):
@@ -1639,6 +1821,8 @@ func apply_seated_pose(is_driver: bool, steering_rad: float, head_yaw: float, he
 			left_hand.rotation = left_hand.rotation.lerp(Vector3.ZERO, blend)
 		if right_hand:
 			right_hand.rotation = right_hand.rotation.lerp(Vector3.ZERO, blend)
+	if _psx_rig:
+		_psx_rig.sync_from_retro_joints(self)
 	else:
 		if left_shoulder:
 			left_shoulder.rotation = left_shoulder.rotation.lerp(Vector3(deg_to_rad(28.0), 0.0, deg_to_rad(-10.0)), blend)
@@ -1652,6 +1836,8 @@ func apply_seated_pose(is_driver: bool, steering_rad: float, head_yaw: float, he
 			left_hand.rotation = left_hand.rotation.lerp(Vector3.ZERO, blend)
 		if right_hand:
 			right_hand.rotation = right_hand.rotation.lerp(Vector3.ZERO, blend)
+	if _psx_rig:
+		_psx_rig.sync_from_retro_joints(self)
 
 
 func apply_cutscene_look_and_gesture(head_yaw: float, head_pitch: float, chest_yaw: float, point_weight: float = 0.0, _delta: float = 0.016) -> void:
@@ -1673,6 +1859,8 @@ func apply_cutscene_look_and_gesture(head_yaw: float, head_pitch: float, chest_y
 			right_shoulder.rotation = right_shoulder.rotation.lerp(Vector3(deg_to_rad(54.0), deg_to_rad(-8.0), deg_to_rad(6.0)), pw)
 		if right_elbow:
 			right_elbow.rotation = right_elbow.rotation.lerp(Vector3(deg_to_rad(16.0), 0.0, 0.0), pw)
+	if _psx_rig:
+		_psx_rig.sync_from_retro_joints(self)
 
 
 func set_paranoid_outline(enabled: bool, pulse_t: float = 0.0) -> void:
@@ -1680,9 +1868,12 @@ func set_paranoid_outline(enabled: bool, pulse_t: float = 0.0) -> void:
 		_paranoid_outline_built = true
 		var sh := Shader.new()
 		sh.code = """shader_type spatial;
-render_mode unshaded, depth_test_disabled, cull_back, blend_mix;
+render_mode unshaded, depth_test_disabled, cull_front, blend_mix;
 uniform vec4 rim_color : source_color = vec4(1.0, 0.34, 0.06, 0.92);
 uniform float pulse = 0.5;
+void vertex() {
+	VERTEX += NORMAL * 0.014;
+}
 void fragment() {
 	float fresnel = pow(1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), 1.9);
 	float edge = smoothstep(0.16, 0.82, fresnel);
@@ -1692,7 +1883,10 @@ void fragment() {
 """
 		_paranoid_aura_mat = ShaderMaterial.new()
 		_paranoid_aura_mat.shader = sh
-		_build_skeleton_outline_recursive(self)
+		if _psx_rig:
+			_paranoid_outline_meshes.append_array(_psx_rig.build_outline_meshes(_paranoid_aura_mat))
+		else:
+			_build_skeleton_outline_recursive(self)
 
 	for om in _paranoid_outline_meshes:
 		if is_instance_valid(om):
@@ -1955,200 +2149,197 @@ func _build_custom_face(head_scale: float, skin_mat: StandardMaterial3D) -> void
 
 func _build_custom_top_and_accessory(chest_w: float, chest_h: float, chest_d: float, shirt_mat: StandardMaterial3D, p: Dictionary) -> void:
 	var top_style: int = int(custom_avatar.get("top_style", 0))
+	var psx_mode := (_psx_rig != null)
+	var cw: float = _psx_rig.chest_width if psx_mode else chest_w
+	var ch: float = _psx_rig.chest_height if psx_mode else chest_h
+	var cd: float = _psx_rig.chest_depth if psx_mode else chest_d
+	var fz: float = -cd * 0.5
+	var bz: float = cd * 0.5
+
 	if top_style == 1:
-		# Hoodie: folded hood collar at back + drawstrings on front
+		# Hoodie: folded hood collar at back + drawstrings flush on front chest
 		var hood_mat := _make_mat(p.shirt.darkened(0.12))
-		var hood := _create_box(Vector3(chest_w * 0.52, 0.09, 0.11), hood_mat, Vector3(0.0, chest_h - 0.02, chest_d * 0.5 + 0.03))
+		var hood := _create_box(Vector3(cw * 0.48, 0.085, 0.095), hood_mat, Vector3(0.0, ch - 0.025, bz + 0.022))
 		chest_node.add_child(hood)
 		var cord_mat := _make_mat(Color(0.86, 0.86, 0.84))
 		for sx in [-1.0, 1.0]:
-			var cord := _create_box(Vector3(0.012, 0.11, 0.010), cord_mat, Vector3(sx * 0.042, chest_h - 0.07, -chest_d * 0.5 - 0.008))
+			var cord := _create_box(Vector3(0.011, 0.105, 0.010), cord_mat, Vector3(sx * 0.038, ch - 0.075, fz - 0.004))
 			chest_node.add_child(cord)
 	elif top_style == 2:
-		# Jacket: open front lapel + inner tee strip
-		var inner_mat := _make_mat(Color(0.84, 0.84, 0.82))
-		var inner_tee := _create_box(Vector3(0.085, chest_h * 0.88, 0.012), inner_mat, Vector3(0.0, chest_h * 0.48, -chest_d * 0.5 - 0.006))
+		# Jacket: collar trim (white inner tee is UV-painted seamlessly on PSX!)
+		if not psx_mode:
+			var inner_mat := _make_mat(Color(0.84, 0.84, 0.82))
+			chest_node.add_child(_create_box(Vector3(0.085, ch * 0.88, 0.012), inner_mat, Vector3(0.0, ch * 0.48, fz - 0.006)))
 		var collar_mat := _make_mat(shirt_mat.albedo_color.darkened(0.18))
-		var collar := _create_box(Vector3(0.20, 0.045, chest_d * 0.86), collar_mat, Vector3(0.0, chest_h - 0.01, 0.01))
-		chest_node.add_child(inner_tee)
+		var collar := _create_box(Vector3(cw * 0.48, 0.040, cd * 0.65), collar_mat, Vector3(0.0, ch - 0.012, 0.01))
 		chest_node.add_child(collar)
 	elif top_style == 3:
-		# Hi-Vis Safety Vest with flashlight-reactive retro-reflective stripes
-		var vest_mat := _make_mat(Color(0.76, 0.96, 0.12))
-		var stripe_mat := _make_reflective_mat(Color(0.56, 0.58, 0.60), Color(0.95, 1.0, 0.98), 2.8)
-		var vest := _create_box(Vector3(chest_w * 1.04, chest_h * 0.82, chest_d * 1.06), vest_mat, Vector3(0.0, chest_h * 0.45, 0.0))
-		var stripe_1 := _create_box(Vector3(chest_w * 1.06, 0.036, chest_d * 1.08), stripe_mat, Vector3(0.0, chest_h * 0.28, 0.0))
-		var stripe_2 := _create_box(Vector3(chest_w * 1.06, 0.036, chest_d * 1.08), stripe_mat, Vector3(0.0, chest_h * 0.55, 0.0))
-		chest_node.add_child(vest)
-		chest_node.add_child(stripe_1)
-		chest_node.add_child(stripe_2)
-		for sx in [-1.0, 1.0]:
-			chest_node.add_child(_create_box(Vector3(0.040, chest_h * 0.34, chest_d * 1.08), stripe_mat, Vector3(sx * chest_w * 0.28, chest_h * 0.78, 0.0)))
+		# Hi-Vis Safety Vest (UV-painted directly on PSX torso with reflective bands!)
+		if not psx_mode:
+			var vest_mat := _make_mat(Color(0.76, 0.96, 0.12))
+			var stripe_mat := _make_reflective_mat(Color(0.56, 0.58, 0.60), Color(0.95, 1.0, 0.98), 2.8)
+			chest_node.add_child(_create_box(Vector3(cw * 1.04, ch * 0.82, cd * 1.06), vest_mat, Vector3(0.0, ch * 0.45, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.06, 0.036, cd * 1.08), stripe_mat, Vector3(0.0, ch * 0.28, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.06, 0.036, cd * 1.08), stripe_mat, Vector3(0.0, ch * 0.55, 0.0)))
+			for sx in [-1.0, 1.0]:
+				chest_node.add_child(_create_box(Vector3(0.040, ch * 0.34, cd * 1.08), stripe_mat, Vector3(sx * cw * 0.28, ch * 0.78, 0.0)))
 	elif top_style == 4:
-		# Tuxedo: white shirt front + bowtie + dark lapels
-		var white_mat := _make_mat(Color(0.94, 0.94, 0.92))
+		# Tuxedo: suit & white V-front UV-painted on PSX; crisp 3D red bowtie at collar!
+		if not psx_mode:
+			chest_node.add_child(_create_box(Vector3(0.11, ch * 0.84, 0.014), _make_mat(Color(0.94, 0.94, 0.92)), Vector3(0.0, ch * 0.50, fz - 0.006)))
 		var bow_mat := _make_mat(Color(0.75, 0.10, 0.14))
-		var tux_front := _create_box(Vector3(0.11, chest_h * 0.84, 0.014), white_mat, Vector3(0.0, chest_h * 0.50, -chest_d * 0.5 - 0.006))
-		var bowtie := _create_box(Vector3(0.072, 0.030, 0.016), bow_mat, Vector3(0.0, chest_h - 0.04, -chest_d * 0.5 - 0.014))
-		chest_node.add_child(tux_front)
+		var bowtie := _create_box(Vector3(0.068, 0.028, 0.016), bow_mat, Vector3(0.0, ch - 0.042, fz - 0.008))
 		chest_node.add_child(bowtie)
 	elif top_style == 5:
-		# Hospital Gown: pale clinical bib + back tie straps + chest ECG + hidden UV ward stamp
-		var gown_mat := _make_mat(Color(0.68, 0.84, 0.82))
-		var tie_mat := _make_mat(Color(0.90, 0.92, 0.92))
-		var bib := _create_box(Vector3(chest_w * 1.02, chest_h * 0.92, chest_d * 1.04), gown_mat, Vector3(0.0, chest_h * 0.46, 0.0))
-		var tie_top := _create_box(Vector3(0.16, 0.020, 0.014), tie_mat, Vector3(0.0, chest_h * 0.78, chest_d * 0.5 + 0.008))
-		var tie_mid := _create_box(Vector3(0.16, 0.020, 0.014), tie_mat, Vector3(0.0, chest_h * 0.44, chest_d * 0.5 + 0.008))
-		chest_node.add_child(bib)
-		chest_node.add_child(tie_top)
-		chest_node.add_child(tie_mid)
-		_add_chest_ecg_bars(chest_h, chest_d, Vector3(chest_w * 0.25, chest_h * 0.74, -chest_d * 0.53), 3)
-		var uv_stamp_mat := _make_uv_mat(Color(0.18, 0.88, 1.0))
-		var uv_nodes: Array[Node3D] = []
-		var stamp_a := _create_box(Vector3(0.11, 0.024, 0.008), uv_stamp_mat, Vector3(-chest_w * 0.20, chest_h * 0.52, -chest_d * 0.53))
-		var stamp_b := _create_box(Vector3(0.14, 0.032, 0.008), uv_stamp_mat, Vector3(0.0, chest_h * 0.62, chest_d * 0.53))
-		for n in [stamp_a, stamp_b]:
-			n.visible = false
-			chest_node.add_child(n)
-			uv_nodes.append(n)
-		_uv_entries.append({"mat": uv_stamp_mat, "nodes": uv_nodes, "uv_col": Color(0.18, 0.88, 1.0), "max_energy": 2.6, "hide_when_unlit": true})
+		# Hospital Gown: UV-painted cloth + hidden UV stamp; 3D ECG heartbeat bars flush on front chest!
+		if not psx_mode:
+			var gown_mat := _make_mat(Color(0.68, 0.84, 0.82))
+			var tie_mat := _make_mat(Color(0.90, 0.92, 0.92))
+			chest_node.add_child(_create_box(Vector3(cw * 1.02, ch * 0.92, cd * 1.04), gown_mat, Vector3(0.0, ch * 0.46, 0.0)))
+			chest_node.add_child(_create_box(Vector3(0.16, 0.020, 0.014), tie_mat, Vector3(0.0, ch * 0.78, bz + 0.008)))
+			chest_node.add_child(_create_box(Vector3(0.16, 0.020, 0.014), tie_mat, Vector3(0.0, ch * 0.44, bz + 0.008)))
+			var uv_stamp_mat := _make_uv_mat(Color(0.18, 0.88, 1.0))
+			var uv_nodes: Array[Node3D] = []
+			var stamp_a := _create_box(Vector3(0.11, 0.024, 0.008), uv_stamp_mat, Vector3(-cw * 0.20, ch * 0.52, fz - 0.008))
+			var stamp_b := _create_box(Vector3(0.14, 0.032, 0.008), uv_stamp_mat, Vector3(0.0, ch * 0.62, bz + 0.008))
+			for n in [stamp_a, stamp_b]:
+				n.visible = false
+				chest_node.add_child(n)
+				uv_nodes.append(n)
+			_uv_entries.append({"mat": uv_stamp_mat, "nodes": uv_nodes, "uv_col": Color(0.18, 0.88, 1.0), "max_energy": 2.6, "hide_when_unlit": true})
+		_add_chest_ecg_bars(ch, cd, Vector3(cw * 0.18, ch * 0.72, fz - 0.006), 3)
 	elif top_style == 6:
-		# Chaotic Cardboard Armor with duct tape
+		# Chaotic Cardboard Armor with duct tape sized around real PSX torso
 		var box_mat := _make_mat(Color(0.66, 0.50, 0.32))
 		var tape_mat := _make_mat(Color(0.62, 0.65, 0.68))
-		var plate := _create_box(Vector3(chest_w * 1.12, chest_h * 0.86, chest_d * 1.16), box_mat, Vector3(0.0, chest_h * 0.48, 0.0))
-		var tape := _create_box(Vector3(chest_w * 1.14, 0.045, chest_d * 1.18), tape_mat, Vector3(0.0, chest_h * 0.50, 0.0))
+		var plate := _create_box(Vector3(cw * 1.04, ch * 0.82, cd * 1.08), box_mat, Vector3(0.0, ch * 0.48, 0.0))
+		var tape := _create_box(Vector3(cw * 1.06, 0.044, cd * 1.10), tape_mat, Vector3(0.0, ch * 0.50, 0.0))
 		tape.rotation_degrees.z = 14.0
 		chest_node.add_child(plate)
 		chest_node.add_child(tape)
 	elif top_style == 7:
-		# Rider Jacket [REFLECT]: night-rider jacket with high-vis piping front, back & collar
-		var r_shell := _make_mat(Color(0.11, 0.12, 0.15))
-		var refl := _make_reflective_mat(Color(0.55, 0.58, 0.62), Color(0.96, 1.0, 1.0), 3.0)
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.05, chest_h * 0.96, chest_d * 1.08), r_shell, Vector3(0.0, chest_h * 0.49, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.07, 0.032, chest_d * 1.10), refl, Vector3(0.0, chest_h * 0.68, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.07, 0.026, chest_d * 1.10), refl, Vector3(0.0, chest_h * 0.20, 0.0)))
-		var v_bar := _create_box(Vector3(0.028, chest_h * 0.58, 0.012), refl, Vector3(0.0, chest_h * 0.46, -chest_d * 0.55))
-		chest_node.add_child(v_bar)
+		# Rider Jacket [REFLECT]: UV-painted on PSX!
+		if not psx_mode:
+			var r_shell := _make_mat(Color(0.11, 0.12, 0.15))
+			var refl := _make_reflective_mat(Color(0.55, 0.58, 0.62), Color(0.96, 1.0, 1.0), 3.0)
+			chest_node.add_child(_create_box(Vector3(cw * 1.05, ch * 0.96, cd * 1.08), r_shell, Vector3(0.0, ch * 0.49, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.07, 0.032, cd * 1.10), refl, Vector3(0.0, ch * 0.68, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.07, 0.026, cd * 1.10), refl, Vector3(0.0, ch * 0.20, 0.0)))
+			chest_node.add_child(_create_box(Vector3(0.028, ch * 0.58, 0.012), refl, Vector3(0.0, ch * 0.46, fz - 0.008)))
 	elif top_style == 8:
-		# Firefighter Coat [REFLECT]: heavy turnout coat with lime-yellow & silver bands
-		var coat_mat := _make_mat(Color(0.16, 0.14, 0.12))
-		var lime_mat := _make_reflective_mat(Color(0.58, 0.68, 0.18), Color(0.88, 1.0, 0.22), 2.8)
-		var sil_mat := _make_reflective_mat(Color(0.58, 0.60, 0.62), Color(0.98, 1.0, 1.0), 2.8)
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.07, chest_h * 0.98, chest_d * 1.10), coat_mat, Vector3(0.0, chest_h * 0.49, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.09, 0.065, chest_d * 1.12), lime_mat, Vector3(0.0, chest_h * 0.24, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.095, 0.026, chest_d * 1.125), sil_mat, Vector3(0.0, chest_h * 0.24, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.09, 0.055, chest_d * 1.12), lime_mat, Vector3(0.0, chest_h * 0.64, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.095, 0.022, chest_d * 1.125), sil_mat, Vector3(0.0, chest_h * 0.64, 0.0)))
+		# Firefighter Coat [REFLECT]: UV-painted on PSX!
+		if not psx_mode:
+			var coat_mat := _make_mat(Color(0.16, 0.14, 0.12))
+			var lime_mat := _make_reflective_mat(Color(0.58, 0.68, 0.18), Color(0.88, 1.0, 0.22), 2.8)
+			var sil_mat := _make_reflective_mat(Color(0.58, 0.60, 0.62), Color(0.98, 1.0, 1.0), 2.8)
+			chest_node.add_child(_create_box(Vector3(cw * 1.07, ch * 0.98, cd * 1.10), coat_mat, Vector3(0.0, ch * 0.49, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.09, 0.065, cd * 1.12), lime_mat, Vector3(0.0, ch * 0.24, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.095, 0.026, cd * 1.125), sil_mat, Vector3(0.0, ch * 0.24, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.09, 0.055, cd * 1.12), lime_mat, Vector3(0.0, ch * 0.64, 0.0)))
+			chest_node.add_child(_create_box(Vector3(cw * 1.095, 0.022, cd * 1.125), sil_mat, Vector3(0.0, ch * 0.64, 0.0)))
 	elif top_style == 9:
-		# Sequin Jacket [REFLECT]: dark party jacket with beam-swept shimmering facets
-		var base_seq := _make_mat(Color(0.09, 0.08, 0.14))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.04, chest_h * 0.94, chest_d * 1.06), base_seq, Vector3(0.0, chest_h * 0.48, 0.0)))
-		for fi in range(12):
-			var row := fi / 4
-			var col_i := fi % 4
-			var px: float = (-0.11 + float(col_i) * 0.072) * (chest_w / 0.38)
-			var py: float = chest_h * (0.24 + float(row) * 0.24)
-			var flare_c := Color(0.95, 0.88, 1.0) if (fi % 2 == 0) else Color(0.75, 0.96, 1.0)
-			var seq_mat := _make_reflective_mat(Color(0.45, 0.44, 0.56), flare_c, 2.8, float(fi) * 0.85, true)
-			chest_node.add_child(_create_box(Vector3(0.036, 0.036, 0.010), seq_mat, Vector3(px, py, -chest_d * 0.54)))
-			chest_node.add_child(_create_box(Vector3(0.036, 0.036, 0.010), seq_mat, Vector3(-px, py, chest_d * 0.54)))
+		# Sequin Jacket [SHIMMER]: UV-painted on PSX!
+		if not psx_mode:
+			chest_node.add_child(_create_box(Vector3(cw * 1.04, ch * 0.94, cd * 1.06), _make_mat(Color(0.09, 0.08, 0.14)), Vector3(0.0, ch * 0.48, 0.0)))
+			for fi in range(12):
+				var row := fi / 4
+				var col_i := fi % 4
+				var px: float = (-0.11 + float(col_i) * 0.072) * (cw / 0.38)
+				var py: float = ch * (0.24 + float(row) * 0.24)
+				var flare_c := Color(0.95, 0.88, 1.0) if (fi % 2 == 0) else Color(0.75, 0.96, 1.0)
+				var seq_mat := _make_reflective_mat(Color(0.45, 0.44, 0.56), flare_c, 2.8, float(fi) * 0.85, true)
+				chest_node.add_child(_create_box(Vector3(0.036, 0.036, 0.010), seq_mat, Vector3(px, py, fz - 0.008)))
+				chest_node.add_child(_create_box(Vector3(0.036, 0.036, 0.010), seq_mat, Vector3(-px, py, bz + 0.008)))
 	elif top_style == 10:
-		# Glow Skeleton Hoodie [GLOW + UV]: matte black hoodie + phosphorescent ribcage
+		# Glow Skeleton Hoodie [GLOW]: ribcage/bones UV-painted on PSX; keep snug back hood!
 		var sk_black := _make_mat(Color(0.06, 0.06, 0.07))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.04, chest_h * 0.96, chest_d * 1.07), sk_black, Vector3(0.0, chest_h * 0.49, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 0.50, 0.08, 0.10), sk_black, Vector3(0.0, chest_h - 0.02, chest_d * 0.52)))
-		var bone_mat := _make_phosphor_mat(Color(0.78, 0.82, 0.76), Color(0.32, 1.0, 0.48), 2.7)
-		chest_node.add_child(_create_box(Vector3(0.032, chest_h * 0.70, 0.012), bone_mat, Vector3(0.0, chest_h * 0.48, -chest_d * 0.545)))
-		chest_node.add_child(_create_box(Vector3(0.032, chest_h * 0.70, 0.012), bone_mat, Vector3(0.0, chest_h * 0.48, chest_d * 0.545)))
-		for ri in range(4):
-			var ry: float = chest_h * (0.28 + float(ri) * 0.14)
-			var rw: float = chest_w * (0.58 + float(ri) * 0.07)
-			chest_node.add_child(_create_box(Vector3(rw, 0.024, 0.012), bone_mat, Vector3(0.0, ry, -chest_d * 0.545)))
-			chest_node.add_child(_create_box(Vector3(rw, 0.024, 0.012), bone_mat, Vector3(0.0, ry, chest_d * 0.545)))
+		chest_node.add_child(_create_box(Vector3(cw * 0.46, 0.08, 0.09), sk_black, Vector3(0.0, ch - 0.025, bz + 0.022)))
+		if not psx_mode:
+			chest_node.add_child(_create_box(Vector3(cw * 1.04, ch * 0.96, cd * 1.07), sk_black, Vector3(0.0, ch * 0.49, 0.0)))
+			var bone_mat := _make_phosphor_mat(Color(0.78, 0.82, 0.76), Color(0.32, 1.0, 0.48), 2.7)
+			chest_node.add_child(_create_box(Vector3(0.032, ch * 0.70, 0.012), bone_mat, Vector3(0.0, ch * 0.48, fz - 0.008)))
+			chest_node.add_child(_create_box(Vector3(0.032, ch * 0.70, 0.012), bone_mat, Vector3(0.0, ch * 0.48, bz + 0.008)))
+			for ri in range(4):
+				var ry: float = ch * (0.28 + float(ri) * 0.14)
+				var rw: float = cw * (0.58 + float(ri) * 0.07)
+				chest_node.add_child(_create_box(Vector3(rw, 0.024, 0.012), bone_mat, Vector3(0.0, ry, fz - 0.008)))
+				chest_node.add_child(_create_box(Vector3(rw, 0.024, 0.012), bone_mat, Vector3(0.0, ry, bz + 0.008)))
 	elif top_style == 11:
-		# UV Forensics Lab Coat [UV]: crisp white coat, reveals glowing neon splatter/handprint under UV
-		var lab_mat := _make_mat(Color(0.93, 0.94, 0.95))
-		var pocket_mat := _make_mat(Color(0.82, 0.84, 0.87))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.05, chest_h * 0.98, chest_d * 1.08), lab_mat, Vector3(0.0, chest_h * 0.49, 0.0)))
-		chest_node.add_child(_create_box(Vector3(0.09, 0.10, 0.012), pocket_mat, Vector3(chest_w * 0.28, chest_h * 0.30, -chest_d * 0.55)))
-		var uv_bio := _make_uv_mat(Color(0.24, 1.0, 0.55))
-		var bio_nodes: Array[Node3D] = []
-		var splat_positions := [
-			Vector3(-chest_w * 0.20, chest_h * 0.58, -chest_d * 0.555),
-			Vector3(chest_w * 0.14, chest_h * 0.36, -chest_d * 0.555),
-			Vector3(-chest_w * 0.08, chest_h * 0.72, -chest_d * 0.555),
-			Vector3(0.0, chest_h * 0.52, chest_d * 0.555),
-		]
-		var splat_sizes := [
-			Vector3(0.11, 0.09, 0.008),
-			Vector3(0.08, 0.06, 0.008),
-			Vector3(0.05, 0.10, 0.008),
-			Vector3(0.15, 0.12, 0.008),
-		]
-		for si in range(splat_positions.size()):
-			var sp := _create_box(splat_sizes[si], uv_bio, splat_positions[si])
-			sp.rotation_degrees.z = float(si * 23 - 15)
-			sp.visible = false
-			chest_node.add_child(sp)
-			bio_nodes.append(sp)
-		_uv_entries.append({"mat": uv_bio, "nodes": bio_nodes, "uv_col": Color(0.24, 1.0, 0.55), "max_energy": 2.9, "hide_when_unlit": true})
+		# UV Forensics Lab Coat [UV]: UV-painted on PSX!
+		if not psx_mode:
+			chest_node.add_child(_create_box(Vector3(cw * 1.05, ch * 0.98, cd * 1.08), _make_mat(Color(0.93, 0.94, 0.95)), Vector3(0.0, ch * 0.49, 0.0)))
+			chest_node.add_child(_create_box(Vector3(0.09, 0.10, 0.012), _make_mat(Color(0.82, 0.84, 0.87)), Vector3(cw * 0.28, ch * 0.30, fz - 0.008)))
+			var uv_bio := _make_uv_mat(Color(0.24, 1.0, 0.55))
+			var bio_nodes: Array[Node3D] = []
+			for sp_data in [
+				[Vector3(-cw * 0.20, ch * 0.58, fz - 0.010), Vector3(0.11, 0.09, 0.008), -15.0],
+				[Vector3(cw * 0.14, ch * 0.36, fz - 0.010), Vector3(0.08, 0.06, 0.008), 8.0],
+				[Vector3(-cw * 0.08, ch * 0.72, fz - 0.010), Vector3(0.05, 0.10, 0.008), 31.0],
+				[Vector3(0.0, ch * 0.52, bz + 0.010), Vector3(0.15, 0.12, 0.008), 54.0],
+			]:
+				var sp := _create_box(sp_data[1], uv_bio, sp_data[0])
+				sp.rotation_degrees.z = float(sp_data[2])
+				sp.visible = false
+				chest_node.add_child(sp)
+				bio_nodes.append(sp)
+			_uv_entries.append({"mat": uv_bio, "nodes": bio_nodes, "uv_col": Color(0.24, 1.0, 0.55), "max_energy": 2.9, "hide_when_unlit": true})
 	elif top_style == 12:
-		# UV Splatter Street Hoodie [UV]: dark hoodie + hidden magenta & cyan UV graffiti
+		# UV Splatter Street Hoodie [UV]: graffiti UV-painted on PSX; keep snug back hood!
 		var street_mat := _make_mat(Color(0.09, 0.09, 0.12))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.04, chest_h * 0.96, chest_d * 1.07), street_mat, Vector3(0.0, chest_h * 0.49, 0.0)))
-		chest_node.add_child(_create_box(Vector3(chest_w * 0.52, 0.09, 0.10), street_mat, Vector3(0.0, chest_h - 0.02, chest_d * 0.52)))
-		var uv_mag := _make_uv_mat(Color(1.0, 0.20, 0.85))
-		var uv_cyn := _make_uv_mat(Color(0.18, 0.92, 1.0))
-		var mag_nodes: Array[Node3D] = []
-		var cyn_nodes: Array[Node3D] = []
-		for mi in range(3):
-			var mb := _create_box(Vector3(0.09, 0.04, 0.008), uv_mag, Vector3(-0.08 + float(mi) * 0.08, chest_h * (0.34 + float(mi) * 0.18), -chest_d * 0.55))
-			mb.rotation_degrees.z = -25.0 + float(mi) * 28.0
-			mb.visible = false
-			chest_node.add_child(mb)
-			mag_nodes.append(mb)
-			var cb := _create_box(Vector3(0.07, 0.05, 0.008), uv_cyn, Vector3(0.08 - float(mi) * 0.07, chest_h * (0.64 - float(mi) * 0.16), chest_d * 0.55))
-			cb.rotation_degrees.z = 18.0 - float(mi) * 22.0
-			cb.visible = false
-			chest_node.add_child(cb)
-			cyn_nodes.append(cb)
-		_uv_entries.append({"mat": uv_mag, "nodes": mag_nodes, "uv_col": Color(1.0, 0.20, 0.85), "max_energy": 3.0, "hide_when_unlit": true})
-		_uv_entries.append({"mat": uv_cyn, "nodes": cyn_nodes, "uv_col": Color(0.18, 0.92, 1.0), "max_energy": 3.0, "hide_when_unlit": true})
+		chest_node.add_child(_create_box(Vector3(cw * 0.46, 0.08, 0.09), street_mat, Vector3(0.0, ch - 0.025, bz + 0.022)))
+		if not psx_mode:
+			chest_node.add_child(_create_box(Vector3(cw * 1.04, ch * 0.96, cd * 1.07), street_mat, Vector3(0.0, ch * 0.49, 0.0)))
+			var uv_mag := _make_uv_mat(Color(1.0, 0.20, 0.85))
+			var uv_cyn := _make_uv_mat(Color(0.18, 0.92, 1.0))
+			var mag_nodes: Array[Node3D] = []
+			var cyn_nodes: Array[Node3D] = []
+			for mi in range(3):
+				var mb := _create_box(Vector3(0.09, 0.04, 0.008), uv_mag, Vector3(-0.08 + float(mi) * 0.08, ch * (0.34 + float(mi) * 0.18), fz - 0.008))
+				mb.rotation_degrees.z = -25.0 + float(mi) * 28.0
+				mb.visible = false
+				chest_node.add_child(mb)
+				mag_nodes.append(mb)
+				var cb := _create_box(Vector3(0.07, 0.05, 0.008), uv_cyn, Vector3(0.08 - float(mi) * 0.07, ch * (0.64 - float(mi) * 0.16), bz + 0.008))
+				cb.rotation_degrees.z = 18.0 - float(mi) * 22.0
+				cb.visible = false
+				chest_node.add_child(cb)
+				cyn_nodes.append(cb)
+			_uv_entries.append({"mat": uv_mag, "nodes": mag_nodes, "uv_col": Color(1.0, 0.20, 0.85), "max_energy": 3.0, "hide_when_unlit": true})
+			_uv_entries.append({"mat": uv_cyn, "nodes": cyn_nodes, "uv_col": Color(0.18, 0.92, 1.0), "max_energy": 3.0, "hide_when_unlit": true})
 	elif top_style == 13:
-		# ECG Tech Jacket [STATE]: dark tactical chest rig with live heartbeat LED readout
-		var tech_mat := _make_mat(Color(0.10, 0.12, 0.15))
+		# ECG Tech Jacket [STATE]: UV-painted jacket + sleek 3D tactical ECG rig flush on front chest!
+		if not psx_mode:
+			chest_node.add_child(_create_box(Vector3(cw * 1.04, ch * 0.96, cd * 1.08), _make_mat(Color(0.10, 0.12, 0.15)), Vector3(0.0, ch * 0.49, 0.0)))
 		var rig_mat := _make_mat(Color(0.05, 0.05, 0.07))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.04, chest_h * 0.96, chest_d * 1.08), tech_mat, Vector3(0.0, chest_h * 0.49, 0.0)))
-		chest_node.add_child(_create_box(Vector3(0.16, 0.075, 0.016), rig_mat, Vector3(0.0, chest_h * 0.58, -chest_d * 0.55)))
-		_add_chest_ecg_bars(chest_h, chest_d, Vector3(0.0, chest_h * 0.58, -chest_d * 0.562), 4)
+		chest_node.add_child(_create_box(Vector3(0.145, 0.068, 0.016), rig_mat, Vector3(0.0, ch * 0.62, fz - 0.006)))
+		_add_chest_ecg_bars(ch, cd, Vector3(0.0, ch * 0.62, fz - 0.016), 4)
 	elif top_style == 14:
-		# Star & Moon Pajamas [GLOW]: cozy dark PJ overlay with phosphorescent stars/crescent
-		var pj_mat := _make_mat(Color(0.11, 0.14, 0.28))
-		chest_node.add_child(_create_box(Vector3(chest_w * 1.03, chest_h * 0.95, chest_d * 1.06), pj_mat, Vector3(0.0, chest_h * 0.48, 0.0)))
-		var star_mat := _make_phosphor_mat(Color(0.75, 0.86, 0.90), Color(0.42, 0.96, 1.0), 2.4)
-		for st_pos in [
-			Vector3(-0.09, chest_h * 0.72, -chest_d * 0.545),
-			Vector3(0.08,  chest_h * 0.56, -chest_d * 0.545),
-			Vector3(-0.04, chest_h * 0.30, -chest_d * 0.545),
-			Vector3(0.09,  chest_h * 0.28, -chest_d * 0.545),
-			Vector3(0.0,   chest_h * 0.64,  chest_d * 0.545),
-			Vector3(-0.08, chest_h * 0.36,  chest_d * 0.545),
-		]:
-			var st := _create_box(Vector3(0.032, 0.032, 0.008), star_mat, st_pos)
-			st.rotation_degrees.z = 45.0
-			chest_node.add_child(st)
+		# Star & Moon Pajamas [GLOW]: UV-painted on PSX!
+		if not psx_mode:
+			chest_node.add_child(_create_box(Vector3(cw * 1.03, ch * 0.95, cd * 1.06), _make_mat(Color(0.11, 0.14, 0.28)), Vector3(0.0, ch * 0.48, 0.0)))
+			var star_mat := _make_phosphor_mat(Color(0.75, 0.86, 0.90), Color(0.42, 0.96, 1.0), 2.4)
+			for st_pos in [
+				Vector3(-0.09, ch * 0.72, fz - 0.008),
+				Vector3(0.08,  ch * 0.56, fz - 0.008),
+				Vector3(-0.04, ch * 0.30, fz - 0.008),
+				Vector3(0.09,  ch * 0.28, fz - 0.008),
+				Vector3(0.0,   ch * 0.64, bz + 0.008),
+				Vector3(-0.08, ch * 0.36, bz + 0.008),
+			]:
+				var st := _create_box(Vector3(0.032, 0.032, 0.008), star_mat, st_pos)
+				st.rotation_degrees.z = 45.0
+				chest_node.add_child(st)
 
 	var acc: int = int(custom_avatar.get("accessory", 0))
 	if acc == 17:
-		# Backpack mounted on back of chest
+		# Backpack flush against PSX back
 		var pack_mat := _make_mat(Color(0.18, 0.19, 0.22))
-		var pack := _create_box(Vector3(chest_w * 0.72, chest_h * 0.68, 0.13), pack_mat, Vector3(0.0, chest_h * 0.48, chest_d * 0.5 + 0.07))
-		var pocket := _create_box(Vector3(chest_w * 0.56, chest_h * 0.28, 0.04), _make_mat(Color(0.26, 0.27, 0.30)), Vector3(0.0, chest_h * 0.34, chest_d * 0.5 + 0.14))
+		var pack := _create_box(Vector3(cw * 0.68, ch * 0.68, 0.115), pack_mat, Vector3(0.0, ch * 0.50, bz + 0.052))
+		var pocket := _create_box(Vector3(cw * 0.52, ch * 0.28, 0.038), _make_mat(Color(0.26, 0.27, 0.30)), Vector3(0.0, ch * 0.35, bz + 0.118))
 		chest_node.add_child(pack)
 		chest_node.add_child(pocket)
 	elif acc == 18:
-		# Chaotic Twin-Thruster Jetpack [MOVE]: flames roar while sprinting, stealth-safe when hiding/crouching
+		# Chaotic Twin-Thruster Jetpack [MOVE] flush against PSX back
 		var tank_mat := _make_mat(Color(0.75, 0.18, 0.16))
 		var metal_mat := _make_mat(Color(0.35, 0.38, 0.42))
 		for sx in [-1.0, 1.0]:
@@ -2157,22 +2348,27 @@ func _build_custom_top_and_accessory(chest_w: float, chest_h: float, chest_d: fl
 			flame_mat.emission = Color(1.0, 0.45, 0.05)
 			flame_mat.emission_energy_multiplier = 0.6
 			_jetpack_flame_mats.append(flame_mat)
-			var tank := _create_cylinder(0.055, 0.055, 0.28, tank_mat, Vector3(sx * 0.085, chest_h * 0.50, chest_d * 0.5 + 0.065))
-			var noz := _create_cylinder(0.032, 0.048, 0.06, metal_mat, Vector3(sx * 0.085, chest_h * 0.18, chest_d * 0.5 + 0.065))
-			var glow := _create_cylinder(0.026, 0.010, 0.06, flame_mat, Vector3(sx * 0.085, chest_h * 0.10, chest_d * 0.5 + 0.065))
+			var tank := _create_cylinder(0.050, 0.050, 0.26, tank_mat, Vector3(sx * 0.078, ch * 0.52, bz + 0.048))
+			var noz := _create_cylinder(0.030, 0.044, 0.055, metal_mat, Vector3(sx * 0.078, ch * 0.21, bz + 0.048))
+			var glow := _create_cylinder(0.024, 0.009, 0.055, flame_mat, Vector3(sx * 0.078, ch * 0.13, bz + 0.048))
 			_jetpack_flame_nodes.append(glow)
 			chest_node.add_child(tank)
 			chest_node.add_child(noz)
 			chest_node.add_child(glow)
 	elif acc == 23:
-		# Glowstick Necklace [GLOW]: bright phosphor loop collar (paired with wristbands)
+		# Glowstick Necklace [GLOW]: slim glowing torus hugging collarbone
 		var ring_mat := _make_phosphor_mat(Color(0.68, 0.90, 0.72), Color(0.28, 1.0, 0.65), 2.8)
-		var front_bar := _create_box(Vector3(0.15, 0.022, 0.022), ring_mat, Vector3(0.0, chest_h - 0.004, -chest_d * 0.44))
-		var back_bar := _create_box(Vector3(0.15, 0.022, 0.022), ring_mat, Vector3(0.0, chest_h - 0.004, chest_d * 0.44))
-		var side_l := _create_box(Vector3(0.022, 0.022, chest_d * 0.88), ring_mat, Vector3(-0.072, chest_h - 0.004, 0.0))
-		var side_r := _create_box(Vector3(0.022, 0.022, chest_d * 0.88), ring_mat, Vector3(0.072, chest_h - 0.004, 0.0))
-		for n in [front_bar, back_bar, side_l, side_r]:
-			chest_node.add_child(n)
+		var neck_torus := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.068
+		tm.outer_radius = 0.084
+		tm.rings = 16
+		tm.ring_segments = 8
+		tm.material = ring_mat
+		neck_torus.mesh = tm
+		neck_torus.position = Vector3(0.0, ch * 0.94, 0.0)
+		neck_torus.rotation_degrees.x = 14.0
+		chest_node.add_child(neck_torus)
 
 
 func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, scarf_mat: StandardMaterial3D) -> void:
@@ -2180,8 +2376,8 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 	var acc: int = int(custom_avatar.get("accessory", 0))
 	var full_head_hat := acc in [1, 5, 7, 9]
 
-	# 1. Hair Layer (12 styles, can overlay under open hats/helmets!)
-	if not full_head_hat and hair_style != 3:  # 3 = Bald
+	# 1. Hair Layer (when using PSX rig, hair styles 0/1/2 already use the sculpted tinted PSX base hair)
+	if not full_head_hat and hair_style != 3 and not (_psx_rig != null and hair_style in [0, 1, 2]):  # 3 = Bald
 		if hair_style == 4:
 			# Afro (rounded fluffy dome)
 			var afro := _create_ellipsoid(0.132 * head_scale, 0.095 * head_scale, 0.130 * head_scale, hair_mat, Vector3(0.0, 0.228 * head_scale, 0.014 * head_scale), 16, 10)
@@ -2266,14 +2462,19 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 				head_node.add_child(fringe)
 
 	# 2. Unified Accessory Layer (Hats, Helmets, Masks, Glasses, Halo, Horns)
+	# Clearances tuned for calibrated PSX head_anchor (-Z forward, nose clears ~-0.115*hs)
+	var face_dz := (-0.015 * head_scale) if _psx_rig != null else 0.0
+	var full_sc := 1.12 if _psx_rig != null else 1.0
+	var full_dy := (-0.010 * head_scale) if _psx_rig != null else 0.0
 	match acc:
-		1: # Headscarf
-			var sc_top := _create_ellipsoid(0.100 * head_scale, 0.064 * head_scale, 0.106 * head_scale, scarf_mat, Vector3(0.0, 0.198 * head_scale, 0.012 * head_scale))
-			var sc_back := _create_superellipse_column(0.186 * head_scale, 0.106 * head_scale, 0.198 * head_scale, 0.120 * head_scale, 0.188 * head_scale, 0.112 * head_scale, 0.220 * head_scale, scarf_mat, Vector3(0.0, 0.102 * head_scale, 0.048 * head_scale), 2.1, 14)
-			var sc_chin := _create_superellipse_column(0.170 * head_scale, 0.170 * head_scale, 0.176 * head_scale, 0.176 * head_scale, 0.160 * head_scale, 0.160 * head_scale, 0.056 * head_scale, scarf_mat, Vector3(0.0, -0.004 * head_scale, 0.004 * head_scale), 2.0, 14)
-			head_node.add_child(sc_top)
-			head_node.add_child(sc_back)
-			head_node.add_child(sc_chin)
+		1: # Headscarf (PSX rig renders the 3-bone skinned tudung natively when _psx_rig != null!)
+			if _psx_rig == null:
+				var sc_top := _create_ellipsoid(0.100 * head_scale, 0.064 * head_scale, 0.106 * head_scale, scarf_mat, Vector3(0.0, 0.198 * head_scale, 0.012 * head_scale))
+				var sc_back := _create_superellipse_column(0.186 * head_scale, 0.106 * head_scale, 0.198 * head_scale, 0.120 * head_scale, 0.188 * head_scale, 0.112 * head_scale, 0.220 * head_scale, scarf_mat, Vector3(0.0, 0.102 * head_scale, 0.048 * head_scale), 2.1, 14)
+				var sc_chin := _create_superellipse_column(0.170 * head_scale, 0.170 * head_scale, 0.176 * head_scale, 0.176 * head_scale, 0.160 * head_scale, 0.160 * head_scale, 0.056 * head_scale, scarf_mat, Vector3(0.0, -0.004 * head_scale, 0.004 * head_scale), 2.0, 14)
+				head_node.add_child(sc_top)
+				head_node.add_child(sc_back)
+				head_node.add_child(sc_chin)
 		2: # Beanie
 			var beanie := _create_ellipsoid(0.104 * head_scale, 0.074 * head_scale, 0.108 * head_scale, _make_mat(Color(0.22, 0.24, 0.28)), Vector3(0.0, 0.214 * head_scale, 0.010 * head_scale))
 			var cuff := _create_superellipse_column(0.210 * head_scale, 0.218 * head_scale, 0.214 * head_scale, 0.222 * head_scale, 0.210 * head_scale, 0.218 * head_scale, 0.036 * head_scale, _make_mat(Color(0.14, 0.16, 0.20)), Vector3(0.0, 0.192 * head_scale, 0.008 * head_scale), 2.0, 16)
@@ -2300,8 +2501,8 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			var visor_mat := _make_glint_mat(Color(0.05, 0.06, 0.08), Color(0.95, 0.98, 1.0), 2.4)
 			visor_mat.roughness = 0.12
 			visor_mat.metallic = 0.35
-			var shell := _create_superellipse_column(0.208 * head_scale, 0.214 * head_scale, 0.236 * head_scale, 0.244 * head_scale, 0.218 * head_scale, 0.226 * head_scale, 0.245 * head_scale, shell_mat, Vector3(0.0, 0.132 * head_scale, 0.004 * head_scale), 2.2, 16)
-			var visor := _create_box(Vector3(0.190, 0.082, 0.032) * head_scale, visor_mat, Vector3(0.0, 0.145 * head_scale, -0.112 * head_scale))
+			var shell := _create_superellipse_column(0.208 * head_scale * full_sc, 0.214 * head_scale * full_sc, 0.236 * head_scale * full_sc, 0.244 * head_scale * full_sc, 0.218 * head_scale * full_sc, 0.226 * head_scale * full_sc, 0.245 * head_scale * full_sc, shell_mat, Vector3(0.0, 0.132 * head_scale + full_dy, 0.004 * head_scale), 2.2, 16)
+			var visor := _create_box(Vector3(0.190, 0.082, 0.032) * head_scale * full_sc, visor_mat, Vector3(0.0, 0.145 * head_scale + full_dy, -0.112 * head_scale * full_sc))
 			head_node.add_child(shell)
 			head_node.add_child(visor)
 		6: # Tactical Helmet + NVG Mount [DARK]: NVG lenses softly glow green in pitch dark
@@ -2329,26 +2530,27 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			head_node.add_child(lens_r)
 		7: # Reactive Paper Bag [STATE]: calm holes, wide panicked O_O + sweat when scared, X_X when downed
 			var bag_mat := _make_mat(Color(0.68, 0.52, 0.34))
-			var bag := _create_box(Vector3(0.224, 0.258, 0.224) * head_scale, bag_mat, Vector3(0.0, 0.132 * head_scale, 0.0))
+			var bag := _create_box(Vector3(0.224, 0.258, 0.224) * head_scale * full_sc, bag_mat, Vector3(0.0, 0.132 * head_scale + full_dy, 0.0))
 			head_node.add_child(bag)
 			var hole_mat := _make_mat(Color(0.04, 0.04, 0.05))
+			var bag_fz := -0.112 * head_scale * full_sc
 			for sx in [-1.0, 1.0]:
-				var hole := _create_box(Vector3(0.032, 0.028, 0.010) * head_scale, hole_mat, Vector3(sx * 0.042, 0.140, -0.112) * head_scale)
+				var hole := _create_box(Vector3(0.032, 0.028, 0.010) * head_scale, hole_mat, Vector3(sx * 0.042 * head_scale, 0.140 * head_scale + full_dy, bag_fz))
 				head_node.add_child(hole)
 				_paper_bag_calm.append(hole)
-				var p_eye := _create_box(Vector3(0.042, 0.044, 0.010) * head_scale, hole_mat, Vector3(sx * 0.042, 0.144, -0.112) * head_scale)
+				var p_eye := _create_box(Vector3(0.042, 0.044, 0.010) * head_scale, hole_mat, Vector3(sx * 0.042 * head_scale, 0.144 * head_scale + full_dy, bag_fz))
 				p_eye.visible = false
 				head_node.add_child(p_eye)
 				_paper_bag_panic.append(p_eye)
 				for ang in [-42.0, 42.0]:
-					var x_bar := _create_box(Vector3(0.042, 0.010, 0.010) * head_scale, hole_mat, Vector3(sx * 0.042, 0.142, -0.112) * head_scale)
+					var x_bar := _create_box(Vector3(0.042, 0.010, 0.010) * head_scale, hole_mat, Vector3(sx * 0.042 * head_scale, 0.142 * head_scale + full_dy, bag_fz))
 					x_bar.rotation_degrees.z = ang
 					x_bar.visible = false
 					head_node.add_child(x_bar)
 					_paper_bag_downed.append(x_bar)
-			var p_mouth := _create_box(Vector3(0.040, 0.042, 0.010) * head_scale, hole_mat, Vector3(0.0, 0.072, -0.112) * head_scale)
-			var sweat := _create_box(Vector3(0.016, 0.028, 0.010) * head_scale, _make_mat(Color(0.32, 0.72, 1.0)), Vector3(0.078, 0.180, -0.112) * head_scale)
-			var d_mouth := _create_box(Vector3(0.048, 0.010, 0.010) * head_scale, hole_mat, Vector3(0.0, 0.076, -0.112) * head_scale)
+			var p_mouth := _create_box(Vector3(0.040, 0.042, 0.010) * head_scale, hole_mat, Vector3(0.0, 0.072 * head_scale + full_dy, bag_fz))
+			var sweat := _create_box(Vector3(0.016, 0.028, 0.010) * head_scale, _make_mat(Color(0.32, 0.72, 1.0)), Vector3(0.078 * head_scale, 0.180 * head_scale + full_dy, bag_fz))
+			var d_mouth := _create_box(Vector3(0.048, 0.010, 0.010) * head_scale, hole_mat, Vector3(0.0, 0.076 * head_scale + full_dy, bag_fz))
 			d_mouth.rotation_degrees.z = -12.0
 			for pn in [p_mouth, sweat]:
 				pn.visible = false
@@ -2373,24 +2575,24 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			glow_mat.emission = Color(1.0, 0.65, 0.10)
 			glow_mat.emission_energy_multiplier = 1.6
 			_stealth_dim_mats.append({"mat": glow_mat, "base_energy": 1.6})
-			var pumpkin := _create_ellipsoid(0.128 * head_scale, 0.118 * head_scale, 0.122 * head_scale, pump_mat, Vector3(0.0, 0.132 * head_scale, 0.0), 14, 10)
-			var stem := _create_cylinder(0.015 * head_scale, 0.018 * head_scale, 0.055 * head_scale, _make_mat(Color(0.22, 0.36, 0.14)), Vector3(0.0, 0.268 * head_scale, 0.0))
+			var pumpkin := _create_ellipsoid(0.128 * head_scale * full_sc, 0.118 * head_scale * full_sc, 0.122 * head_scale * full_sc, pump_mat, Vector3(0.0, 0.132 * head_scale + full_dy, 0.0), 14, 10)
+			var stem := _create_cylinder(0.015 * head_scale, 0.018 * head_scale, 0.055 * head_scale, _make_mat(Color(0.22, 0.36, 0.14)), Vector3(0.0, 0.268 * head_scale * full_sc + full_dy, 0.0))
 			head_node.add_child(pumpkin)
 			head_node.add_child(stem)
 			for sx in [-1.0, 1.0]:
-				var eye := _create_box(Vector3(0.036, 0.032, 0.012) * head_scale, glow_mat, Vector3(sx * 0.048, 0.150, -0.118) * head_scale)
+				var eye := _create_box(Vector3(0.036, 0.032, 0.012) * head_scale, glow_mat, Vector3(sx * 0.048 * head_scale, 0.150 * head_scale + full_dy, -0.118 * head_scale * full_sc))
 				head_node.add_child(eye)
-			var grin := _create_box(Vector3(0.110, 0.028, 0.012) * head_scale, glow_mat, Vector3(0.0, 0.082, -0.118) * head_scale)
+			var grin := _create_box(Vector3(0.110, 0.028, 0.012) * head_scale, glow_mat, Vector3(0.0, 0.082 * head_scale + full_dy, -0.118 * head_scale * full_sc))
 			head_node.add_child(grin)
 		10: # Glasses [GLINT]: rims + flashlight-glinting lenses
 			var g_mat := _make_mat(Color(0.08, 0.08, 0.10))
 			var g_lens_mat := _make_glint_mat(Color(0.62, 0.72, 0.80), Color(0.96, 0.99, 1.0), 2.5)
 			g_lens_mat.roughness = 0.08
-			var bridge := _create_box(Vector3(0.150, 0.010, 0.012) * head_scale, g_mat, Vector3(0.0, 0.136, -0.095) * head_scale)
-			var rim_l := _create_box(Vector3(0.048, 0.030, 0.012) * head_scale, g_mat, Vector3(-0.036, 0.132, -0.094) * head_scale)
-			var rim_r := _create_box(Vector3(0.048, 0.030, 0.012) * head_scale, g_mat, Vector3(0.036, 0.132, -0.094) * head_scale)
-			var lens_l := _create_box(Vector3(0.036, 0.020, 0.008) * head_scale, g_lens_mat, Vector3(-0.036, 0.132, -0.098) * head_scale)
-			var lens_r := _create_box(Vector3(0.036, 0.020, 0.008) * head_scale, g_lens_mat, Vector3(0.036, 0.132, -0.098) * head_scale)
+			var bridge := _create_box(Vector3(0.150, 0.010, 0.012) * head_scale, g_mat, Vector3(0.0, 0.136 * head_scale, -0.095 * head_scale + face_dz))
+			var rim_l := _create_box(Vector3(0.048, 0.030, 0.012) * head_scale, g_mat, Vector3(-0.036 * head_scale, 0.132 * head_scale, -0.094 * head_scale + face_dz))
+			var rim_r := _create_box(Vector3(0.048, 0.030, 0.012) * head_scale, g_mat, Vector3(0.036 * head_scale, 0.132 * head_scale, -0.094 * head_scale + face_dz))
+			var lens_l := _create_box(Vector3(0.036, 0.020, 0.008) * head_scale, g_lens_mat, Vector3(-0.036 * head_scale, 0.132 * head_scale, -0.098 * head_scale + face_dz))
+			var lens_r := _create_box(Vector3(0.036, 0.020, 0.008) * head_scale, g_lens_mat, Vector3(0.036 * head_scale, 0.132 * head_scale, -0.098 * head_scale + face_dz))
 			head_node.add_child(bridge)
 			head_node.add_child(rim_l)
 			head_node.add_child(rim_r)
@@ -2400,24 +2602,24 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			var s_mat := _make_glint_mat(Color(0.03, 0.03, 0.04), Color(0.95, 0.98, 1.0), 2.6)
 			s_mat.roughness = 0.15
 			s_mat.metallic = 0.35
-			var bar := _create_box(Vector3(0.172, 0.034, 0.018) * head_scale, s_mat, Vector3(0.0, 0.134, -0.098) * head_scale)
+			var bar := _create_box(Vector3(0.172, 0.034, 0.018) * head_scale, s_mat, Vector3(0.0, 0.134 * head_scale, -0.098 * head_scale + face_dz))
 			head_node.add_child(bar)
 		12: # Red Clown Nose
 			var c_mat := _make_mat(Color(0.95, 0.12, 0.12))
 			c_mat.roughness = 0.25
-			var nose_ball := _create_ellipsoid(0.018 * head_scale, 0.018 * head_scale, 0.018 * head_scale, c_mat, Vector3(0.0, 0.108, -0.106) * head_scale, 10, 8)
+			var nose_ball := _create_ellipsoid(0.018 * head_scale, 0.018 * head_scale, 0.018 * head_scale, c_mat, Vector3(0.0, 0.108 * head_scale, -0.106 * head_scale + face_dz), 10, 8)
 			head_node.add_child(nose_ball)
 		13: # Surgical Mask
 			var mask_mat := _make_mat(Color(0.68, 0.85, 0.94))
-			var mask := _create_box(Vector3(0.148, 0.068, 0.024) * head_scale, mask_mat, Vector3(0.0, 0.072, -0.088) * head_scale)
+			var mask := _create_box(Vector3(0.148, 0.068, 0.024) * head_scale, mask_mat, Vector3(0.0, 0.072 * head_scale, -0.088 * head_scale + face_dz))
 			head_node.add_child(mask)
 		14: # Hockey Mask
 			var h_mat := _make_mat(Color(0.92, 0.90, 0.86))
-			var h_mask := _create_box(Vector3(0.168, 0.175, 0.018) * head_scale, h_mat, Vector3(0.0, 0.112, -0.094) * head_scale)
+			var h_mask := _create_box(Vector3(0.168, 0.175, 0.018) * head_scale, h_mat, Vector3(0.0, 0.112 * head_scale, -0.094 * head_scale + face_dz))
 			var hole_m := _make_mat(Color(0.05, 0.05, 0.06))
 			head_node.add_child(h_mask)
 			for sx in [-1.0, 1.0]:
-				var eh := _create_box(Vector3(0.030, 0.022, 0.012) * head_scale, hole_m, Vector3(sx * 0.038, 0.134, -0.100) * head_scale)
+				var eh := _create_box(Vector3(0.030, 0.022, 0.012) * head_scale, hole_m, Vector3(sx * 0.038 * head_scale, 0.134 * head_scale, -0.100 * head_scale + face_dz))
 				head_node.add_child(eh)
 		15: # Floating Golden Angel Halo (dims when hiding so stealth stays fair)
 			var halo_mat := _make_mat(Color(1.0, 0.86, 0.22))
@@ -2451,7 +2653,7 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 			head_node.add_child(f_brim)
 			head_node.add_child(f_cone)
 		20: # VOIP LED Visor [MIC]: 5 equalizer bars across eyes driven by voice amplitude
-			var v_housing := _create_box(Vector3(0.180, 0.046, 0.022) * head_scale, _make_mat(Color(0.05, 0.05, 0.07)), Vector3(0.0, 0.132, -0.096) * head_scale)
+			var v_housing := _create_box(Vector3(0.180, 0.046, 0.022) * head_scale, _make_mat(Color(0.05, 0.05, 0.07)), Vector3(0.0, 0.132 * head_scale, -0.096 * head_scale + face_dz))
 			head_node.add_child(v_housing)
 			for bi in range(5):
 				var bx: float = (-0.056 + float(bi) * 0.028) * head_scale
@@ -2459,7 +2661,7 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 				bar_mat.emission_enabled = true
 				bar_mat.emission = Color(0.12, 0.95, 1.0)
 				bar_mat.emission_energy_multiplier = 0.15
-				var bar_n := _create_box(Vector3(0.016, 0.028, 0.008) * head_scale, bar_mat, Vector3(bx, 0.132 * head_scale, -0.107 * head_scale))
+				var bar_n := _create_box(Vector3(0.016, 0.028, 0.008) * head_scale, bar_mat, Vector3(bx, 0.132 * head_scale, -0.107 * head_scale + face_dz))
 				head_node.add_child(bar_n)
 				_voip_bar_nodes.append(bar_n)
 				_voip_bar_mats.append(bar_mat)
@@ -2495,14 +2697,14 @@ func _build_custom_headwear(head_scale: float, hair_mat: StandardMaterial3D, sca
 		24: # Phosphor Skull Mask [GLOW]: matte-black lower skull + charge-and-fade bone teeth & eye rings
 			var mask_bg := _make_mat(Color(0.06, 0.06, 0.07))
 			var jaw_bone := _make_phosphor_mat(Color(0.80, 0.84, 0.78), Color(0.35, 1.0, 0.50), 2.7)
-			var skull_face := _create_box(Vector3(0.168, 0.132, 0.022) * head_scale, mask_bg, Vector3(0.0, 0.095, -0.094) * head_scale)
-			var grin_bar := _create_box(Vector3(0.105, 0.026, 0.010) * head_scale, jaw_bone, Vector3(0.0, 0.074, -0.105) * head_scale)
-			var nose_bone := _create_box(Vector3(0.020, 0.028, 0.010) * head_scale, jaw_bone, Vector3(0.0, 0.108, -0.105) * head_scale)
+			var skull_face := _create_box(Vector3(0.168, 0.132, 0.022) * head_scale, mask_bg, Vector3(0.0, 0.095 * head_scale, -0.094 * head_scale + face_dz))
+			var grin_bar := _create_box(Vector3(0.105, 0.026, 0.010) * head_scale, jaw_bone, Vector3(0.0, 0.074 * head_scale, -0.106 * head_scale + face_dz))
+			var nose_bone := _create_box(Vector3(0.020, 0.028, 0.010) * head_scale, jaw_bone, Vector3(0.0, 0.108 * head_scale, -0.106 * head_scale + face_dz))
 			head_node.add_child(skull_face)
 			head_node.add_child(grin_bar)
 			head_node.add_child(nose_bone)
 			for sx in [-1.0, 1.0]:
-				var ring := _create_box(Vector3(0.040, 0.032, 0.010) * head_scale, jaw_bone, Vector3(sx * 0.038, 0.142, -0.102) * head_scale)
+				var ring := _create_box(Vector3(0.040, 0.032, 0.010) * head_scale, jaw_bone, Vector3(sx * 0.038 * head_scale, 0.142 * head_scale, -0.106 * head_scale + face_dz))
 				head_node.add_child(ring)
 		25: # Glow Star Face Stickers [GLOW + UV]: phosphor cheek stars that also pop extra bright under UV
 			var sticker_mat := _make_phosphor_mat(Color(0.90, 0.82, 0.96), Color(0.75, 0.45, 1.0), 2.3)
@@ -2525,15 +2727,7 @@ func _get_palette() -> Dictionary:
 
 static func get_character_palette(p_name: String) -> Dictionary:
 	var norm := p_name.to_lower()
-	if "dad" in norm or "ayah" in norm:
-		return {
-			"skin":  Color(0.741, 0.584, 0.533), # Exact dad_face.png cheek-matched skin
-			"shirt": Color(0.47, 0.41, 0.28),    # Olive/tan vintage polo
-			"pants": Color(0.36, 0.32, 0.24),    # Khaki slacks
-			"shoes": Color(0.20, 0.13, 0.08),    # Dark brown loafers
-			"hair":  Color(0.20, 0.18, 0.17),    # Dark hair with grey temples
-		}
-	elif "syazril" in norm:
+	if "syazril" in norm:
 		return {
 			"skin":  Color(0.678, 0.490, 0.369), # Exact syazril_face.png cheek-matched skin
 			"shirt": Color(0.085, 0.135, 0.270), # Dark navy blue Adidas tee
@@ -2629,12 +2823,11 @@ func get_fp_arm_profile() -> Dictionary:
 	var is_amelya := ("amelya" in norm)
 	var is_syazril := ("syazril" in norm)
 	var is_syahirul := ("syahirul" in norm)
-	var is_dad_char := ("dad" in norm or "ayah" in norm)
-	var is_custom := (norm == "custom" or norm == "survivor") or (not (is_aleysa or is_amelya or is_syazril or is_syahirul or is_dad_char))
+	var is_custom := (norm == "custom" or norm == "survivor") or (not (is_aleysa or is_amelya or is_syazril or is_syahirul))
 	var pal: Dictionary = _get_custom_palette() if is_custom else _get_palette()
 	var top_style: int = int(custom_avatar.get("top_style", 0)) if is_custom else 0
 	var long_sleeve: bool = is_aleysa or is_amelya or (is_custom and ((not is_male) or (top_style in [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])))
-	var watch_style: String = "gshock" if is_syazril else ("gold" if is_dad_char else "")
+	var watch_style: String = "gshock" if is_syazril else ""
 	var cuff_band_col := Color(0.0, 0.0, 0.0, 0.0)
 	if is_custom and top_style == 7:
 		cuff_band_col = Color(0.86, 0.88, 0.90, 1.0)
@@ -2649,6 +2842,7 @@ func get_fp_arm_profile() -> Dictionary:
 		"bracelet": is_aleysa,
 		"lace_cuff": is_amelya,
 		"cuff_band_col": cuff_band_col,
+		"gloves": is_custom and (top_style in [7, 8]),
 	}
 
 
@@ -2933,60 +3127,77 @@ func _build_custom_limb_details(_height_mult: float, limb_thickness: float, arm_
 	var top_style: int = int(custom_avatar.get("top_style", 0))
 	var acc: int = int(custom_avatar.get("accessory", 0))
 	var shoes_style: int = clampi(int(custom_avatar.get("shoes_style", 0)), 0, 2)
+	var psx_mode := (_psx_rig != null)
 
-	# 1. Sleeve cuffs / arm stripes for Rider (7), Firefighter (8), Glow Skeleton (10)
-	if top_style == 7 or top_style == 8:
-		var band_c := Color(0.96, 1.0, 1.0) if top_style == 7 else Color(0.88, 1.0, 0.22)
-		var base_c := Color(0.58, 0.60, 0.64) if top_style == 7 else Color(0.58, 0.68, 0.18)
-		var band_mat := _make_reflective_mat(base_c, band_c, 2.8)
-		for f_arm in [left_forearm, right_forearm]:
-			if f_arm:
-				f_arm.add_child(_create_box(Vector3(0.092 * limb_thickness, 0.042, 0.092 * limb_thickness), band_mat, Vector3(0.0, -forearm_len * 0.72, 0.0)))
-	elif top_style == 10:
-		var bone_mat := _make_phosphor_mat(Color(0.78, 0.82, 0.76), Color(0.32, 1.0, 0.48), 2.5)
-		for u_arm in [left_upper_arm, right_upper_arm]:
-			if u_arm:
-				u_arm.add_child(_create_box(Vector3(0.098 * limb_thickness, arm_len * 0.68, 0.022), bone_mat, Vector3(0.0, -arm_len * 0.48, 0.0)))
-		for leg_part in [[left_thigh, thigh_len], [right_thigh, thigh_len], [left_shin, shin_len], [right_shin, shin_len]]:
-			var limb_n: Node3D = leg_part[0]
-			var seg_l: float = float(leg_part[1])
-			if limb_n:
-				limb_n.add_child(_create_box(Vector3(0.024, seg_l * 0.76, 0.145 * limb_thickness), bone_mat, Vector3(0.0, -seg_l * 0.48, 0.0)))
-	elif top_style == 14:
-		var pj_star := _make_phosphor_mat(Color(0.75, 0.86, 0.90), Color(0.42, 0.96, 1.0), 2.2)
-		for leg_pair in [left_thigh, right_thigh]:
-			if leg_pair:
-				var st := _create_box(Vector3(0.030, 0.030, 0.145 * limb_thickness), pj_star, Vector3(0.0, -thigh_len * 0.52, 0.0))
-				st.rotation_degrees.z = 45.0
-				leg_pair.add_child(st)
+	# 1. Sleeve cuffs / arm stripes for Rider (7), Firefighter (8), Glow Skeleton (10), PJ stars (14)
+	# (Painted directly on the real 3D PSX sleeves/legs when psx_mode == true!)
+	if not psx_mode:
+		if top_style == 7 or top_style == 8:
+			var band_c := Color(0.96, 1.0, 1.0) if top_style == 7 else Color(0.88, 1.0, 0.22)
+			var base_c := Color(0.58, 0.60, 0.64) if top_style == 7 else Color(0.58, 0.68, 0.18)
+			var band_mat := _make_reflective_mat(base_c, band_c, 2.8)
+			for f_arm in [left_forearm, right_forearm]:
+				if f_arm:
+					f_arm.add_child(_create_box(Vector3(0.092 * limb_thickness, 0.042, 0.092 * limb_thickness), band_mat, Vector3(0.0, -forearm_len * 0.72, 0.0)))
+		elif top_style == 10:
+			var bone_mat := _make_phosphor_mat(Color(0.78, 0.82, 0.76), Color(0.32, 1.0, 0.48), 2.5)
+			for u_arm in [left_upper_arm, right_upper_arm]:
+				if u_arm:
+					u_arm.add_child(_create_box(Vector3(0.098 * limb_thickness, arm_len * 0.68, 0.022), bone_mat, Vector3(0.0, -arm_len * 0.48, 0.0)))
+			for leg_part in [[left_thigh, thigh_len], [right_thigh, thigh_len], [left_shin, shin_len], [right_shin, shin_len]]:
+				var limb_n: Node3D = leg_part[0]
+				var seg_l: float = float(leg_part[1])
+				if limb_n:
+					limb_n.add_child(_create_box(Vector3(0.024, seg_l * 0.76, 0.145 * limb_thickness), bone_mat, Vector3(0.0, -seg_l * 0.48, 0.0)))
+		elif top_style == 14:
+			var pj_star := _make_phosphor_mat(Color(0.75, 0.86, 0.90), Color(0.42, 0.96, 1.0), 2.2)
+			for leg_pair in [left_thigh, right_thigh]:
+				if leg_pair:
+					var st := _create_box(Vector3(0.030, 0.030, 0.145 * limb_thickness), pj_star, Vector3(0.0, -thigh_len * 0.52, 0.0))
+					st.rotation_degrees.z = 45.0
+					leg_pair.add_child(st)
 
 	# 2. Glowstick Wristbands paired with Glowstick Necklace (accessory 23)
 	if acc == 23:
 		var wrist_mat := _make_phosphor_mat(Color(0.68, 0.90, 0.72), Color(0.28, 1.0, 0.65), 2.8)
-		for f_arm in [left_forearm, right_forearm]:
-			if f_arm:
-				f_arm.add_child(_create_box(Vector3(0.094 * limb_thickness, 0.026, 0.094 * limb_thickness), wrist_mat, Vector3(0.0, -forearm_len * 0.88, 0.0)))
+		if psx_mode:
+			for wa in [_psx_rig.left_wrist_anchor, _psx_rig.right_wrist_anchor]:
+				if wa:
+					var wr := MeshInstance3D.new()
+					var tm := TorusMesh.new()
+					tm.inner_radius = 0.030
+					tm.outer_radius = 0.042
+					tm.rings = 14
+					tm.ring_segments = 6
+					tm.material = wrist_mat
+					wr.mesh = tm
+					wa.add_child(wr)
+		else:
+			for f_arm in [left_forearm, right_forearm]:
+				if f_arm:
+					f_arm.add_child(_create_box(Vector3(0.094 * limb_thickness, 0.026, 0.094 * limb_thickness), wrist_mat, Vector3(0.0, -forearm_len * 0.88, 0.0)))
 
-	# 3. Shoes Style (1 = LED Sneakers, 2 = Glow-in-the-Dark Shoes)
-	if shoes_style == 1:
-		_sneaker_led_l_mat = _make_mat(Color(0.18, 0.85, 1.0))
-		_sneaker_led_l_mat.emission_enabled = true
-		_sneaker_led_l_mat.emission = Color(0.18, 0.92, 1.0)
-		_sneaker_led_l_mat.emission_energy_multiplier = 0.0
-		_sneaker_led_r_mat = _make_mat(Color(1.0, 0.25, 0.30))
-		_sneaker_led_r_mat.emission_enabled = true
-		_sneaker_led_r_mat.emission = Color(1.0, 0.28, 0.32)
-		_sneaker_led_r_mat.emission_energy_multiplier = 0.0
-		if left_foot:
-			left_foot.add_child(_create_box(Vector3(0.122 * limb_thickness, 0.020, 0.236 * limb_thickness), _sneaker_led_l_mat, Vector3(0.0, -0.072, -0.04)))
-		if right_foot:
-			right_foot.add_child(_create_box(Vector3(0.122 * limb_thickness, 0.020, 0.236 * limb_thickness), _sneaker_led_r_mat, Vector3(0.0, -0.072, -0.04)))
-	elif shoes_style == 2:
-		var glow_shoe_mat := _make_phosphor_mat(Color(0.80, 0.90, 0.82), Color(0.35, 1.0, 0.55), 2.4)
-		for foot_n in [left_foot, right_foot]:
-			if foot_n:
-				foot_n.add_child(_create_box(Vector3(0.120 * limb_thickness, 0.022, 0.234 * limb_thickness), glow_shoe_mat, Vector3(0.0, -0.072, -0.04)))
-				foot_n.add_child(_create_box(Vector3(0.068 * limb_thickness, 0.014, 0.110 * limb_thickness), glow_shoe_mat, Vector3(0.0, 0.002, -0.065)))
+	# 3. Shoes Style (1 = LED Sneakers, 2 = Glow-in-the-Dark Shoes — shader-painted on real PSX shoes!)
+	if not psx_mode:
+		if shoes_style == 1:
+			_sneaker_led_l_mat = _make_mat(Color(0.18, 0.85, 1.0))
+			_sneaker_led_l_mat.emission_enabled = true
+			_sneaker_led_l_mat.emission = Color(0.18, 0.92, 1.0)
+			_sneaker_led_l_mat.emission_energy_multiplier = 0.0
+			_sneaker_led_r_mat = _make_mat(Color(1.0, 0.25, 0.30))
+			_sneaker_led_r_mat.emission_enabled = true
+			_sneaker_led_r_mat.emission = Color(1.0, 0.28, 0.32)
+			_sneaker_led_r_mat.emission_energy_multiplier = 0.0
+			if left_foot:
+				left_foot.add_child(_create_box(Vector3(0.122 * limb_thickness, 0.020, 0.236 * limb_thickness), _sneaker_led_l_mat, Vector3(0.0, -0.072, -0.04)))
+			if right_foot:
+				right_foot.add_child(_create_box(Vector3(0.122 * limb_thickness, 0.020, 0.236 * limb_thickness), _sneaker_led_r_mat, Vector3(0.0, -0.072, -0.04)))
+		elif shoes_style == 2:
+			var glow_shoe_mat := _make_phosphor_mat(Color(0.80, 0.90, 0.82), Color(0.35, 1.0, 0.55), 2.4)
+			for foot_n in [left_foot, right_foot]:
+				if foot_n:
+					foot_n.add_child(_create_box(Vector3(0.120 * limb_thickness, 0.022, 0.234 * limb_thickness), glow_shoe_mat, Vector3(0.0, -0.072, -0.04)))
+					foot_n.add_child(_create_box(Vector3(0.068 * limb_thickness, 0.014, 0.110 * limb_thickness), glow_shoe_mat, Vector3(0.0, 0.002, -0.065)))
 
 
 func set_phosphor_charge(val: float) -> void:
@@ -3135,15 +3346,18 @@ func update_cosmetic_reactivity(
 				jnode.scale = Vector3(1.0 + sprint_ratio * 0.25, y_sc, 1.0 + sprint_ratio * 0.25)
 
 	# 11. LED Sneakers alternating step flash (dark when crouched/idle/hiding)
+	var led_l := 0.0
+	var led_r := 0.0
+	if (move_speed > 0.35) and (not is_crouching) and (not is_hiding):
+		var s_sin := sin(walk_cycle)
+		led_l = clampf(s_sin, 0.0, 1.0)
+		led_r = clampf(-s_sin, 0.0, 1.0)
 	if _sneaker_led_l_mat and _sneaker_led_r_mat:
-		var steps_active := (move_speed > 0.35) and (not is_crouching) and (not is_hiding)
-		if steps_active:
-			var s_sin := sin(walk_cycle)
-			_sneaker_led_l_mat.emission_energy_multiplier = clampf(s_sin, 0.0, 1.0) * 2.2
-			_sneaker_led_r_mat.emission_energy_multiplier = clampf(-s_sin, 0.0, 1.0) * 2.2
-		else:
-			_sneaker_led_l_mat.emission_energy_multiplier = 0.0
-			_sneaker_led_r_mat.emission_energy_multiplier = 0.0
+		_sneaker_led_l_mat.emission_energy_multiplier = led_l * 2.2
+		_sneaker_led_r_mat.emission_energy_multiplier = led_r * 2.2
+
+	if _psx_rig:
+		_psx_rig.update_custom_shader_fx(safe_beam, safe_uv, phosphor_vis, _cosmetic_anim_t, led_l, led_r)
 
 	# 12. Paper Bag Expression (Downed X_X -> Panicked O_O -> Calm)
 	if not _paper_bag_calm.is_empty():

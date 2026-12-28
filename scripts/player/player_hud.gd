@@ -111,11 +111,18 @@ func show_flashlight_tooltip(mode: String) -> void:
 	var desc_txt: String = str(info.get("desc", ""))
 
 	if not is_touch:
-		p._queued_tooltip_pages.append({
-			"title": "FLASHLIGHT & INVENTORY CONTROLS",
-			"desc": "Left-Click or press [F] to toggle your light. Right-Click uses its special action.\nPress [TAB] or [Q] to switch between your flashlight and inventory slot.",
-			"page_tag": "2 / 2",
-		})
+		if mode.to_lower() == "lantern":
+			p._queued_tooltip_pages.append({
+				"title": "LANTERN & INVENTORY CONTROLS",
+				"desc": "Left-Click or press [F] to toggle your lantern. Right-Click aims placement.\nPress [TAB] or [Q] to switch between your handheld lantern and carried item.",
+				"page_tag": "2 / 2",
+			})
+		else:
+			p._queued_tooltip_pages.append({
+				"title": "CHEST-MOUNTED LIGHT CONTROLS",
+				"desc": "Your torch is chest-mounted — press [F] to toggle it and Right-Click for its special action anytime, even while carrying an item. Press [G] to drop your carried item.",
+				"page_tag": "2 / 2",
+			})
 
 	display_tooltip_page({
 		"title": title_txt,
@@ -617,7 +624,8 @@ func update_inventory_hud() -> void:
 			p._hotbar_feedback_label.add_theme_font_size_override("font_size", 13)
 
 	if src_has_carried:
-		if src_slot == p.HotbarSlot.ITEM:
+		var src_is_lantern: bool = (str(src.get("flashlight_mode")) == "lantern")
+		if src_slot == p.HotbarSlot.ITEM or not src_is_lantern:
 			style_item_slot_frame(Color(0.95, 0.80, 0.46, 0.96))
 			if _item_slot_label:
 				_item_slot_label.text = p.get_item_display_name(src_carried)
@@ -628,7 +636,7 @@ func update_inventory_hud() -> void:
 				_item_slot_label.text = p.get_item_display_name(src_carried)
 				_item_slot_label.add_theme_color_override("font_color", Color(0.84, 0.86, 0.90, 0.82))
 	else:
-		style_item_slot_frame(Color(0.95, 0.95, 0.95, 0.88) if src_slot == p.HotbarSlot.ITEM else Color(0.68, 0.70, 0.75, 0.34))
+		style_item_slot_frame(Color(0.68, 0.70, 0.75, 0.34))
 		if _item_slot_label:
 			_item_slot_label.text = ""
 

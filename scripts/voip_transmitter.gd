@@ -48,6 +48,11 @@ var _configured_input_rate: int = 0
 var _capture_active: bool = false
 var _capture_starting: bool = false
 var _resume_flush_pending: bool = false
+var _app_paused: bool = false
+var _input_recovery_needed: bool = false
+var _input_recovery_cooldown: float = 0.0
+var _android_mic: Object = null
+var _use_android_plugin: bool = false
 
 var _currently_talking: bool = false
 var _opus_stream_count: int = 0
@@ -78,11 +83,35 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if OS.get_name() == "Android" and _capture_active:
+			_app_paused = true
+			if _currently_talking:
+				_end_talk_episode()
+			if not _use_android_plugin:
+				AudioServer.set_input_device_active(false)
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		# Reset any in-flight episode after mobile background/suspend so clock doesn't jump.
+		_app_paused = false
 		_resume_flush_pending = true
-		if _capture_active:
-			AudioServer.set_input_device_active(true)
+		if _capture_active and not _use_android_plugin:
+			var err: Error = AudioServer.set_input_device_active(true)
+			if err != OK:
+				_input_recovery_needed = true
+				_input_recovery_cooldown = 0.35
+
+
+## Decodes little-endian signed 16-bit mono PCM bytes into stereo float frames.
+static func decode_pcm16_to_stereo(pcm: PackedByteArray) -> PackedVector2Array:
+	var n: int = pcm.size() >> 1
+	var out := PackedVector2Array()
+	if n <= 0:
+		return out
+	out.resize(n)
+	for i in range(n):
+		var s: float = float(pcm.decode_s16(i * 2)) / 32768.0
+		out[i] = Vector2(s, s)
+	return out
 
 
 ## Starts OS hardware microphone capture and initializes native Opus/RNNoise DSP.
@@ -106,21 +135,48 @@ func start_capture() -> void:
 					capture_state_changed.emit(false, ERR_UNAUTHORIZED)
 					return
 
-	var err: Error = AudioServer.set_input_device_active(true)
-	if err != OK:
-		push_warning("VoipTransmitter: AudioServer.set_input_device_active(true) returned %s." % error_string(err))
-		_capture_starting = false
-		capture_state_changed.emit(false, err)
-		return
+	if OS.get_name() == "Android":
+		if Engine.has_singleton("AndroidMicCapture"):
+			_android_mic = Engine.get_singleton("AndroidMicCapture")
+			var started: bool = bool(_android_mic.call("startCapture", OPUS_SAMPLE_RATE))
+			if not started:
+				push_warning("VoipTransmitter: AndroidMicCapture.startCapture failed.")
+				_android_mic = null
+				_use_android_plugin = false
+				_capture_starting = false
+				capture_state_changed.emit(false, ERR_CANT_OPEN)
+				return
+			_use_android_plugin = true
+		else:
+			push_warning("VoipTransmitter: AndroidMicCapture plugin unavailable; skipping mic capture on Android to avoid Godot OpenSL #125545 crash.")
+			_android_mic = null
+			_use_android_plugin = false
+			_capture_starting = false
+			capture_state_changed.emit(false, ERR_UNAVAILABLE)
+			return
+	else:
+		var err: Error = AudioServer.set_input_device_active(true)
+		if err != OK:
+			push_warning("VoipTransmitter: AudioServer.set_input_device_active(true) returned %s." % error_string(err))
+			_capture_starting = false
+			capture_state_changed.emit(false, err)
+			return
 
 	var ok: bool = _init_encoder()
 	_capture_starting = false
 	_capture_active = ok
 	if ok:
 		set_process(true)
-		print("VoipTransmitter: Direct hardware pull started (%d Hz -> %d Hz Opus/RNNoise/AGC)." % [
-			_configured_input_rate, OPUS_SAMPLE_RATE
+		var src_label := "AndroidMicCapture" if _use_android_plugin else "Direct hardware pull"
+		print("VoipTransmitter: %s started (%d Hz -> %d Hz Opus/RNNoise/AGC)." % [
+			src_label, _configured_input_rate, OPUS_SAMPLE_RATE
 		])
+	elif _use_android_plugin and _android_mic != null:
+		_android_mic.call("stopCapture")
+		_android_mic = null
+		_use_android_plugin = false
+	elif not _use_android_plugin:
+		AudioServer.set_input_device_active(false)
 	capture_state_changed.emit(ok, OK if ok else ERR_CANT_CREATE)
 
 
@@ -130,10 +186,89 @@ func stop_capture() -> void:
 	if _currently_talking:
 		_end_talk_episode()
 	if _capture_active:
-		AudioServer.set_input_device_active(false)
+		if _use_android_plugin:
+			if _android_mic != null:
+				_android_mic.call("stopCapture")
+		else:
+			AudioServer.set_input_device_active(false)
+	_use_android_plugin = false
+	_android_mic = null
 	_capture_active = false
 	_capture_starting = false
+	_app_paused = false
+	_input_recovery_needed = false
+	_input_recovery_cooldown = 0.0
 	capture_state_changed.emit(false, OK)
+
+
+func _trigger_input_recovery() -> void:
+	if _currently_talking:
+		_end_talk_episode()
+	_input_recovery_needed = true
+	_input_recovery_cooldown = 0.35
+
+
+func _get_safe_input_buffer_len() -> int:
+	if AudioServer.has_method("get_input_buffer_length_frames"):
+		return int(AudioServer.get_input_buffer_length_frames())
+	return 4096
+
+
+func _safe_pull_input_frames(requested: int) -> PackedVector2Array:
+	if requested <= 0 or not _capture_active or _app_paused:
+		return PackedVector2Array()
+	if _use_android_plugin and _android_mic != null:
+		var pcm: PackedByteArray = _android_mic.call("readFramesPcm16", requested)
+		if pcm.size() != requested * 2:
+			return PackedVector2Array()
+		return decode_pcm16_to_stereo(pcm)
+	var buf_len: int = _get_safe_input_buffer_len()
+	if buf_len <= 0:
+		_trigger_input_recovery()
+		return PackedVector2Array()
+	var avail: int = AudioServer.get_input_frames_available()
+	if avail <= 0:
+		return PackedVector2Array()
+	if avail >= buf_len or requested >= buf_len:
+		_trigger_input_recovery()
+		return PackedVector2Array()
+	var pull_n: int = mini(requested, mini(avail, buf_len - 1))
+	if pull_n <= 0:
+		return PackedVector2Array()
+	return AudioServer.get_input_frames(pull_n)
+
+
+func _safe_drain_input_frames() -> void:
+	if _use_android_plugin and _android_mic != null:
+		_android_mic.call("clearBuffer")
+		return
+	var buf_len: int = _get_safe_input_buffer_len()
+	if buf_len <= 0:
+		_trigger_input_recovery()
+		return
+	var avail: int = AudioServer.get_input_frames_available()
+	if avail <= 0:
+		return
+	if avail >= buf_len:
+		_trigger_input_recovery()
+		return
+	var steps: int = 0
+	while steps < 4:
+		buf_len = _get_safe_input_buffer_len()
+		if buf_len <= 0:
+			_trigger_input_recovery()
+			return
+		avail = AudioServer.get_input_frames_available()
+		if avail <= 0:
+			return
+		if avail >= buf_len:
+			_trigger_input_recovery()
+			return
+		var slice: int = mini(avail, maxi(1, buf_len / 2))
+		var drained := AudioServer.get_input_frames(slice)
+		if drained.is_empty():
+			return
+		steps += 1
 
 
 ## Updates sensitivity gain inside the native C++ encoder, dB noise gate, and auto-sensitivity flag.
@@ -188,7 +323,11 @@ func get_midstream_control_packets() -> Array[PackedByteArray]:
 
 
 func _init_encoder() -> bool:
-	var input_rate: int = int(round(AudioServer.get_input_mix_rate()))
+	var input_rate: int = 0
+	if _use_android_plugin and _android_mic != null:
+		input_rate = int(_android_mic.call("getSampleRate"))
+	else:
+		input_rate = int(round(AudioServer.get_input_mix_rate()))
 	if input_rate <= 0:
 		input_rate = int(round(AudioServer.get_mix_rate()))
 	if input_rate <= 0:
@@ -224,11 +363,28 @@ func _init_encoder() -> bool:
 
 
 func _process(delta: float) -> void:
-	if not _capture_active or not _encoder:
+	if not _capture_active or not _encoder or _app_paused:
+		return
+
+	if _input_recovery_needed and not _use_android_plugin:
+		_input_recovery_cooldown -= delta
+		if _input_recovery_cooldown > 0.0:
+			return
+		AudioServer.set_input_device_active(false)
+		var rec_err: Error = AudioServer.set_input_device_active(true)
+		if rec_err == OK:
+			_input_recovery_needed = false
+			_resume_flush_pending = true
+		else:
+			_input_recovery_cooldown = 0.75
+		return
+
+	if OS.get_name() == "Android" and delta > 0.25:
+		_resume_flush_pending = true
 		return
 
 	# Reconfigure SpeexDSP resampler automatically if OS hardware input rate changes (e.g. BT HFP).
-	var live_in_rate: int = int(round(AudioServer.get_input_mix_rate()))
+	var live_in_rate: int = int(_android_mic.call("getSampleRate")) if (_use_android_plugin and _android_mic != null) else int(round(AudioServer.get_input_mix_rate()))
 	if live_in_rate > 0 and live_in_rate != _configured_input_rate:
 		if _currently_talking:
 			_end_talk_episode()
@@ -239,9 +395,7 @@ func _process(delta: float) -> void:
 		_resume_flush_pending = false
 		if _currently_talking:
 			_end_talk_episode()
-		var stale: int = AudioServer.get_input_frames_available()
-		if stale > 0:
-			AudioServer.get_input_frames(stale)
+		_safe_drain_input_frames()
 		return
 
 	var req_frames: int = _encoder.get_required_input_chunk_size()
@@ -253,7 +407,18 @@ func _process(delta: float) -> void:
 	var chunks_processed: int = 0
 
 	while chunks_processed < 2:
-		var avail: int = AudioServer.get_input_frames_available()
+		var avail: int = 0
+		if _use_android_plugin and _android_mic != null:
+			avail = int(_android_mic.call("getAvailableFrames"))
+		else:
+			var buf_len: int = _get_safe_input_buffer_len()
+			if buf_len <= 0:
+				_trigger_input_recovery()
+				break
+			avail = AudioServer.get_input_frames_available()
+			if avail >= buf_len:
+				_trigger_input_recovery()
+				break
 		var first_frame_usec: int = Time.get_ticks_usec() - roundi(
 			float(avail) * 1000000.0 / float(_configured_input_rate)
 		)
@@ -264,7 +429,7 @@ func _process(delta: float) -> void:
 			if avail < discard_frames:
 				break
 			if discard_frames > 0:
-				var discarded := AudioServer.get_input_frames(discard_frames)
+				var discarded := _safe_pull_input_frames(discard_frames)
 				if discarded.size() != discard_frames:
 					break
 				first_frame_usec = int(gap_plan.next_frame_time_usec)
@@ -274,8 +439,8 @@ func _process(delta: float) -> void:
 		if avail < req_frames:
 			break
 
-		var raw_chunk: PackedVector2Array = AudioServer.get_input_frames(req_frames)
-		if raw_chunk.is_empty():
+		var raw_chunk: PackedVector2Array = _safe_pull_input_frames(req_frames)
+		if raw_chunk.size() != req_frames:
 			break
 
 		if _encoder.push_input_chunk(raw_chunk) < 0:

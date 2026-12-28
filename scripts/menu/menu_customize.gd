@@ -4,6 +4,7 @@ extends RefCounted
 ## popup, avatar editor modal, 3D preview viewport, and cosmetic light modes.
 
 const RETRO_SKELETON_SCRIPT := preload("res://scripts/retro_skeleton.gd")
+const MENU_THEME := preload("res://scripts/menu/menu_theme.gd")
 
 const CUSTOMIZE_GENDER_NAMES := ["Male", "Female"]
 const CUSTOMIZE_SKIN_NAMES := ["Fair", "Warm", "Tan", "Brown", "Deep"]
@@ -154,7 +155,7 @@ func open_customize_slots_hub() -> void:
 	_customize_modal = ColorRect.new()
 	_customize_modal.name = "CustomizeModal"
 	_customize_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_customize_modal.color = Color(0.0, 0.0, 0.0, 0.82)
+	_customize_modal.color = Color(MENU_THEME.OBSIDIAN.r, MENU_THEME.OBSIDIAN.g, MENU_THEME.OBSIDIAN.b, 0.80)
 	m.add_child(_customize_modal)
 
 	var center := CenterContainer.new()
@@ -163,25 +164,20 @@ func open_customize_slots_hub() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(1060 if is_mobile else 880, 0)
-	var card_sb := StyleBoxFlat.new()
-	card_sb.bg_color = Color(0.03, 0.03, 0.03, 0.96)
-	card_sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
-	card_sb.set_border_width_all(1)
-	card_sb.set_corner_radius_all(0)
-	card_sb.set_content_margin_all(22)
-	card.add_theme_stylebox_override("panel", card_sb)
+	MENU_THEME.style_card(card, true, false, 24, 22)
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.add_theme_constant_override("separation", 14)
 	card.add_child(vbox)
 
 	var title := Label.new()
+	title.name = "CustomizeSlotsTitle"
 	title.text = "SELECT SURVIVOR SLOT"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26 if is_mobile else 20)
-	title.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
+	MENU_THEME.style_title(title, 26 if is_mobile else 21, 8)
 	vbox.add_child(title)
+	MENU_THEME.ensure_title_divider(vbox, title, 140.0, true)
 
 	var slots_hbox := HBoxContainer.new()
 	slots_hbox.add_theme_constant_override("separation", 18)
@@ -204,13 +200,7 @@ func open_customize_slots_hub() -> void:
 		var slot_card := PanelContainer.new()
 		slot_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot_card.custom_minimum_size = Vector2(280 if is_mobile else 240, 0)
-		var sc_sb := StyleBoxFlat.new()
-		sc_sb.bg_color = Color(0.05, 0.05, 0.05, 0.96) if is_active else Color(0.03, 0.03, 0.03, 0.94)
-		sc_sb.border_color = Color(0.96, 0.96, 0.96, 0.92) if is_active else Color(1.0, 1.0, 1.0, 0.24)
-		sc_sb.set_border_width_all(2 if is_active else 1)
-		sc_sb.set_corner_radius_all(0)
-		sc_sb.set_content_margin_all(12)
-		slot_card.add_theme_stylebox_override("panel", sc_sb)
+		MENU_THEME.style_card(slot_card, false, is_active, 12, 12)
 		slots_hbox.add_child(slot_card)
 
 		var s_vbox := VBoxContainer.new()
@@ -219,23 +209,20 @@ func open_customize_slots_hub() -> void:
 
 		var s_title := Label.new()
 		s_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		s_title.add_theme_font_size_override("font_size", 18 if is_mobile else 15)
+		s_title.add_theme_font_override("font", MENU_THEME.mono_font(2))
+		s_title.add_theme_font_size_override("font_size", 18 if is_mobile else 14)
 		if is_empty:
 			s_title.text = "SLOT %d (EMPTY)" % (i + 1)
-			s_title.add_theme_color_override("font_color", Color(0.56, 0.56, 0.56))
+			s_title.add_theme_color_override("font_color", MENU_THEME.BONE_MUTED)
 		else:
 			var s_name := str(slot_data.get("name", "Survivor %d" % (i + 1)))
 			s_title.text = ("%s (ACTIVE)" % s_name) if is_active else s_name
-			s_title.add_theme_color_override("font_color", Color(0.98, 0.98, 0.98) if is_active else Color(0.84, 0.84, 0.84))
+			s_title.add_theme_color_override("font_color", MENU_THEME.AMBER if is_active else MENU_THEME.BONE)
 		s_vbox.add_child(s_title)
 
 		var vp_box := PanelContainer.new()
 		vp_box.custom_minimum_size = Vector2(0, 270 if is_mobile else 240)
-		var vp_sb := StyleBoxFlat.new()
-		vp_sb.bg_color = Color(0.025, 0.025, 0.025, 1.0)
-		vp_sb.border_color = Color(1.0, 1.0, 1.0, 0.16)
-		vp_sb.set_border_width_all(1)
-		vp_sb.set_corner_radius_all(0)
+		var vp_sb := MENU_THEME.make_box(MENU_THEME.OBSIDIAN_INPUT, Color(MENU_THEME.BONE.r, MENU_THEME.BONE.g, MENU_THEME.BONE.b, 0.18), 1, 0, 0)
 		vp_box.add_theme_stylebox_override("panel", vp_sb)
 		s_vbox.add_child(vp_box)
 
@@ -300,6 +287,7 @@ func open_customize_slots_hub() -> void:
 			create_btn.custom_minimum_size.y = btn_h
 			create_btn.focus_mode = Control.FOCUS_NONE
 			create_btn.add_theme_font_size_override("font_size", btn_sz)
+			MENU_THEME.style_button(create_btn, "primary", 12, 6)
 			create_btn.pressed.connect(func() -> void:
 				_editing_slot_idx = slot_idx
 				_draft_slot_name = "Survivor %d" % (slot_idx + 1)
@@ -319,6 +307,7 @@ func open_customize_slots_hub() -> void:
 				equip_btn.custom_minimum_size.y = btn_h
 				equip_btn.focus_mode = Control.FOCUS_NONE
 				equip_btn.add_theme_font_size_override("font_size", btn_sz)
+				MENU_THEME.style_button(equip_btn, "primary", 10, 6)
 				equip_btn.pressed.connect(func() -> void:
 					if save_mgr and save_mgr.has_method("set_active_avatar_slot"):
 						save_mgr.set_active_avatar_slot(slot_idx)
@@ -335,6 +324,7 @@ func open_customize_slots_hub() -> void:
 			edit_btn.custom_minimum_size.y = btn_h
 			edit_btn.focus_mode = Control.FOCUS_NONE
 			edit_btn.add_theme_font_size_override("font_size", btn_sz)
+			MENU_THEME.style_button(edit_btn, "secondary", 10, 6)
 			edit_btn.pressed.connect(func() -> void:
 				_editing_slot_idx = slot_idx
 				_draft_slot_name = str(slot_data.get("name", "Survivor %d" % (slot_idx + 1)))
@@ -350,6 +340,7 @@ func open_customize_slots_hub() -> void:
 			del_btn.custom_minimum_size = Vector2(76 if is_mobile else 52, btn_h)
 			del_btn.focus_mode = Control.FOCUS_NONE
 			del_btn.add_theme_font_size_override("font_size", btn_sz)
+			MENU_THEME.style_button(del_btn, "danger", 8, 6)
 			del_btn.pressed.connect(func() -> void:
 				show_delete_avatar_confirm_popup(slot_idx, slot_name)
 			)
@@ -360,6 +351,7 @@ func open_customize_slots_hub() -> void:
 	close_btn.custom_minimum_size.y = 54 if is_mobile else 38
 	close_btn.focus_mode = Control.FOCUS_NONE
 	close_btn.add_theme_font_size_override("font_size", 19 if is_mobile else 14)
+	MENU_THEME.style_button(close_btn, "secondary", 16, 8)
 	close_btn.pressed.connect(func() -> void:
 		dismiss_delete_avatar_confirm_popup()
 		if _customize_modal and is_instance_valid(_customize_modal):
@@ -386,7 +378,7 @@ func show_delete_avatar_confirm_popup(slot_idx: int, slot_name: String) -> void:
 	var scrim := ColorRect.new()
 	scrim.name = "AvatarDeleteConfirmPopup"
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scrim.color = Color(0.0, 0.0, 0.0, 0.72)
+	scrim.color = MENU_THEME.OBSIDIAN_SCRIM
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	m.add_child(scrim)
 	_avatar_delete_confirm_popup = scrim
@@ -397,32 +389,26 @@ func show_delete_avatar_confirm_popup(slot_idx: int, slot_name: String) -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(560 if is_mobile else 440, 0)
-	var card_sb := StyleBoxFlat.new()
-	card_sb.bg_color = Color(0.03, 0.03, 0.03, 0.98)
-	card_sb.border_color = Color(1.0, 1.0, 1.0, 0.35)
-	card_sb.set_border_width_all(1)
-	card_sb.set_corner_radius_all(0)
-	card_sb.set_content_margin_all(24)
-	card.add_theme_stylebox_override("panel", card_sb)
+	MENU_THEME.style_card(card, true, false, 24, 24)
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.add_theme_constant_override("separation", 14)
 	card.add_child(vbox)
 
 	var title := Label.new()
+	title.name = "DeleteConfirmTitle"
 	title.text = "DELETE SURVIVOR?"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24 if is_mobile else 18)
-	title.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
+	MENU_THEME.style_title(title, 24 if is_mobile else 19, 6)
 	vbox.add_child(title)
+	MENU_THEME.ensure_title_divider(vbox, title, 110.0, true)
 
 	var body := Label.new()
 	body.text = "Delete \"%s\" (Slot %d)?\nThis action cannot be undone." % [slot_name, slot_idx + 1]
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
-	body.add_theme_color_override("font_color", Color(0.76, 0.76, 0.76, 0.96))
+	MENU_THEME.style_desc(body, 17 if is_mobile else 13)
 	vbox.add_child(body)
 
 	var btn_row := HBoxContainer.new()
@@ -439,7 +425,7 @@ func show_delete_avatar_confirm_popup(slot_idx: int, slot_name: String) -> void:
 	cancel_btn.custom_minimum_size = Vector2(0, btn_h)
 	cancel_btn.focus_mode = Control.FOCUS_NONE
 	cancel_btn.add_theme_font_size_override("font_size", btn_sz)
-	m._style_bw_inverted_button(cancel_btn, false, 14, 8)
+	MENU_THEME.style_button(cancel_btn, "secondary", 14, 8)
 	cancel_btn.pressed.connect(dismiss_delete_avatar_confirm_popup)
 	btn_row.add_child(cancel_btn)
 
@@ -450,15 +436,7 @@ func show_delete_avatar_confirm_popup(slot_idx: int, slot_name: String) -> void:
 	confirm_btn.custom_minimum_size = Vector2(0, btn_h)
 	confirm_btn.focus_mode = Control.FOCUS_NONE
 	confirm_btn.add_theme_font_size_override("font_size", btn_sz)
-	var del_sb: StyleBoxFlat = m._make_horror_box(Color(0.36, 0.08, 0.08, 0.96), Color(0.96, 0.96, 0.96, 0.85), 1, 14, 8)
-	var del_hover: StyleBoxFlat = m._make_horror_box(Color(0.56, 0.12, 0.12, 0.98), Color(1.0, 1.0, 1.0, 1.0), 1, 14, 8)
-	var del_press: StyleBoxFlat = m._make_horror_box(Color(0.70, 0.16, 0.16, 1.0), Color(1.0, 1.0, 1.0, 1.0), 1, 14, 8)
-	confirm_btn.add_theme_stylebox_override("normal", del_sb)
-	confirm_btn.add_theme_stylebox_override("hover", del_hover)
-	confirm_btn.add_theme_stylebox_override("pressed", del_press)
-	confirm_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	confirm_btn.add_theme_color_override("font_color", Color(0.98, 0.98, 0.98, 1.0))
-	confirm_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
+	MENU_THEME.style_button(confirm_btn, "danger", 14, 8)
 	confirm_btn.pressed.connect(func() -> void:
 		var save_mgr_ref: Node = m.get_node_or_null("/root/SaveManager") if m != null else null
 		if save_mgr_ref and save_mgr_ref.has_method("delete_avatar_slot"):
@@ -483,6 +461,8 @@ func rebuild_customize_modal() -> void:
 		return
 	dismiss_delete_avatar_confirm_popup()
 	if _customize_modal and is_instance_valid(_customize_modal):
+		if _customize_modal.get_parent():
+			_customize_modal.get_parent().remove_child(_customize_modal)
 		_customize_modal.queue_free()
 		_customize_modal = null
 
@@ -490,7 +470,7 @@ func rebuild_customize_modal() -> void:
 	_customize_modal = ColorRect.new()
 	_customize_modal.name = "CustomizeModal"
 	_customize_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_customize_modal.color = Color(0.0, 0.0, 0.0, 0.80)
+	_customize_modal.color = Color(MENU_THEME.OBSIDIAN.r, MENU_THEME.OBSIDIAN.g, MENU_THEME.OBSIDIAN.b, 0.80)
 	m.add_child(_customize_modal)
 
 	var center := CenterContainer.new()
@@ -499,13 +479,7 @@ func rebuild_customize_modal() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(1060 if is_mobile else 880, 0)
-	var card_sb := StyleBoxFlat.new()
-	card_sb.bg_color = Color(0.03, 0.03, 0.03, 0.96)
-	card_sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
-	card_sb.set_border_width_all(1)
-	card_sb.set_corner_radius_all(0)
-	card_sb.set_content_margin_all(20)
-	card.add_theme_stylebox_override("panel", card_sb)
+	MENU_THEME.style_card(card, true, false, 22, 20)
 	center.add_child(card)
 
 	var split := HBoxContainer.new()
@@ -626,6 +600,7 @@ func rebuild_customize_modal() -> void:
 	rand_btn.text = "RANDOMIZE"
 	rand_btn.custom_minimum_size.y = 44 if is_mobile else 36
 	rand_btn.focus_mode = Control.FOCUS_NONE
+	MENU_THEME.style_button(rand_btn, "secondary", 14, 6)
 	rand_btn.pressed.connect(on_customize_randomize_pressed)
 	left_col.add_child(rand_btn)
 
@@ -636,10 +611,12 @@ func rebuild_customize_modal() -> void:
 	split.add_child(right_col)
 
 	var title := Label.new()
+	title.name = "CustomizeEditorTitle"
 	title.text = "CUSTOMIZE SLOT %d" % (_editing_slot_idx + 1)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24 if is_mobile else 19)
+	MENU_THEME.style_title(title, 24 if is_mobile else 20, 6)
 	right_col.add_child(title)
+	MENU_THEME.ensure_title_divider(right_col, title, 120.0, true)
 
 	var name_row := HBoxContainer.new()
 	name_row.add_theme_constant_override("separation", 10)
@@ -647,7 +624,9 @@ func rebuild_customize_modal() -> void:
 	var name_lbl := Label.new()
 	name_lbl.text = "Character Name:"
 	name_lbl.custom_minimum_size.x = 175 if is_mobile else 130
+	name_lbl.add_theme_font_override("font", MENU_THEME.mono_font(1))
 	name_lbl.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
+	name_lbl.add_theme_color_override("font_color", MENU_THEME.BONE_SOFT)
 	name_row.add_child(name_lbl)
 	_cust_name_edit = LineEdit.new()
 	_cust_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -656,6 +635,7 @@ func rebuild_customize_modal() -> void:
 	_cust_name_edit.text = _draft_slot_name
 	_cust_name_edit.placeholder_text = "Survivor %d" % (_editing_slot_idx + 1)
 	_cust_name_edit.add_theme_font_size_override("font_size", 17 if is_mobile else 13)
+	MENU_THEME.style_input(_cust_name_edit)
 	_cust_name_edit.text_changed.connect(func(txt: String) -> void: _draft_slot_name = txt)
 	name_row.add_child(_cust_name_edit)
 
@@ -737,6 +717,7 @@ func rebuild_customize_modal() -> void:
 	cancel_btn.custom_minimum_size.y = 50 if is_mobile else 40
 	cancel_btn.focus_mode = Control.FOCUS_NONE
 	cancel_btn.add_theme_font_size_override("font_size", text_sz)
+	MENU_THEME.style_button(cancel_btn, "secondary", 16, 8)
 	cancel_btn.pressed.connect(open_customize_slots_hub)
 	action_row.add_child(cancel_btn)
 

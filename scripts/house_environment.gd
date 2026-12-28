@@ -18,6 +18,7 @@ const UNDER_STAIR_SAFE_SCRIPT := preload("res://scripts/under_stair_safe.gd")
 const UV_SAFE_CLUES_SCRIPT := preload("res://scripts/uv_safe_clues.gd")
 const UNDER_STAIR_SUPPLY_CASE_SCRIPT := preload("res://scripts/under_stair_supply_case.gd")
 const BARN_DORPER_SHEEP_SCRIPT := preload("res://scripts/barn_dorper_sheep.gd")
+const PSX_WORLD_DRESSING_SCRIPT := preload("res://scripts/psx_world_dressing.gd")
 const LORE_NOTE_PROP_SCRIPT := preload("res://scripts/lore_note_prop.gd")
 const HANGING_CABINET_DOORS_SCRIPT := preload("res://scripts/hanging_cabinet_doors.gd")
 const ATTIC_FURNISHINGS_SCRIPT := preload("res://scripts/attic_furnishings.gd")
@@ -165,206 +166,214 @@ func build(main_node: Node3D) -> void:
 	var interior_furn := HOUSE_INTERIOR_FURNISHINGS_SCRIPT.new()
 	interior_furn.build(main_node)
 	interior_furn.free()
+	var old_dressing := main_node.get_node_or_null("PsxWorldDressing")
+	if old_dressing:
+		main_node.remove_child(old_dressing)
+		old_dressing.queue_free()
+	var dressing := PSX_WORLD_DRESSING_SCRIPT.new()
+	dressing.name = "PsxWorldDressing"
+	main_node.add_child(dressing)
+	dressing.build(main_node)
 	_tune_furniture_lights(main_node)
-	for batch_root_name in [
-		"InteriorMazeFurnishings",
-		"HouseAttic",
-		"RaisedAnimalBarn",
-		"BasementCellar",
-		"GarageBackShack",
-		"UndergroundTunnel",
-		"TropicalFoliage",
-		"HouseFurniture",
-		"HouseDoors",
-		"DecorationsRoot",
-	]:
-		var b_root := main_node.get_node_or_null(batch_root_name) as Node3D
-		if b_root:
-			_batch_static_meshes(b_root, 16.0)
-	var ext_yards := main_node.get_node_or_null("ExteriorSideYards") as Node3D
-	if ext_yards:
-		_batch_static_meshes(ext_yards, 80.0)
-	_batch_rigid_interactable_submeshes(main_node)
+	if not Engine.is_editor_hint():
+		for batch_root_name in [
+			"InteriorMazeFurnishings",
+			"HouseAttic",
+			"RaisedAnimalBarn",
+			"BasementCellar",
+			"GarageBackShack",
+			"UndergroundTunnel",
+			"TropicalFoliage",
+			"HouseFurniture",
+			"HouseDoors",
+			"DecorationsRoot",
+		]:
+			var b_root := main_node.get_node_or_null(batch_root_name) as Node3D
+			if b_root:
+				_batch_static_meshes(b_root, 16.0)
+		var ext_yards := main_node.get_node_or_null("ExteriorSideYards") as Node3D
+		if ext_yards:
+			_batch_static_meshes(ext_yards, 80.0)
+		_batch_rigid_interactable_submeshes(main_node)
 
 
 func _attach_slice3_interactables(main_node: Node3D) -> void:
-	var furn_root := main_node.get_node_or_null("HouseFurniture")
-	if furn_root == null:
-		furn_root = main_node.get_node_or_null("DecorationsRoot")
-	if furn_root == null:
-		return
+	if not Engine.is_editor_hint():
+		var furn_root := main_node.get_node_or_null("HouseFurniture")
+		if furn_root == null:
+			furn_root = main_node.get_node_or_null("DecorationsRoot")
+		if furn_root != null:
+			# 1. Wardrobe Hiding Spots (5)
+			var wardrobe_specs: Array[Dictionary] = [
+				{"path": "Room1_MasterBedroom/Wardrobe", "front_sign": 1.0},
+				{"path": "Room3_FloorMattressBedroom/Wardrobe", "front_sign": 1.0},
+				{"path": "Room5_11_BedroomSuite/SuiteWardrobe", "front_sign": 1.0},
+				{"path": "Room12_Bedroom/Wardrobe_12", "front_sign": -1.0},
+				{"path": "Room15_Bedroom/Wardrobe_15", "front_sign": -1.0},
+			]
+			for w_spec: Dictionary in wardrobe_specs:
+				var prop := furn_root.get_node_or_null(str(w_spec["path"])) as Node3D
+				if prop and prop.get_node_or_null("HidingSpot") == null:
+					var hs := HIDING_SPOT_SCRIPT.new()
+					hs.name = "HidingSpot"
+					prop.add_child(hs)
+					hs.setup(HIDING_SPOT_SCRIPT.SpotKind.WARDROBE, "Wardrobe", Vector3(1.5, 2.2, 1.5), Vector3(0.0, 1.1, 0.0), float(w_spec["front_sign"]))
 
-	# 1. Wardrobe Hiding Spots (5)
-	var wardrobe_specs: Array[Dictionary] = [
-		{"path": "Room1_MasterBedroom/Wardrobe", "front_sign": 1.0},
-		{"path": "Room3_FloorMattressBedroom/Wardrobe", "front_sign": 1.0},
-		{"path": "Room5_11_BedroomSuite/SuiteWardrobe", "front_sign": 1.0},
-		{"path": "Room12_Bedroom/Wardrobe_12", "front_sign": -1.0},
-		{"path": "Room15_Bedroom/Wardrobe_15", "front_sign": -1.0},
-	]
-	for w_spec: Dictionary in wardrobe_specs:
-		var prop := furn_root.get_node_or_null(str(w_spec["path"])) as Node3D
-		if prop and prop.get_node_or_null("HidingSpot") == null:
-			var hs := HIDING_SPOT_SCRIPT.new()
-			hs.name = "HidingSpot"
-			prop.add_child(hs)
-			hs.setup(HIDING_SPOT_SCRIPT.SpotKind.WARDROBE, "Wardrobe", Vector3(1.5, 2.2, 1.5), Vector3(0.0, 1.1, 0.0), float(w_spec["front_sign"]))
+			# 2. Under-Bed Hiding Spots (4 raised frame beds)
+			var bed_specs: Array[Dictionary] = [
+				{"path": "Room1_MasterBedroom/MasterBed_King", "size": Vector3(2.2, 0.72, 2.35)},
+				{"path": "Room5_11_BedroomSuite/Bed_Queen_WindowSide", "size": Vector3(1.8, 0.72, 2.2)},
+				{"path": "Room13_GapBed/QueenBed_GapFill", "size": Vector3(1.85, 0.72, 2.25)},
+				{"path": "Room15_Bedroom/KingBed_15", "size": Vector3(2.2, 0.72, 2.35)},
+			]
+			for b_spec: Dictionary in bed_specs:
+				var prop := furn_root.get_node_or_null(str(b_spec["path"])) as Node3D
+				if prop and prop.get_node_or_null("HidingSpot") == null:
+					var hs := HIDING_SPOT_SCRIPT.new()
+					hs.name = "HidingSpot"
+					prop.add_child(hs)
+					hs.setup(HIDING_SPOT_SCRIPT.SpotKind.UNDER_BED, "Bed", b_spec["size"] as Vector3, Vector3(0.0, 0.36, 0.0))
 
-	# 2. Under-Bed Hiding Spots (4 raised frame beds)
-	var bed_specs: Array[Dictionary] = [
-		{"path": "Room1_MasterBedroom/MasterBed_King", "size": Vector3(2.2, 0.72, 2.35)},
-		{"path": "Room5_11_BedroomSuite/Bed_Queen_WindowSide", "size": Vector3(1.8, 0.72, 2.2)},
-		{"path": "Room13_GapBed/QueenBed_GapFill", "size": Vector3(1.85, 0.72, 2.25)},
-		{"path": "Room15_Bedroom/KingBed_15", "size": Vector3(2.2, 0.72, 2.35)},
-	]
-	for b_spec: Dictionary in bed_specs:
-		var prop := furn_root.get_node_or_null(str(b_spec["path"])) as Node3D
-		if prop and prop.get_node_or_null("HidingSpot") == null:
-			var hs := HIDING_SPOT_SCRIPT.new()
-			hs.name = "HidingSpot"
-			prop.add_child(hs)
-			hs.setup(HIDING_SPOT_SCRIPT.SpotKind.UNDER_BED, "Bed", b_spec["size"] as Vector3, Vector3(0.0, 0.36, 0.0))
-
-	# 3. Searchable Containers (12 HouseFurniture physical openable drawers, cabinets, and fridge)
-	var container_specs: Array[Dictionary] = [
-		{
-			"path": "Room1_MasterBedroom/Nightstand_Left",
-			"id": "rm1_nightstand_l",
-			"label": "Nightstand Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(0.0, 0.0, 1.0),
-			"is_large": false,
-			"style": "pedestal",
-			"fallback_size": Vector3(0.48, 0.55, 0.45),
-		},
-		{
-			"path": "Room1_MasterBedroom/Nightstand_Right",
-			"id": "rm1_nightstand_r",
-			"label": "Nightstand Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(-1.0, 0.0, 0.0),
-			"is_large": false,
-			"style": "pedestal",
-			"fallback_size": Vector3(0.48, 0.55, 0.45),
-		},
-		{
-			"path": "Room1_MasterBedroom/VanityTable",
-			"id": "rm1_vanity",
-			"label": "Vanity Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(0.0, 0.0, 1.0),
-			"is_large": false,
-			"style": "desk",
-			"bay_width": 0.58,
-			"fallback_size": Vector3(1.10, 0.72, 0.48),
-		},
-		{
-			"path": "Room5_11_BedroomSuite/StudyDesk",
-			"id": "rm5_desk",
-			"label": "Study Desk Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(0.0, 0.0, 1.0),
-			"is_large": false,
-			"style": "desk",
-			"bay_width": 0.68,
-			"fallback_size": Vector3(1.30, 0.75, 0.65),
-		},
-		{
-			"path": "Room10_DiningRoom/CenterWallTabletop",
-			"id": "rm10_sideboard",
-			"label": "Sideboard Cabinet",
-			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
-			"front_dir": Vector3(1.0, 0.0, 0.0),
-			"is_large": true,
-			"bay_width": 1.40,
-			"bay_height": 0.76,
-			"fallback_size": Vector3(0.80, 0.90, 2.20),
-		},
-		{
-			"path": "Room12_Bedroom/StudyDesk",
-			"id": "rm12_desk",
-			"label": "Study Desk Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(0.0, 0.0, 1.0),
-			"is_large": false,
-			"style": "desk",
-			"bay_width": 0.68,
-			"fallback_size": Vector3(1.30, 0.75, 0.65),
-		},
-		{
-			"path": "Room15_Bedroom/Nightstand_15_Left",
-			"id": "rm15_nightstand_l",
-			"label": "Nightstand Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(0.0, 0.0, 1.0),
-			"is_large": false,
-			"style": "pedestal",
-			"fallback_size": Vector3(0.48, 0.55, 0.45),
-		},
-		{
-			"path": "Room15_Bedroom/Nightstand_15_Right",
-			"id": "rm15_nightstand_r",
-			"label": "Nightstand Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(0.0, 0.0, 1.0),
-			"is_large": false,
-			"style": "pedestal",
-			"fallback_size": Vector3(0.48, 0.55, 0.45),
-		},
-		{
-			"path": "Room16_Kitchen/KitchenCounter_Main",
-			"id": "rm16_kitchen",
-			"label": "Kitchen Cabinet",
-			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
-			"front_dir": Vector3(-1.0, 0.0, 0.0),
-			"is_large": true,
-			"bay_width": 1.05,
-			"bay_height": 0.76,
-			"bay_right_offset": 0.0,
-			"fallback_size": Vector3(0.80, 0.90, 5.0),
-		},
-		{
-			"path": "Room16_Kitchen/KitchenCupboards",
-			"id": "rm16_cupboards",
-			"label": "Overhead Cupboard",
-			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
-			"front_dir": Vector3(-1.0, 0.0, 0.0),
-			"is_large": true,
-			"bay_width": 1.10,
-			"bay_height": 0.60,
-			"bay_right_offset": 0.0,
-			"fallback_size": Vector3(0.50, 0.70, 5.0),
-		},
-		{
-			"path": "Room16_Kitchen/Refrigerator",
-			"id": "rm16_fridge",
-			"label": "Refrigerator",
-			"kind": SearchableContainer.ContainerKind.FRIDGE,
-			"front_dir": Vector3(1.0, 0.0, 0.0),
-			"is_large": true,
-			"fallback_size": Vector3(0.85, 1.85, 0.85),
-		},
-		{
-			"path": "Exterior_RoofedGarage/GarageWorkbench",
-			"id": "garage_workbench",
-			"label": "Garage Workbench Drawer",
-			"kind": SearchableContainer.ContainerKind.DRAWER,
-			"front_dir": Vector3(-1.0, 0.0, 0.0),
-			"is_large": false,
-			"style": "workbench",
-			"bay_width": 0.95,
-			"fallback_size": Vector3(0.70, 0.90, 2.20),
-		},
-	]
-	for c_spec: Dictionary in container_specs:
-		var prop := furn_root.get_node_or_null(str(c_spec["path"])) as Node3D
-		if prop and prop.get_node_or_null("SearchableContainer") == null:
-			var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
-			sc.name = "SearchableContainer"
-			prop.add_child(sc)
-			var cfg := c_spec.duplicate()
-			cfg["replace_parent_mesh"] = true
-			sc.setup_container(cfg)
+			# 3. Searchable Containers (12 HouseFurniture physical openable drawers, cabinets, and fridge)
+			var container_specs: Array[Dictionary] = [
+				{
+					"path": "Room1_MasterBedroom/Nightstand_Left",
+					"id": "rm1_nightstand_l",
+					"label": "Nightstand Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(0.0, 0.0, 1.0),
+					"is_large": false,
+					"style": "pedestal",
+					"fallback_size": Vector3(0.48, 0.55, 0.45),
+				},
+				{
+					"path": "Room1_MasterBedroom/Nightstand_Right",
+					"id": "rm1_nightstand_r",
+					"label": "Nightstand Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(-1.0, 0.0, 0.0),
+					"is_large": false,
+					"style": "pedestal",
+					"fallback_size": Vector3(0.48, 0.55, 0.45),
+				},
+				{
+					"path": "Room1_MasterBedroom/VanityTable",
+					"id": "rm1_vanity",
+					"label": "Vanity Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(0.0, 0.0, 1.0),
+					"is_large": false,
+					"style": "desk",
+					"bay_width": 0.58,
+					"fallback_size": Vector3(1.10, 0.72, 0.48),
+				},
+				{
+					"path": "Room5_11_BedroomSuite/StudyDesk",
+					"id": "rm5_desk",
+					"label": "Study Desk Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(0.0, 0.0, 1.0),
+					"is_large": false,
+					"style": "desk",
+					"bay_width": 0.68,
+					"fallback_size": Vector3(1.30, 0.75, 0.65),
+				},
+				{
+					"path": "Room10_DiningRoom/CenterWallTabletop",
+					"id": "rm10_sideboard",
+					"label": "Sideboard Cabinet",
+					"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
+					"front_dir": Vector3(1.0, 0.0, 0.0),
+					"is_large": true,
+					"bay_width": 1.40,
+					"bay_height": 0.76,
+					"fallback_size": Vector3(0.80, 0.90, 2.20),
+				},
+				{
+					"path": "Room12_Bedroom/StudyDesk",
+					"id": "rm12_desk",
+					"label": "Study Desk Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(0.0, 0.0, 1.0),
+					"is_large": false,
+					"style": "desk",
+					"bay_width": 0.68,
+					"fallback_size": Vector3(1.30, 0.75, 0.65),
+				},
+				{
+					"path": "Room15_Bedroom/Nightstand_15_Left",
+					"id": "rm15_nightstand_l",
+					"label": "Nightstand Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(0.0, 0.0, 1.0),
+					"is_large": false,
+					"style": "pedestal",
+					"fallback_size": Vector3(0.48, 0.55, 0.45),
+				},
+				{
+					"path": "Room15_Bedroom/Nightstand_15_Right",
+					"id": "rm15_nightstand_r",
+					"label": "Nightstand Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(0.0, 0.0, 1.0),
+					"is_large": false,
+					"style": "pedestal",
+					"fallback_size": Vector3(0.48, 0.55, 0.45),
+				},
+				{
+					"path": "Room16_Kitchen/KitchenCounter_Main",
+					"id": "rm16_kitchen",
+					"label": "Kitchen Cabinet",
+					"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
+					"front_dir": Vector3(-1.0, 0.0, 0.0),
+					"is_large": true,
+					"bay_width": 1.05,
+					"bay_height": 0.76,
+					"bay_right_offset": 0.0,
+					"fallback_size": Vector3(0.80, 0.90, 5.0),
+				},
+				{
+					"path": "Room16_Kitchen/KitchenCupboards",
+					"id": "rm16_cupboards",
+					"label": "Overhead Cupboard",
+					"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
+					"front_dir": Vector3(-1.0, 0.0, 0.0),
+					"is_large": true,
+					"bay_width": 1.10,
+					"bay_height": 0.60,
+					"bay_right_offset": 0.0,
+					"fallback_size": Vector3(0.50, 0.70, 5.0),
+				},
+				{
+					"path": "Room16_Kitchen/Refrigerator",
+					"id": "rm16_fridge",
+					"label": "Refrigerator",
+					"kind": SearchableContainer.ContainerKind.FRIDGE,
+					"front_dir": Vector3(1.0, 0.0, 0.0),
+					"is_large": true,
+					"fallback_size": Vector3(0.85, 1.85, 0.85),
+				},
+				{
+					"path": "Exterior_RoofedGarage/GarageWorkbench",
+					"id": "garage_workbench",
+					"label": "Garage Workbench Drawer",
+					"kind": SearchableContainer.ContainerKind.DRAWER,
+					"front_dir": Vector3(-1.0, 0.0, 0.0),
+					"is_large": false,
+					"style": "workbench",
+					"bay_width": 0.95,
+					"fallback_size": Vector3(0.70, 0.90, 2.20),
+				},
+			]
+			for c_spec: Dictionary in container_specs:
+				var prop := furn_root.get_node_or_null(str(c_spec["path"])) as Node3D
+				if prop and prop.get_node_or_null("SearchableContainer") == null:
+					var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
+					sc.name = "SearchableContainer"
+					prop.add_child(sc)
+					var cfg := c_spec.duplicate()
+					cfg["replace_parent_mesh"] = true
+					sc.setup_container(cfg)
 
 	# 4. Traditional Stone Well Bucket Crank (1)
 	if main_node.get_node_or_null("StoneWellCrank") == null:
@@ -757,6 +766,8 @@ func _fix_house_structure(home_node: Node3D) -> void:
 					mi.material_override = mat_tile_bathroom
 				else:
 					mi.material_override = mat_tile_living
+				if mi.name != "Plane_015":
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif "Cube" in mi.name:
 				if mi.mesh != null:
 					var wall_xf: Transform3D = home_node.transform * (wf as Node3D).transform * mi.transform
@@ -846,21 +857,21 @@ func _fix_house_structure(home_node: Node3D) -> void:
 
 	var room_lights := [
 		# Living Room Hall (Plane_014)
-		{"pos": Vector3(23.08, 10.5, -2.35), "col": Color(1.0, 0.88, 0.70), "energy": 1.4, "range": 22.0},
+		{"pos": Vector3(23.08, 10.5, -2.35), "col": Color(1.0, 0.88, 0.70), "energy": 1.4, "range": 13.0},
 		# Right Family Hall (Plane_019)
-		{"pos": Vector3(62.47, 10.5, 13.58), "col": Color(1.0, 0.85, 0.65), "energy": 1.3, "range": 24.0},
+		{"pos": Vector3(62.47, 10.5, 13.58), "col": Color(1.0, 0.85, 0.65), "energy": 1.3, "range": 14.0},
 		# Left Front Bedroom (Plane_002)
-		{"pos": Vector3(-3.51, 10.5, -12.70), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 16.0},
+		{"pos": Vector3(-3.51, 10.5, -12.70), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 9.5},
 		# Left Mid Bedroom (Plane_003)
-		{"pos": Vector3(-3.51, 10.5, 3.80), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 16.0},
+		{"pos": Vector3(-3.51, 10.5, 3.80), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 9.5},
 		# Back Kitchen / Dining (Plane_006)
-		{"pos": Vector3(29.84, 10.5, 42.55), "col": Color(1.0, 0.92, 0.80), "energy": 1.3, "range": 18.0},
+		{"pos": Vector3(29.84, 10.5, 42.55), "col": Color(1.0, 0.92, 0.80), "energy": 1.3, "range": 11.0},
 		# Back Right Bedroom (Plane_020)
-		{"pos": Vector3(79.09, 10.5, 43.34), "col": Color(0.95, 0.80, 0.65), "energy": 1.1, "range": 16.0},
+		{"pos": Vector3(79.09, 10.5, 43.34), "col": Color(0.95, 0.80, 0.65), "energy": 1.1, "range": 9.5},
 		# Front Porch Light (above front door)
-		{"pos": Vector3(9.02, 6.2, -8.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 14.0},
+		{"pos": Vector3(9.02, 6.2, -8.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 9.5},
 		# Back Porch Light (above Room 16 kitchen back door)
-		{"pos": Vector3(76.5, 6.2, 53.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 14.0},
+		{"pos": Vector3(76.5, 6.2, 53.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 9.5},
 	]
 
 	var is_mobile := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
@@ -1218,16 +1229,32 @@ func _create_roadside_streetlight(parent: Node3D, pos: Vector3, cast_light: bool
 	parent.add_child(pole_root)
 
 	var pole_h := 6.5
-	var pole := _create_box(Vector3(0.24, pole_h, 0.24), mat_wood_trim, Vector3(0.0, pole_h * 0.5, 0.0))
-	pole_root.add_child(pole)
-
-	# Curved metal arm reaching out toward the path
-	var arm := _create_box(Vector3(1.8, 0.08, 0.08), mat_metal_dark, Vector3(0.9, pole_h - 0.2, 0.0))
-	pole_root.add_child(arm)
-
-	# Cobra-head lamp fixture
-	var lamp := _create_box(Vector3(0.55, 0.18, 0.30), mat_metal_dark, Vector3(1.7, pole_h - 0.3, 0.0))
-	pole_root.add_child(lamp)
+	var sl_path := "res://assets/props/psx/urban/street_light.glb"
+	var used_glb := false
+	if ResourceLoader.exists(sl_path):
+		var sl_sc := ResourceLoader.load(sl_path) as PackedScene
+		if sl_sc:
+			var sl_inst := sl_sc.instantiate() as Node3D
+			if sl_inst:
+				sl_inst.name = "StreetLightMesh"
+				# street_light.glb is ~6.61m tall with arm reaching +X, base at Y=0
+				sl_inst.scale = Vector3(1.0, 1.0, 1.0)
+				pole_root.add_child(sl_inst)
+				var stack: Array[Node] = [sl_inst]
+				while not stack.is_empty():
+					var cur: Node = stack.pop_back()
+					if cur is MeshInstance3D:
+						(cur as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					for ch in cur.get_children():
+						stack.append(ch)
+				used_glb = true
+	if not used_glb:
+		var pole := _create_box(Vector3(0.24, pole_h, 0.24), mat_wood_trim, Vector3(0.0, pole_h * 0.5, 0.0))
+		pole_root.add_child(pole)
+		var arm := _create_box(Vector3(1.8, 0.08, 0.08), mat_metal_dark, Vector3(0.9, pole_h - 0.2, 0.0))
+		pole_root.add_child(arm)
+		var lamp := _create_box(Vector3(0.55, 0.18, 0.30), mat_metal_dark, Vector3(1.7, pole_h - 0.3, 0.0))
+		pole_root.add_child(lamp)
 
 	var bulb_mat := StandardMaterial3D.new()
 	bulb_mat.albedo_color = Color(0.18, 0.19, 0.21)
@@ -1341,6 +1368,7 @@ func _build_ground(parent: Node3D) -> void:
 		bm.material = mat_grass
 		g_mesh.mesh = bm
 		g_mesh.position = s_pos
+		g_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ground_body.add_child(g_mesh)
 
 		var cs := CollisionShape3D.new()
@@ -1586,7 +1614,28 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 		var x1: float = cs[0].y
 		var z0: float = cs[1].x
 		var z1: float = cs[1].y
-		_add_solid_box(attic, Vector3(x1 - x0, 0.24, z1 - z0), mat_wood, Vector3((x0 + x1) * 0.5, attic_y - 0.12, (z0 + z1) * 0.5))
+		var sx: float = x1 - x0
+		var sz: float = z1 - z0
+		var slab_size := Vector3(sx, 0.24, sz)
+		var slab_pos := Vector3((x0 + x1) * 0.5, attic_y - 0.12, (z0 + z1) * 0.5)
+		var slab_mi := MeshInstance3D.new()
+		var slab_bm := BoxMesh.new()
+		slab_bm.size = slab_size
+		slab_bm.subdivide_width = maxi(1, int(ceil(sx / 4.0)))
+		slab_bm.subdivide_depth = maxi(1, int(ceil(sz / 4.0)))
+		slab_bm.material = mat_wood
+		slab_mi.mesh = slab_bm
+		slab_mi.position = slab_pos
+		slab_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		attic.add_child(slab_mi)
+		var slab_body := StaticBody3D.new()
+		slab_body.position = slab_pos
+		var slab_cs := CollisionShape3D.new()
+		var slab_bs := BoxShape3D.new()
+		slab_bs.size = slab_size
+		slab_cs.shape = slab_bs
+		slab_body.add_child(slab_cs)
+		attic.add_child(slab_body)
 
 	# 2. Open Malaysian Timber-and-Plaster Staircase along South side of Cube_011 (Z = 10.04..11.42)
 	# Straight run with mid-height rest landing ascending East -> West:
@@ -2618,6 +2667,9 @@ func _build_cube_lit_chunks(wf: Node, cube_mi: MeshInstance3D) -> void:
 
 	var cols := 4
 	var rows := 3
+	var mesh_aabb: AABB = cube_mi.mesh.get_aabb()
+	var span_x: float = maxf(mesh_aabb.size.x, 0.001)
+	var span_z: float = maxf(mesh_aabb.size.z, 0.001)
 	var builders: Array[SurfaceTool] = []
 	var has_tris: Array[bool] = []
 	for idx: int in range(cols * rows):
@@ -2635,8 +2687,8 @@ func _build_cube_lit_chunks(wf: Node, cube_mi: MeshInstance3D) -> void:
 		var v2 := mdt.get_vertex(i2)
 		var cx := (v0.x + v1.x + v2.x) / 3.0
 		var cz := (v0.z + v1.z + v2.z) / 3.0
-		var gx := clampi(int(((cx + 1.0) * 0.5) * float(cols)), 0, cols - 1)
-		var gz := clampi(int(((cz + 1.0) * 0.5) * float(rows)), 0, rows - 1)
+		var gx := clampi(int(((cx - mesh_aabb.position.x) / span_x) * float(cols)), 0, cols - 1)
+		var gz := clampi(int(((cz - mesh_aabb.position.z) / span_z) * float(rows)), 0, rows - 1)
 		var cell := gz * cols + gx
 		has_tris[cell] = true
 		var st := builders[cell]

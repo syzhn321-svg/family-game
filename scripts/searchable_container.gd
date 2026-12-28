@@ -511,7 +511,7 @@ func _update_uv_clue(delta: float) -> void:
 		if _uv_clue_mesh and is_instance_valid(_uv_clue_mesh):
 			for pl in get_tree().get_nodes_in_group("players"):
 				if is_instance_valid(pl) and pl.is_multiplayer_authority():
-					if str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and int(pl.get("active_slot")) == 0 and pl.has_method("get_uv_reveal_strength_at"):
+					if str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and (bool(pl.is_flashlight_slot_active()) if pl.has_method("is_flashlight_slot_active") else int(pl.get("active_slot")) == 0) and pl.has_method("get_uv_reveal_strength_at"):
 						best_s = maxf(best_s, float(pl.get_uv_reveal_strength_at(_uv_clue_mesh.global_position)))
 					break
 		_uv_clue_target = best_s

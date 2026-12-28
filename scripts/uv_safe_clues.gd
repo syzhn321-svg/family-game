@@ -36,7 +36,7 @@ const CLUE_SPOTS: Array[Dictionary] = [
 	{"pos": Vector3(0.60,  0.035, 18.80), "rot_y": 180.0, "surface": "floor", "room": "Suite 5 Floor"},
 	{"pos": Vector3(9.20,  0.035, 2.80),  "rot_y": -90.0, "surface": "floor", "room": "Living Room Floor"},
 	{"pos": Vector3(23.00, 0.035, -7.20), "rot_y": 90.0,  "surface": "floor", "room": "Guest Parlor Floor"},
-	{"pos": Vector3(29.80, 0.035, 2.80),  "rot_y": 0.0,   "surface": "floor", "room": "Dining Room Floor"},
+	{"pos": Vector3(26.50, 0.035, 6.20),  "rot_y": 0.0,   "surface": "floor", "room": "Dining Room Floor"},
 	{"pos": Vector3(11.80, 0.035, 19.20), "rot_y": 180.0, "surface": "floor", "room": "Bedroom 12 Floor"},
 	{"pos": Vector3(24.20, 0.035, 19.20), "rot_y": 90.0,  "surface": "floor", "room": "Bedroom 15 Floor"},
 	{"pos": Vector3(33.80, 0.035, 17.80), "rot_y": -90.0, "surface": "floor", "room": "Kitchen 16 Floor"},

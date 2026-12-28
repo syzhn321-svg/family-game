@@ -4,6 +4,8 @@ extends RefCounted
 ## audio pro options (auto-sensitivity, PC mic device), visual presets, display
 ## mode / VSync, and Reset / Apply action bar.
 
+const MENU_THEME := preload("res://scripts/menu/menu_theme.gd")
+
 var m: Control = null
 
 var _options_tab_bar: HBoxContainer = null
@@ -12,6 +14,8 @@ var _active_options_tab: String = "GENERAL"
 var _options_action_row: HBoxContainer = null
 var _options_reset_btn: Button = null
 var _options_apply_btn: Button = null
+var _music_vol_slider: HSlider = null
+var _music_vol_val: Label = null
 var _options_dirty: bool = false
 
 
@@ -25,6 +29,8 @@ func cleanup() -> void:
 	_options_action_row = null
 	_options_reset_btn = null
 	_options_apply_btn = null
+	_music_vol_slider = null
+	_music_vol_val = null
 	m = null
 
 
@@ -44,6 +50,7 @@ func show_options_panel() -> void:
 	setup_options_tabs(is_mobile)
 	apply_options_profile_styling(is_mobile)
 	sync_all_segmented_options(is_mobile)
+	_sync_music_volume_slider(is_mobile)
 	select_options_tab(_active_options_tab)
 	setup_options_action_row(is_mobile)
 	_options_dirty = false
@@ -132,38 +139,18 @@ func sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Array
 			stepper.set_meta("count", labels.size())
 			row.add_child(stepper)
 
-			var btn_sb := StyleBoxFlat.new()
-			btn_sb.bg_color = Color(0.04, 0.04, 0.04, 0.92)
-			btn_sb.border_color = Color(0.88, 0.88, 0.88, 0.56)
-			btn_sb.set_border_width_all(1)
-			btn_sb.set_corner_radius_all(0)
-
-			var btn_hover := btn_sb.duplicate() as StyleBoxFlat
-			btn_hover.bg_color = Color(0.16, 0.16, 0.16, 0.96)
-			btn_hover.border_color = Color(1.0, 1.0, 1.0, 0.95)
-
-			var btn_pressed := btn_sb.duplicate() as StyleBoxFlat
-			btn_pressed.bg_color = Color(0.94, 0.94, 0.94, 0.98)
-			btn_pressed.border_color = Color(1.0, 1.0, 1.0, 1.0)
-
 			var prev_btn := Button.new()
 			prev_btn.name = "PrevButton"
 			prev_btn.text = "◀"
 			prev_btn.custom_minimum_size = Vector2(38, 36)
 			prev_btn.focus_mode = Control.FOCUS_NONE
 			prev_btn.add_theme_font_size_override("font_size", 12)
-			prev_btn.add_theme_stylebox_override("normal", btn_sb)
-			prev_btn.add_theme_stylebox_override("hover", btn_hover)
-			prev_btn.add_theme_stylebox_override("pressed", btn_pressed)
-			prev_btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
-			prev_btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
 			stepper.add_child(prev_btn)
 
 			var val_panel := PanelContainer.new()
 			val_panel.name = "ValuePanel"
 			val_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			val_panel.custom_minimum_size = Vector2(0, 36)
-			val_panel.add_theme_stylebox_override("panel", btn_sb)
 			stepper.add_child(val_panel)
 
 			var val_lbl := Label.new()
@@ -171,7 +158,6 @@ func sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Array
 			val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			val_lbl.add_theme_font_size_override("font_size", 13)
-			val_lbl.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
 			val_panel.add_child(val_lbl)
 
 			var next_btn := Button.new()
@@ -180,12 +166,9 @@ func sync_segmented_row(row: HBoxContainer, opt_btn: OptionButton, labels: Array
 			next_btn.custom_minimum_size = Vector2(38, 36)
 			next_btn.focus_mode = Control.FOCUS_NONE
 			next_btn.add_theme_font_size_override("font_size", 12)
-			next_btn.add_theme_stylebox_override("normal", btn_sb)
-			next_btn.add_theme_stylebox_override("hover", btn_hover)
-			next_btn.add_theme_stylebox_override("pressed", btn_pressed)
-			next_btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
-			next_btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
 			stepper.add_child(next_btn)
+
+			MENU_THEME.style_stepper_widgets(prev_btn, val_panel, val_lbl, next_btn)
 
 			var step_count: int = labels.size()
 			prev_btn.pressed.connect(func() -> void:
@@ -311,7 +294,7 @@ func select_options_tab(tab_key: String) -> void:
 
 	var tab_groups := {
 		"GENERAL": ["IdentityLabel", "IdentityBox", "GameplayLabel", "CrosshairBox", "InfoLabel", "UpdateBox"],
-		"AUDIO": ["AudioLabel", "VoiceBox", "AutoMicSensBox", "MicDeviceBox", "MicBox"],
+		"AUDIO": ["AudioLabel", "MusicVolumeBox", "VoiceBox", "AutoMicSensBox", "MicDeviceBox", "MicBox"],
 		"VISUALS": ["RenderScaleBox", "VhsPresetBox", "WindowsSection"],
 		"CONTROLS": ["MobileSection"],
 	}
@@ -337,7 +320,8 @@ func apply_options_profile_styling(is_mobile: bool) -> void:
 		return
 	var title_lbl := m.options_panel.get_node_or_null("OptionsTitle") as Label
 	if title_lbl:
-		title_lbl.add_theme_font_size_override("font_size", 30 if is_mobile else 20)
+		MENU_THEME.style_title(title_lbl, 28 if is_mobile else 22, 8)
+		MENU_THEME.ensure_title_divider(m.options_panel, title_lbl, 120.0, true)
 	var scroll := m.options_panel.get_node_or_null("OptionsScroll") as ScrollContainer
 	if scroll:
 		scroll.custom_minimum_size = Vector2(0, 340 if is_mobile else 330)
@@ -357,6 +341,7 @@ func apply_options_profile_styling(is_mobile: bool) -> void:
 		back_btn.visible = not is_mobile
 		back_btn.custom_minimum_size = Vector2(0, 52 if is_mobile else 42)
 		back_btn.add_theme_font_size_override("font_size", 18 if is_mobile else 14)
+		MENU_THEME.style_button(back_btn, "secondary", 14, 8)
 
 	if not opts_vbox:
 		return
@@ -364,43 +349,36 @@ func apply_options_profile_styling(is_mobile: bool) -> void:
 		m.vbox_container.custom_minimum_size = Vector2(620, 0)
 	var row_h: int = 54 if is_mobile else 36
 	var lbl_w: int = 220 if is_mobile else 125
-	var header_sz: int = 14 if is_mobile else 11
+	var header_sz: int = 13 if is_mobile else 11
 	var text_sz: int = 19 if is_mobile else 13
+
+	if _music_vol_slider and is_instance_valid(_music_vol_slider):
+		_music_vol_slider.custom_minimum_size = Vector2(0, 48 if is_mobile else 36)
+	if _music_vol_val and is_instance_valid(_music_vol_val):
+		_music_vol_val.custom_minimum_size = Vector2(72 if is_mobile else 54, 0)
+		_music_vol_val.add_theme_font_size_override("font_size", text_sz)
 
 	for child in opts_vbox.get_children():
 		if child is Label:
-			child.add_theme_font_size_override("font_size", header_sz)
+			MENU_THEME.style_section_header(child as Label, header_sz)
 		elif child is HBoxContainer:
 			style_options_row(child, lbl_w, row_h, text_sz)
 		elif child is VBoxContainer:
 			for sub in child.get_children():
 				if sub is Label:
-					sub.add_theme_font_size_override("font_size", header_sz)
+					MENU_THEME.style_section_header(sub as Label, header_sz)
 				elif sub is HBoxContainer:
 					style_options_row(sub, lbl_w, row_h, text_sz)
 
 
 func style_options_row(row: HBoxContainer, lbl_w: int, row_h: int, text_sz: int) -> void:
 	row.add_theme_constant_override("separation", 16 if text_sz >= 18 else 10)
-	var ctrl_sb := StyleBoxFlat.new()
-	ctrl_sb.bg_color = Color(0.04, 0.04, 0.04, 0.92)
-	ctrl_sb.border_color = Color(0.88, 0.88, 0.88, 0.56)
-	ctrl_sb.set_border_width_all(1)
-	ctrl_sb.set_corner_radius_all(0)
-	ctrl_sb.set_content_margin_all(8)
-
-	var hover_sb := ctrl_sb.duplicate() as StyleBoxFlat
-	hover_sb.bg_color = Color(0.15, 0.15, 0.15, 0.96)
-	hover_sb.border_color = Color(1.0, 1.0, 1.0, 0.95)
-
-	var pressed_sb := ctrl_sb.duplicate() as StyleBoxFlat
-	pressed_sb.bg_color = Color(0.94, 0.94, 0.94, 0.98)
-	pressed_sb.border_color = Color(1.0, 1.0, 1.0, 1.0)
-
 	for ctrl in row.get_children():
 		if ctrl is Label:
 			ctrl.custom_minimum_size.x = lbl_w
+			ctrl.add_theme_font_override("font", MENU_THEME.mono_font(1))
 			ctrl.add_theme_font_size_override("font_size", text_sz)
+			ctrl.add_theme_color_override("font_color", MENU_THEME.BONE_SOFT)
 		elif ctrl is OptionButton:
 			ctrl.custom_minimum_size.y = row_h
 			ctrl.add_theme_font_size_override("font_size", text_sz)
@@ -410,20 +388,14 @@ func style_options_row(row: HBoxContainer, lbl_w: int, row_h: int, text_sz: int)
 		elif ctrl is LineEdit:
 			ctrl.custom_minimum_size.y = row_h
 			ctrl.add_theme_font_size_override("font_size", text_sz)
-			ctrl.add_theme_stylebox_override("normal", ctrl_sb)
-			ctrl.add_theme_stylebox_override("focus", hover_sb)
+			MENU_THEME.style_input(ctrl as LineEdit)
 		elif ctrl is CheckBox:
 			ctrl.custom_minimum_size.y = row_h
 			ctrl.add_theme_font_size_override("font_size", text_sz)
 		elif ctrl is Button:
 			ctrl.custom_minimum_size.y = row_h
 			ctrl.add_theme_font_size_override("font_size", text_sz)
-			ctrl.add_theme_stylebox_override("normal", ctrl_sb)
-			ctrl.add_theme_stylebox_override("hover", hover_sb)
-			ctrl.add_theme_stylebox_override("pressed", pressed_sb)
-			ctrl.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
-			ctrl.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
-			ctrl.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
+			MENU_THEME.style_button(ctrl as Button, "secondary", 12, 6)
 
 
 func on_voice_mode_selected(index: int) -> void:
@@ -451,6 +423,27 @@ func on_crosshair_toggled(button_pressed: bool) -> void:
 	mark_options_dirty()
 
 
+func _update_music_vol_label(pct: float) -> void:
+	if _music_vol_val == null or not is_instance_valid(_music_vol_val):
+		return
+	var iv := int(round(pct))
+	_music_vol_val.text = "OFF" if iv <= 0 else ("%d%%" % iv)
+	_music_vol_val.add_theme_color_override("font_color", MENU_THEME.BONE_MUTED if iv <= 0 else MENU_THEME.AMBER)
+
+
+func _sync_music_volume_slider(is_mobile: bool) -> void:
+	if _music_vol_slider == null or not is_instance_valid(_music_vol_slider):
+		return
+	var net: Node = m.get_node_or_null("/root/NetworkManager")
+	var vol: float = clampf(float(net.local_settings.get("music_volume", 1.0)), 0.0, 1.0) if net else 1.0
+	var pct := roundf(vol * 100.0)
+	_music_vol_slider.set_value_no_signal(pct)
+	_music_vol_slider.custom_minimum_size = Vector2(0, 48 if is_mobile else 36)
+	if _music_vol_val and is_instance_valid(_music_vol_val):
+		_music_vol_val.custom_minimum_size = Vector2(72 if is_mobile else 54, 0)
+	_update_music_vol_label(pct)
+
+
 func setup_audio_pro_options() -> void:
 	if m == null or not m.voice_mode_option:
 		return
@@ -463,6 +456,56 @@ func setup_audio_pro_options() -> void:
 
 	var net: Node = m.get_node_or_null("/root/NetworkManager")
 	var is_mobile: bool = m._is_mobile_platform()
+
+	if _music_vol_slider == null or not is_instance_valid(_music_vol_slider):
+		var m_box := HBoxContainer.new()
+		m_box.name = "MusicVolumeBox"
+		m_box.add_theme_constant_override("separation", 10)
+
+		var m_lbl := Label.new()
+		m_lbl.custom_minimum_size = Vector2(140, 0)
+		m_lbl.add_theme_font_size_override("font_size", 13)
+		m_lbl.text = "Menu Music:"
+		m_box.add_child(m_lbl)
+
+		var m_slider := HSlider.new()
+		m_slider.name = "MusicVolumeSlider"
+		m_slider.min_value = 0.0
+		m_slider.max_value = 100.0
+		m_slider.step = 5.0
+		m_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		m_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var cur_vol: float = clampf(float(net.local_settings.get("music_volume", 1.0)), 0.0, 1.0) if net else 1.0
+		m_slider.value = roundf(cur_vol * 100.0)
+		m_box.add_child(m_slider)
+		_music_vol_slider = m_slider
+
+		var m_val := Label.new()
+		m_val.name = "MusicVolumeValLabel"
+		m_val.custom_minimum_size = Vector2(54, 0)
+		m_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		m_val.add_theme_font_override("font", MENU_THEME.mono_font(1))
+		m_val.add_theme_font_size_override("font_size", 13)
+		m_box.add_child(m_val)
+		_music_vol_val = m_val
+		_update_music_vol_label(m_slider.value)
+
+		m_slider.value_changed.connect(func(new_pct: float) -> void:
+			_update_music_vol_label(new_pct)
+			var net_ref: Node = m.get_node_or_null("/root/NetworkManager") if m != null else null
+			if net_ref:
+				net_ref.local_settings["music_volume"] = clampf(new_pct / 100.0, 0.0, 1.0)
+				if net_ref.has_method("apply_music_volume"):
+					net_ref.apply_music_volume()
+			if m != null and m.has_method("_home"):
+				var hv = m._home()
+				if hv != null and hv.has_method("refresh_music_label_visibility"):
+					hv.refresh_music_label_visibility()
+			mark_options_dirty()
+		)
+
+		opts_vbox.add_child(m_box)
+		opts_vbox.move_child(m_box, v_box.get_index())
 
 	if m.auto_mic_sens_check == null or not is_instance_valid(m.auto_mic_sens_check):
 		var auto_box := HBoxContainer.new()
@@ -737,6 +780,8 @@ func setup_options_action_row(is_mobile: bool) -> void:
 		if b:
 			b.custom_minimum_size.y = btn_h
 			b.add_theme_font_size_override("font_size", font_sz)
+	if _options_reset_btn:
+		MENU_THEME.style_button(_options_reset_btn, "secondary", 12, 6)
 
 
 func mark_options_dirty() -> void:
@@ -772,6 +817,18 @@ func on_options_reset_defaults_pressed() -> void:
 		m.display_mode_option.select(0)  # Windowed
 	if m.vsync_check:
 		m.vsync_check.button_pressed = true
+	if _music_vol_slider and is_instance_valid(_music_vol_slider):
+		_music_vol_slider.set_value_no_signal(100.0)
+		_update_music_vol_label(100.0)
+		var net_r: Node = m.get_node_or_null("/root/NetworkManager")
+		if net_r:
+			net_r.local_settings["music_volume"] = 1.0
+			if net_r.has_method("apply_music_volume"):
+				net_r.apply_music_volume()
+		if m.has_method("_home"):
+			var hv_r = m._home()
+			if hv_r != null and hv_r.has_method("refresh_music_label_visibility"):
+				hv_r.refresh_music_label_visibility()
 	sync_all_segmented_options(m._is_mobile_platform())
 	mark_options_dirty()
 
@@ -809,6 +866,10 @@ func on_options_apply_pressed() -> void:
 		if m.vsync_check and not m._is_mobile_platform():
 			net.local_settings["vsync_enabled"] = m.vsync_check.button_pressed
 			apply_vsync(m.vsync_check.button_pressed)
+		if _music_vol_slider and is_instance_valid(_music_vol_slider):
+			net.local_settings["music_volume"] = clampf(_music_vol_slider.value / 100.0, 0.0, 1.0)
+			if net.has_method("apply_music_volume"):
+				net.apply_music_volume()
 		net.save_local_settings()
 		net.visual_presets_changed.emit()
 

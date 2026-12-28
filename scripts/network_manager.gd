@@ -85,7 +85,8 @@ var local_settings: Dictionary = {
 	"mic_auto_sensitivity": true,   # Adaptive noise floor tracking
 	"mic_input_device": "Default",  # PC input device name
 	"mic_calibrated": false,        # First-launch calibration flag
-	"skip_startup_mic_calib": false # Option to never show startup calibration slide again
+	"skip_startup_mic_calib": false,# Option to never show startup calibration slide again
+	"music_volume": 1.0             # 0.0 (OFF) .. 1.0 (100%) on the Music audio bus
 }
 const SETTINGS_FILE_PATH: String = "user://settings.cfg"
 
@@ -106,6 +107,7 @@ func save_local_settings() -> void:
 	cfg.set_value("gameplay", "skip_startup_mic_calib", bool(local_settings.get("skip_startup_mic_calib", false)))
 	cfg.set_value("display", "display_mode", clampi(int(local_settings.get("display_mode", 0)), 0, 2))
 	cfg.set_value("display", "vsync_enabled", bool(local_settings.get("vsync_enabled", true)))
+	cfg.set_value("audio", "music_volume", clampf(float(local_settings.get("music_volume", 1.0)), 0.0, 1.0))
 	cfg.set_value("network", "signaling_url", local_settings.get("signaling_url", ""))
 	cfg.save(SETTINGS_FILE_PATH)
 
@@ -133,8 +135,22 @@ func load_local_settings() -> void:
 		local_settings["skip_startup_mic_calib"] = bool(cfg.get_value("gameplay", "skip_startup_mic_calib", false))
 		local_settings["display_mode"] = clampi(int(cfg.get_value("display", "display_mode", 0)), 0, 2)
 		local_settings["vsync_enabled"] = bool(cfg.get_value("display", "vsync_enabled", true))
+		local_settings["music_volume"] = clampf(float(cfg.get_value("audio", "music_volume", 1.0)), 0.0, 1.0)
 		local_settings["signaling_url"] = str(cfg.get_value("network", "signaling_url", ""))
 	ui_profile_changed.emit(is_mobile_ui())
+
+
+func apply_music_volume() -> void:
+	var bus_idx := AudioServer.get_bus_index("Music")
+	if bus_idx < 0:
+		return
+	var vol := clampf(float(local_settings.get("music_volume", 1.0)), 0.0, 1.0)
+	if vol <= 0.001:
+		AudioServer.set_bus_mute(bus_idx, true)
+		AudioServer.set_bus_volume_db(bus_idx, -80.0)
+	else:
+		AudioServer.set_bus_mute(bus_idx, false)
+		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(vol))
 
 
 func is_mobile_os() -> bool:
@@ -231,10 +247,11 @@ func apply_audio_input_device() -> void:
 func _ready() -> void:
 	Engine.max_fps = 60
 	load_local_settings()
+	apply_music_volume()
 	apply_audio_input_device()
 	apply_desktop_display_settings()
 	if OS.get_name() == "Android":
-		OS.request_permissions()
+		OS.request_permission("android.permission.RECORD_AUDIO")
 	get_tree().set_auto_accept_quit(false)
 
 	multiplayer.peer_connected.connect(_on_peer_connected)

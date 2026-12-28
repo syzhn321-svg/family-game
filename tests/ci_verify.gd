@@ -762,14 +762,17 @@ func _check_horror_audio_system() -> void:
 			if not bool(st.get("loop")) or st.get_length() <= 0.5:
 				_failures.append("Looping stream '%s' invalid loop/length (loop=%s len=%.2fs)" % [nm, str(st.get("loop")), st.get_length()])
 	var oneshot_names := [
-		"sfx_footstep_tile_1", "sfx_footstep_tile_2",
-		"sfx_footstep_wood_1", "sfx_footstep_wood_2",
-		"sfx_footstep_concrete_1", "sfx_footstep_concrete_2",
-		"sfx_footstep_grass_1", "sfx_footstep_grass_2",
-		"sfx_footstep_gravel_1", "sfx_footstep_gravel_2",
 		"sfx_amb_wood_creak", "sfx_amb_water_drip", "sfx_amb_night_animal",
 		"sfx_pocong_hop", "sfx_pocong_jumpscare", "sfx_stinger_breach",
 	]
+	var footstep_counts := {
+		"tile": 5, "wood": 5, "stairs": 5, "concrete": 4,
+		"gravel": 5, "grass": 6, "dirt": 5, "metal": 5,
+	}
+	for surf in footstep_counts.keys():
+		var cnt: int = int(footstep_counts[surf])
+		for idx in range(1, cnt + 1):
+			oneshot_names.append("sfx_footstep_%s_%d" % [surf, idx])
 	for nm in oneshot_names:
 		var st = ab_scr.call("load_sound", nm, false)
 		if st == null:
@@ -792,7 +795,7 @@ func _check_horror_audio_system() -> void:
 			if got_z != str(zc[1]):
 				_failures.append("HorrorAmbienceController.classify_zone(%s) returned '%s', expected '%s'" % [str(zc[0]), got_z, str(zc[1])])
 
-	# 4. PlayerAudio 5-surface detection
+	# 4. PlayerAudio 8-surface detection
 	var pa_scr := ResourceLoader.load("res://scripts/player/player_audio.gd") as Script
 	if pa_scr == null:
 		_failures.append("Could not load res://scripts/player/player_audio.gd")
@@ -800,9 +803,11 @@ func _check_horror_audio_system() -> void:
 		var surf_cases := [
 			[Vector3(12.0, 0.2, 4.0), "tile"],
 			[Vector3(15.0, 5.2, 4.0), "wood"],
+			[Vector3(27.5, 2.0, 7.5), "stairs"],
 			[Vector3(44.0, 0.2, -8.0), "concrete"],
 			[Vector3(6.0, -3.1, 14.0), "concrete"],
 			[Vector3(16.0, 0.2, -50.0), "gravel"],
+			[Vector3(38.0, 0.2, 24.0), "dirt"],
 			[Vector3(-8.0, 0.2, 10.0), "grass"],
 		]
 		for sc in surf_cases:
@@ -871,6 +876,40 @@ func _check_flashlight_roles() -> void:
 	player.call("_update_pontianak_light_haunt", 0.016)
 	if float(player.get("_haunt_light_mult")) < 0.85:
 		_failures.append("Crank stabilize failed to resist haunt flicker: %.2f" % float(player.get("_haunt_light_mult")))
+
+	# 2b. Shoulder-mounted torch stays active while carrying item; Option C Lantern still swaps
+	for m_role in ["normal", "battery", "crank", "uv"]:
+		player.set("flashlight_mode", m_role)
+		player.set("has_flashlight", true)
+		player.set("flashlight_is_on", true)
+		player.set("carried_item_id", "crowbar")
+		player.set("active_slot", 1)
+		if not bool(player.call("is_mounted_flashlight")):
+			_failures.append("Mounted role '%s' returned is_mounted_flashlight() == false" % m_role)
+		if not bool(player.call("is_flashlight_slot_active")):
+			_failures.append("Mounted role '%s' should stay active while carrying an item (slot 1)" % m_role)
+	player.set("flashlight_mode", "lantern")
+	player.set("has_flashlight", true)
+	player.set("flashlight_is_on", true)
+	player.set("carried_item_id", "crowbar")
+	player.set("active_slot", 1)
+	if bool(player.call("is_mounted_flashlight")):
+		_failures.append("Option C Lantern should NOT be mounted")
+	if bool(player.call("is_flashlight_slot_active")):
+		_failures.append("Option C Lantern should stow (inactive) while carrying an item in slot 1")
+	player.set("carried_item_id", "")
+	player.set("active_slot", 0)
+
+	# 2c. PsxFpArms instantiates and applies story + gloved custom profiles
+	var fp_arms_scr := ResourceLoader.load("res://scripts/psx_fp_arms.gd") as Script
+	if fp_arms_scr == null:
+		_failures.append("Could not load res://scripts/psx_fp_arms.gd")
+	else:
+		var fa := fp_arms_scr.new() as Node3D
+		_main_inst.add_child(fa)
+		fa.call("apply_profile", {"skin": Color(0.68, 0.49, 0.37), "sleeve": Color(0.78, 0.46, 0.56), "long_sleeve": true, "lace_cuff": true, "arm_slim": 0.90, "gloves": false, "watch_style": "gshock"})
+		fa.call("apply_profile", {"skin": Color(0.84, 0.65, 0.51), "sleeve": Color(0.20, 0.22, 0.24), "long_sleeve": true, "cuff_band_col": Color(0.86, 0.88, 0.90, 1.0), "gloves": true})
+		fa.queue_free()
 
 	# 3. Battery refill & Pontianak high-beam flinch cooldown
 	player.set("flashlight_mode", "battery")
@@ -1157,8 +1196,10 @@ func _check_flashlight_roles() -> void:
 					m_stack.append(ch)
 			if m_key == "crank":
 				var ca = mdl.get_meta("crank_arm", null)
-				if ca == null or not is_instance_valid(ca) or (ca as Node).get_node_or_null("Knob") == null:
-					_failures.append("CrankFlashlight missing crank_arm meta or Knob child")
+				var pc = mdl.get_meta("pull_cord", null)
+				var ph = mdl.get_meta("pull_handle", null)
+				if ca == null or not is_instance_valid(ca) or pc == null or ph == null or (ph as Node).get_node_or_null("Knob") == null:
+					_failures.append("CrankFlashlight (Pull-Cord Dynamo) missing pull_cord/pull_handle/crank_arm meta or Knob child")
 			elif m_key == "lantern":
 				var ffx: Node3D = mdl.get_meta("flame_fx", null) as Node3D
 				if ffx == null or not is_instance_valid(ffx):
@@ -2049,7 +2090,130 @@ func _check_mobile_perf_and_shadow_layers() -> void:
 
 	p1.queue_free()
 	p2.queue_free()
-	print("[CI] Mobile perf & per-player shadow layer rules verified (p1_bit=0x%X p2_bit=0x%X)." % [b1, b2])
+
+	# Verify Forward Mobile OmniLight3D budget (adaptive static culling <= 7 leaving slot for lantern, Cube_001 chunked)
+	if _main_inst.has_method("_update_static_omni_culling"):
+		_main_inst.call("_update_static_omni_culling", true)
+	var static_vis_omnis: Array[OmniLight3D] = []
+	var all_gp_meshes: Array[MeshInstance3D] = []
+	var scan_stack: Array[Node] = [_main_inst]
+	while not scan_stack.is_empty():
+		var snode: Node = scan_stack.pop_back()
+		if snode != _main_inst and snode.name == "IntroCutscene":
+			continue
+		if snode is OmniLight3D:
+			var ol := snode as OmniLight3D
+			var is_player_lantern := ol.name == "LanternLight"
+			if not is_player_lantern and ol.is_visible_in_tree() and ol.light_energy > 0.001:
+				static_vis_omnis.append(ol)
+		elif snode is MeshInstance3D:
+			var mi := snode as MeshInstance3D
+			if mi.visible and mi.mesh != null:
+				all_gp_meshes.append(mi)
+		for ch in snode.get_children():
+			scan_stack.append(ch)
+	if static_vis_omnis.size() > 7:
+		_failures.append("Active gameplay static OmniLight3D count %d exceeds budget 7 (Forward Mobile 8-omni limit)" % static_vis_omnis.size())
+	var chunks_root := _main_inst.get_node_or_null("home/walls and floors/Cube_001_LitChunks")
+	var chunk_count := 0
+	if chunks_root != null:
+		for ch in chunks_root.get_children():
+			if ch is MeshInstance3D:
+				chunk_count += 1
+	if chunk_count < 6:
+		_failures.append("Cube_001_LitChunks has only %d chunk meshes (expected >= 6)" % chunk_count)
+	var over_budget_meshes := 0
+	for mi in all_gp_meshes:
+		var gaabb: AABB = mi.global_transform * mi.get_aabb()
+		var hit_cnt := 0
+		for ol in static_vis_omnis:
+			var cpos := ol.global_position
+			var closest := Vector3(
+				clampf(cpos.x, gaabb.position.x, gaabb.end.x),
+				clampf(cpos.y, gaabb.position.y, gaabb.end.y),
+				clampf(cpos.z, gaabb.position.z, gaabb.end.z)
+			)
+			if closest.distance_squared_to(cpos) <= ol.omni_range * ol.omni_range:
+				hit_cnt += 1
+		if hit_cnt >= 8:
+			over_budget_meshes += 1
+	if over_budget_meshes > 0:
+		_failures.append("%d gameplay meshes overlap >= 8 active static OmniLight3Ds" % over_budget_meshes)
+	# Doorway regression test: standing outside Master Bedroom at (4.5, 1.6, -3.0) looking inside must keep its ceiling light ON
+	var prev_cam := _main_inst.get_viewport().get_camera_3d() if _main_inst.get_viewport() else null
+	var test_cam := Camera3D.new()
+	_main_inst.add_child(test_cam)
+	test_cam.global_position = Vector3(4.5, 1.6, -3.0)
+	test_cam.look_at(Vector3(-1.5, 4.1, -5.7), Vector3.UP)
+	test_cam.current = true
+	if _main_inst.has_method("_update_static_omni_culling"):
+		_main_inst.call("_update_static_omni_culling", true)
+	var house_lights := _main_inst.get_node_or_null("home/HouseLights")
+	var found_master_light := false
+	var master_light_vis := false
+	if house_lights != null:
+		for ch in house_lights.get_children():
+			if ch is OmniLight3D and (ch as OmniLight3D).global_position.distance_to(Vector3(-1.5, 4.1, -5.7)) < 0.8:
+				found_master_light = true
+				master_light_vis = (ch as OmniLight3D).visible
+				break
+	if not found_master_light or not master_light_vis:
+		_failures.append("Master Bedroom doorway test failed: ceiling light found=%s visible=%s" % [str(found_master_light), str(master_light_vis)])
+	# Stairwell transition regression test 1: top of basement stairs looking down
+	test_cam.global_position = Vector3(13.0, 1.6, 14.2)
+	test_cam.look_at(Vector3(6.2, -1.5, 14.2), Vector3.UP)
+	if _main_inst.has_method("_update_static_omni_culling"):
+		_main_inst.call("_update_static_omni_culling", true)
+	var cellar_corr_lt := _main_inst.get_node_or_null("BasementCellar/CellarCorridorLight") as OmniLight3D
+	var cellar_stairs_vis := cellar_corr_lt != null and cellar_corr_lt.visible
+	if not cellar_stairs_vis:
+		_failures.append("Basement stairs test failed: CellarCorridorLight visible=%s" % str(cellar_stairs_vis))
+	# Stairwell transition regression test 2: bottom of attic stairs looking up
+	test_cam.global_position = Vector3(29.5, 1.6, 10.7)
+	test_cam.look_at(Vector3(22.0, 5.5, 10.7), Vector3.UP)
+	if _main_inst.has_method("_update_static_omni_culling"):
+		_main_inst.call("_update_static_omni_culling", true)
+	var attic_stair_lt := _main_inst.get_node_or_null("HouseAttic/AtticStairwellLight") as OmniLight3D
+	var attic_east_lt := _main_inst.get_node_or_null("HouseAttic/AtticFurnishings/AtticLights/AtticBulb_East_Fixture/AtticBulb_East") as OmniLight3D
+	var attic_stairs_vis := attic_stair_lt != null and attic_stair_lt.visible and attic_east_lt != null and attic_east_lt.visible
+	if not attic_stairs_vis:
+		_failures.append("Attic stairs test failed: stairwell_vis=%s east_vis=%s" % [str(attic_stair_lt != null and attic_stair_lt.visible), str(attic_east_lt != null and attic_east_lt.visible)])
+	test_cam.current = false
+	_main_inst.remove_child(test_cam)
+	test_cam.free()
+	if prev_cam != null and is_instance_valid(prev_cam):
+		prev_cam.current = true
+	if _main_inst.has_method("_update_static_omni_culling"):
+		_main_inst.call("_update_static_omni_culling", true)
+	# Verify freed PickupGlint entries inside _managed_static_omnis never throw freed-object cast errors
+	if _main_inst.has_method("register_managed_static_omni") and _main_inst.has_method("_update_static_omni_culling"):
+		var tmp_omni := OmniLight3D.new()
+		_main_inst.call("register_managed_static_omni", tmp_omni, "cellar")
+		tmp_omni.free()
+		_main_inst.call("_update_static_omni_culling", true)
+
+	print("[CI] Mobile perf & per-player shadow layer rules verified (p1_bit=0x%X p2_bit=0x%X, static_omnis=%d, cube_chunks=%d, over_8=%d, master_doorway=%s, cellar_stairs=%s, attic_stairs=%s)." % [b1, b2, static_vis_omnis.size(), chunk_count, over_budget_meshes, str(master_light_vis), str(cellar_stairs_vis), str(attic_stairs_vis)])
+
+	# Verify PsxWorldDressing built and progressive decay states toggle 0 -> 1 -> 2 -> 0 cleanly
+	var pwd := _main_inst.get_node_or_null("PsxWorldDressing")
+	if pwd == null:
+		_failures.append("PsxWorldDressing missing from main.tscn")
+	else:
+		var ds1 := pwd.get_node_or_null("PsxDynamicDecay/DecayState1") as Node3D
+		var ds2 := pwd.get_node_or_null("PsxDynamicDecay/DecayState2") as Node3D
+		if ds1 == null or ds2 == null:
+			_failures.append("PsxWorldDressing missing DecayState1 or DecayState2 nodes")
+		else:
+			pwd.call("set_decay_state", 0)
+			if ds1.visible or ds2.visible:
+				_failures.append("PsxWorldDressing state 0 should hide both DecayState1 and DecayState2")
+			pwd.call("set_decay_state", 1)
+			if not ds1.visible or ds2.visible:
+				_failures.append("PsxWorldDressing state 1 should show DecayState1 only")
+			pwd.call("set_decay_state", 2)
+			if not ds1.visible or not ds2.visible:
+				_failures.append("PsxWorldDressing state 2 should show both DecayState1 and DecayState2")
+			pwd.call("set_decay_state", 0)
 
 
 func _check_enemy_pathfinding_and_stealth() -> void:
@@ -3202,6 +3366,17 @@ func _check_voice_and_signaling_unit() -> void:
 			_failures.append("VoipTransmitter Auto-Sensitivity falsely triggered on steady -42 dB fan noise")
 		if not bool(tx.call("_evaluate_vad", 0.02, -25.0, 0.8)):
 			_failures.append("VoipTransmitter Auto-Sensitivity failed to trigger on -25 dB speech")
+		# AndroidMicCapture PCM16 -> stereo float decode round-trip
+		var pcm := PackedByteArray()
+		pcm.resize(6)
+		pcm.encode_s16(0, 0)
+		pcm.encode_s16(2, 16384)
+		pcm.encode_s16(4, -16384)
+		var decoded_pcm: PackedVector2Array = tx_scr.call("decode_pcm16_to_stereo", pcm)
+		if decoded_pcm.size() != 3:
+			_failures.append("VoipTransmitter.decode_pcm16_to_stereo expected 3 frames, got %d" % decoded_pcm.size())
+		elif absf(decoded_pcm[0].x) > 0.0001 or absf(decoded_pcm[1].x - 0.5) > 0.001 or absf(decoded_pcm[2].x + 0.5) > 0.001 or absf(decoded_pcm[1].y - 0.5) > 0.001:
+			_failures.append("VoipTransmitter.decode_pcm16_to_stereo values mismatch: %s" % str(decoded_pcm))
 		tx.free()
 
 	# 5. TwoVoIP speaker scene instantiates & decodes START -> Opus audio -> END cleanly

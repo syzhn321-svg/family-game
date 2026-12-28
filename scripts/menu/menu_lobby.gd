@@ -5,6 +5,7 @@ extends RefCounted
 
 const LOBBY_STAGE_3D_SCRIPT := preload("res://scripts/lobby_stage_3d.gd")
 const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
+const MENU_THEME := preload("res://scripts/menu/menu_theme.gd")
 
 var m: Control = null
 
@@ -126,8 +127,16 @@ func apply_lobby_profile_layout(is_mobile: bool) -> void:
 		m.room_code_card.size_flags_horizontal = Control.SIZE_SHRINK_END
 		m.room_code_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		m.room_code_card.custom_minimum_size = Vector2(0, 48 if is_mobile else 38)
-		var rc_sb: StyleBoxFlat = m._make_horror_box(Color(0.03, 0.03, 0.03, 0.94), Color(1.0, 1.0, 1.0, 0.30), 1, 10, 4)
+		var rc_sb := MENU_THEME.make_box(MENU_THEME.OBSIDIAN_CARD, Color(MENU_THEME.AMBER.r, MENU_THEME.AMBER.g, MENU_THEME.AMBER.b, 0.72), 1, 12, 5, 2)
 		m.room_code_card.add_theme_stylebox_override("panel", rc_sb)
+		var code_prefix := m.room_code_card.get_node_or_null("LobbyCodeRow/CodePrefix") as Label
+		if code_prefix:
+			MENU_THEME.style_section_header(code_prefix, 11)
+		if m.lobby_code_label:
+			m.lobby_code_label.add_theme_font_override("font", MENU_THEME.mono_font(3))
+			m.lobby_code_label.add_theme_color_override("font_color", MENU_THEME.BONE)
+		if m.copy_code_button:
+			MENU_THEME.style_button(m.copy_code_button, "secondary", 10, 4)
 
 	if m.lobby_ip_row:
 		if m.lobby_ip_row.get_parent() != top_bar:
@@ -135,6 +144,8 @@ func apply_lobby_profile_layout(is_mobile: bool) -> void:
 		m.lobby_ip_row.size_flags_horizontal = Control.SIZE_SHRINK_END
 		m.lobby_ip_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		m.lobby_ip_row.add_theme_constant_override("separation", 10)
+		if m.copy_ip_button:
+			MENU_THEME.style_button(m.copy_ip_button, "secondary", 10, 4)
 
 	for node in [m.lobby_online_label, roster_card, m.role_brief_card]:
 		if node and node.get_parent() != desk_vbox:
@@ -551,22 +562,19 @@ func style_match_settings_modal(is_mobile: bool) -> void:
 	var row_h: int = 54 if is_mobile else 36
 	var text_sz: int = 18 if is_mobile else 13
 
+	if m.match_settings_modal is ColorRect:
+		(m.match_settings_modal as ColorRect).color = MENU_THEME.OBSIDIAN_SCRIM
 	card.custom_minimum_size = Vector2(card_w, 0)
-	var card_sb := StyleBoxFlat.new()
-	card_sb.bg_color = Color(0.03, 0.03, 0.03, 0.96)
-	card_sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
-	card_sb.set_border_width_all(1)
-	card_sb.set_corner_radius_all(0)
-	card_sb.set_content_margin_all(22)
-	card.add_theme_stylebox_override("panel", card_sb)
+	MENU_THEME.style_card(card, true, false, 22, 20)
 	vbox.add_theme_constant_override("separation", 14 if is_mobile else 10)
 
 	var title_lbl := vbox.get_node_or_null("ModalTitle") as Label
 	if title_lbl:
-		title_lbl.add_theme_font_size_override("font_size", 26 if is_mobile else 19)
+		MENU_THEME.style_title(title_lbl, 26 if is_mobile else 20, 6)
+		MENU_THEME.ensure_title_divider(vbox, title_lbl, 120.0, true)
 	var sub_lbl := vbox.get_node_or_null("ModalSubtitle") as Label
 	if sub_lbl:
-		sub_lbl.add_theme_font_size_override("font_size", 15 if is_mobile else 12)
+		MENU_THEME.style_desc(sub_lbl, 15 if is_mobile else 12)
 
 	var name_tags_box := vbox.get_node_or_null("ModalNameTagsBox") as HBoxContainer
 	if name_tags_box and name_tags_box.get_node_or_null("NameTagsLabel") == null:
@@ -689,17 +697,11 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 	if _lobby_loadout_panel == null or not is_instance_valid(_lobby_loadout_panel):
 		_lobby_loadout_panel = PanelContainer.new()
 		_lobby_loadout_panel.name = "LobbyLoadoutPanel"
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.03, 0.03, 0.03, 0.94)
-		sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(0)
-		sb.set_content_margin_all(10)
-		_lobby_loadout_panel.add_theme_stylebox_override("panel", sb)
 		m.lobby_panel.add_child(_lobby_loadout_panel)
 		var l_btns: Node = m.lobby_panel.get_node_or_null("LobbyButtonsBox")
 		if l_btns and l_btns.get_parent() == m.lobby_panel:
 			m.lobby_panel.move_child(_lobby_loadout_panel, l_btns.get_index())
+	MENU_THEME.style_card(_lobby_loadout_panel, false, false, 12, 6 if is_mobile else 10)
 
 	for ch in _lobby_loadout_panel.get_children():
 		ch.queue_free()
@@ -727,20 +729,6 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 	var lbl_w: int = 105 if is_mobile else 88
 	var font_sz: int = 21 if is_mobile else 12
 
-	var btn_sb := StyleBoxFlat.new()
-	btn_sb.bg_color = Color(0.04, 0.04, 0.04, 0.94)
-	btn_sb.border_color = Color(0.88, 0.88, 0.88, 0.56)
-	btn_sb.set_border_width_all(1)
-	btn_sb.set_corner_radius_all(0)
-
-	var btn_hover := btn_sb.duplicate() as StyleBoxFlat
-	btn_hover.bg_color = Color(0.16, 0.16, 0.16, 0.96)
-	btn_hover.border_color = Color(1.0, 1.0, 1.0, 0.95)
-
-	var btn_pressed := btn_sb.duplicate() as StyleBoxFlat
-	btn_pressed.bg_color = Color(0.94, 0.94, 0.94, 0.98)
-	btn_pressed.border_color = Color(1.0, 1.0, 1.0, 1.0)
-
 	var make_stepper_col := func(title_text: String, val_text: String, is_locked: bool, on_prev: Callable, on_next: Callable, parent_box: BoxContainer) -> void:
 		if is_mobile:
 			var col := VBoxContainer.new()
@@ -750,8 +738,7 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 
 			var lbl := Label.new()
 			lbl.text = title_text
-			lbl.add_theme_font_size_override("font_size", 14)
-			lbl.add_theme_color_override("font_color", Color(0.76, 0.76, 0.76, 1.0))
+			MENU_THEME.style_section_header(lbl, 13)
 			col.add_child(lbl)
 
 			var row := HBoxContainer.new()
@@ -764,18 +751,12 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 			prev_btn.focus_mode = Control.FOCUS_NONE
 			prev_btn.disabled = is_locked
 			prev_btn.add_theme_font_size_override("font_size", font_sz)
-			prev_btn.add_theme_stylebox_override("normal", btn_sb)
-			prev_btn.add_theme_stylebox_override("hover", btn_hover)
-			prev_btn.add_theme_stylebox_override("pressed", btn_pressed)
-			prev_btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
-			prev_btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
 			prev_btn.pressed.connect(on_prev)
 			row.add_child(prev_btn)
 
 			var val_panel := PanelContainer.new()
 			val_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			val_panel.custom_minimum_size = Vector2(0, btn_h)
-			val_panel.add_theme_stylebox_override("panel", btn_sb)
 			row.add_child(val_panel)
 
 			var val_lbl := Label.new()
@@ -783,7 +764,6 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 			val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			val_lbl.add_theme_font_size_override("font_size", font_sz)
-			val_lbl.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
 			val_panel.add_child(val_lbl)
 
 			var next_btn := Button.new()
@@ -792,13 +772,10 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 			next_btn.focus_mode = Control.FOCUS_NONE
 			next_btn.disabled = is_locked
 			next_btn.add_theme_font_size_override("font_size", font_sz)
-			next_btn.add_theme_stylebox_override("normal", btn_sb)
-			next_btn.add_theme_stylebox_override("hover", btn_hover)
-			next_btn.add_theme_stylebox_override("pressed", btn_pressed)
-			next_btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
-			next_btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
 			next_btn.pressed.connect(on_next)
 			row.add_child(next_btn)
+
+			MENU_THEME.style_stepper_widgets(prev_btn, val_panel, val_lbl, next_btn)
 		else:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 8)
@@ -807,8 +784,7 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 			var lbl := Label.new()
 			lbl.text = title_text
 			lbl.custom_minimum_size = Vector2(lbl_w, 0)
-			lbl.add_theme_font_size_override("font_size", 11)
-			lbl.add_theme_color_override("font_color", Color(0.76, 0.76, 0.76, 1.0))
+			MENU_THEME.style_section_header(lbl, 11)
 			row.add_child(lbl)
 
 			var prev_btn := Button.new()
@@ -817,18 +793,12 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 			prev_btn.focus_mode = Control.FOCUS_NONE
 			prev_btn.disabled = is_locked
 			prev_btn.add_theme_font_size_override("font_size", font_sz)
-			prev_btn.add_theme_stylebox_override("normal", btn_sb)
-			prev_btn.add_theme_stylebox_override("hover", btn_hover)
-			prev_btn.add_theme_stylebox_override("pressed", btn_pressed)
-			prev_btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
-			prev_btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
 			prev_btn.pressed.connect(on_prev)
 			row.add_child(prev_btn)
 
 			var val_panel := PanelContainer.new()
 			val_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			val_panel.custom_minimum_size = Vector2(0, btn_h)
-			val_panel.add_theme_stylebox_override("panel", btn_sb)
 			row.add_child(val_panel)
 
 			var val_lbl := Label.new()
@@ -836,7 +806,6 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 			val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			val_lbl.add_theme_font_size_override("font_size", font_sz)
-			val_lbl.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
 			val_panel.add_child(val_lbl)
 
 			var next_btn := Button.new()
@@ -845,13 +814,10 @@ func update_lobby_loadout_panel(net: Node, my_id: int, is_host: bool, is_story: 
 			next_btn.focus_mode = Control.FOCUS_NONE
 			next_btn.disabled = is_locked
 			next_btn.add_theme_font_size_override("font_size", font_sz)
-			next_btn.add_theme_stylebox_override("normal", btn_sb)
-			next_btn.add_theme_stylebox_override("hover", btn_hover)
-			next_btn.add_theme_stylebox_override("pressed", btn_pressed)
-			next_btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.94, 1.0))
-			next_btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
 			next_btn.pressed.connect(on_next)
 			row.add_child(next_btn)
+
+			MENU_THEME.style_stepper_widgets(prev_btn, val_panel, val_lbl, next_btn)
 
 	var char_keys: Array[String] = ["random", "Syazril", "Aleysa", "Syahirul", "Amelya"]
 	if not is_story:
@@ -1156,35 +1122,27 @@ func style_lobby_primary_buttons(is_ready_state: bool, can_start: bool) -> void:
 		return
 	if m.ready_button and is_instance_valid(m.ready_button):
 		m.ready_button.size_flags_stretch_ratio = 1.35
-		if is_ready_state:
-			var unready_sb := StyleBoxFlat.new()
-			unready_sb.bg_color = Color(0.05, 0.05, 0.05, 0.96)
-			unready_sb.border_color = Color(0.96, 0.96, 0.96, 0.92)
-			unready_sb.set_border_width_all(2)
-			unready_sb.set_corner_radius_all(0)
-			var unready_hover := unready_sb.duplicate() as StyleBoxFlat
-			unready_hover.bg_color = Color(0.16, 0.16, 0.16, 0.98)
-			m.ready_button.add_theme_stylebox_override("normal", unready_sb)
-			m.ready_button.add_theme_stylebox_override("hover", unready_hover)
-			m.ready_button.add_theme_stylebox_override("pressed", unready_hover)
-			m.ready_button.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
-			m.ready_button.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
-		else:
-			m._style_bw_inverted_button(m.ready_button, true, 16, 8)
+		MENU_THEME.style_button(m.ready_button, "primary" if is_ready_state else "inverted", 16, 8)
 
 	if m.start_game_button and is_instance_valid(m.start_game_button):
 		m.start_game_button.size_flags_stretch_ratio = 1.35
 		if can_start:
-			m._style_bw_inverted_button(m.start_game_button, true, 16, 8)
+			MENU_THEME.style_button(m.start_game_button, "inverted", 16, 8)
 		else:
-			var muted_sb := StyleBoxFlat.new()
-			muted_sb.bg_color = Color(0.04, 0.04, 0.04, 0.68)
-			muted_sb.border_color = Color(0.45, 0.45, 0.45, 0.30)
-			muted_sb.set_border_width_all(1)
-			muted_sb.set_corner_radius_all(0)
+			var muted_sb := MENU_THEME.make_box(Color(MENU_THEME.OBSIDIAN.r, MENU_THEME.OBSIDIAN.g, MENU_THEME.OBSIDIAN.b, 0.68), Color(MENU_THEME.BONE.r, MENU_THEME.BONE.g, MENU_THEME.BONE.b, 0.16), 1, 16, 8)
 			m.start_game_button.add_theme_stylebox_override("normal", muted_sb)
 			m.start_game_button.add_theme_stylebox_override("disabled", muted_sb)
-			m.start_game_button.add_theme_color_override("font_disabled_color", Color(0.46, 0.46, 0.46, 0.80))
+			m.start_game_button.add_theme_font_override("font", MENU_THEME.mono_font(2))
+			m.start_game_button.add_theme_color_override("font_disabled_color", MENU_THEME.BONE_MUTED)
+
+	if m.match_settings_button and is_instance_valid(m.match_settings_button):
+		MENU_THEME.style_button(m.match_settings_button, "secondary", 12, 6)
+	if m.leave_lobby_button and is_instance_valid(m.leave_lobby_button):
+		MENU_THEME.style_button(m.leave_lobby_button, "secondary", 12, 6)
+	if m.lobby_panel:
+		var lc := m.lobby_panel.find_child("LobbyCustomizeButton", true, false) as Button
+		if lc:
+			MENU_THEME.style_button(lc, "secondary", 12, 6)
 
 
 func on_ready_button_pressed() -> void:

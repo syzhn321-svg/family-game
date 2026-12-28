@@ -3,6 +3,8 @@ extends RefCounted
 ## Handles the GitHub Releases auto-update check, version comparison,
 ## and update notification modal.
 
+const MENU_THEME := preload("res://scripts/menu/menu_theme.gd")
+
 var m: Control = null
 
 var is_manual_update_check: bool = false
@@ -151,19 +153,12 @@ func is_remote_version_newer(remote_tag: String, local_tag: String) -> bool:
 func style_update_modal(is_mobile: bool) -> void:
 	if m == null or not m.update_modal:
 		return
+	if m.update_modal is ColorRect:
+		(m.update_modal as ColorRect).color = MENU_THEME.OBSIDIAN_SCRIM
 	var card := m.update_modal.get_node_or_null("ModalCenter/ModalCard") as PanelContainer
 	if card:
 		card.custom_minimum_size = Vector2(780, 0) if is_mobile else Vector2(460, 0)
-		var card_sb := StyleBoxFlat.new()
-		card_sb.bg_color = Color(0.03, 0.03, 0.03, 0.96)
-		card_sb.border_color = Color(1.0, 1.0, 1.0, 0.24)
-		card_sb.set_border_width_all(1)
-		card_sb.set_corner_radius_all(0)
-		card_sb.content_margin_left = 34 if is_mobile else 22
-		card_sb.content_margin_right = 34 if is_mobile else 22
-		card_sb.content_margin_top = 28 if is_mobile else 18
-		card_sb.content_margin_bottom = 28 if is_mobile else 18
-		card.add_theme_stylebox_override("panel", card_sb)
+		MENU_THEME.style_card(card, true, false, 34 if is_mobile else 24, 28 if is_mobile else 20)
 
 	var vbox := m.update_modal.get_node_or_null("ModalCenter/ModalCard/ModalVBox") as VBoxContainer
 	if vbox:
@@ -171,27 +166,36 @@ func style_update_modal(is_mobile: bool) -> void:
 
 	var title_box := m.update_modal.get_node_or_null("ModalCenter/ModalCard/ModalVBox/TitleBox") as VBoxContainer
 	if title_box:
-		title_box.add_theme_constant_override("separation", 8 if is_mobile else 4)
+		title_box.add_theme_constant_override("separation", 8 if is_mobile else 6)
 
 	var title_lbl := m.update_modal.get_node_or_null("ModalCenter/ModalCard/ModalVBox/TitleBox/ModalTitle") as Label
 	if title_lbl:
-		title_lbl.add_theme_font_size_override("font_size", 32 if is_mobile else 18)
+		MENU_THEME.style_title(title_lbl, 30 if is_mobile else 20, 6)
+		if title_box:
+			MENU_THEME.ensure_title_divider(title_box, title_lbl, 120.0, true)
 
 	if m.update_modal_version:
+		m.update_modal_version.add_theme_font_override("font", MENU_THEME.mono_font(2))
 		m.update_modal_version.add_theme_font_size_override("font_size", 22 if is_mobile else 13)
+		m.update_modal_version.add_theme_color_override("font_color", MENU_THEME.AMBER)
 
 	if m.update_modal_desc:
-		m.update_modal_desc.add_theme_font_size_override("font_size", 21 if is_mobile else 13)
+		MENU_THEME.style_desc(m.update_modal_desc, 20 if is_mobile else 13)
 
 	var btn_row := m.update_modal.get_node_or_null("ModalCenter/ModalCard/ModalVBox/ModalButtonsRow") as HBoxContainer
 	if btn_row:
 		btn_row.add_theme_constant_override("separation", 20 if is_mobile else 12)
 
-	for btn_name in ["LaterButton", "DownloadButton"]:
-		var btn := m.update_modal.get_node_or_null("ModalCenter/ModalCard/ModalVBox/ModalButtonsRow/%s" % btn_name) as Button
-		if btn:
-			btn.custom_minimum_size = Vector2(0, 84) if is_mobile else Vector2(0, 40)
-			btn.add_theme_font_size_override("font_size", 24 if is_mobile else 14)
+	var later_btn := m.update_modal.get_node_or_null("ModalCenter/ModalCard/ModalVBox/ModalButtonsRow/LaterButton") as Button
+	if later_btn:
+		later_btn.custom_minimum_size = Vector2(0, 84) if is_mobile else Vector2(0, 40)
+		later_btn.add_theme_font_size_override("font_size", 24 if is_mobile else 14)
+		MENU_THEME.style_button(later_btn, "secondary", 16, 8)
+	var dl_btn := m.update_modal.get_node_or_null("ModalCenter/ModalCard/ModalVBox/ModalButtonsRow/DownloadButton") as Button
+	if dl_btn:
+		dl_btn.custom_minimum_size = Vector2(0, 84) if is_mobile else Vector2(0, 40)
+		dl_btn.add_theme_font_size_override("font_size", 24 if is_mobile else 14)
+		MENU_THEME.style_button(dl_btn, "primary", 16, 8)
 
 
 func open_update_modal(version_tag: String, download_url: String) -> void:

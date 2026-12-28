@@ -43,6 +43,8 @@ class RadialProgressRing extends Control:
 @onready var name_tag: Label3D = $NameTag
 const RETRO_SKELETON_SCRIPT := preload("res://scripts/retro_skeleton.gd")
 const ITEM_MODELS_SCRIPT := preload("res://scripts/item_models.gd")
+const FLASHLIGHT_PROFILES := preload("res://scripts/flashlight_profiles.gd")
+const PSX_FP_ARMS_SCRIPT := preload("res://scripts/psx_fp_arms.gd")
 var _shadow_layer_slot: int = -1
 var _shadow_layer_bit: int = 1
 var retro_skeleton: Node3D = null
@@ -52,10 +54,12 @@ var _cosmetic_voip_level: float = 0.0
 var fp_rig: Node3D = null
 var fp_item_container: Node3D = null
 var fp_item_model: Node3D = null
+var fp_psx_arms: Node3D = null
 var fp_right_arm: Node3D = null
 var fp_left_arm: Node3D = null
 var fp_crank_arm: Node3D = null
 var _fp_crank_knob: Node3D = null
+var _pull_cord_phase: float = 0.0
 var _net_mgr: Node = null
 var fp_sway_timer: float = 0.0
 var fp_bob_timer: float = 0.0
@@ -732,6 +736,9 @@ func _apply_player_shadow_layers() -> void:
 	if lantern_light:
 		lantern_light.light_cull_mask = 0xFFFFF & (~own_bit)
 		lantern_light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+		lantern_light.shadow_bias = 0.05
+		lantern_light.shadow_normal_bias = 0.25
+		lantern_light.shadow_blur = 2.0
 		lantern_light.shadow_enabled = true
 	if flashlight:
 		flashlight.light_cull_mask = 0xFFFFF & (~own_bit)
@@ -765,25 +772,6 @@ func _setup_fp_rig() -> void:
 	_update_fp_item_model()
 
 
-func _rebuild_fp_right_arm(grip_style: String) -> void:
-	if not fp_rig or not is_instance_valid(fp_rig):
-		return
-	if fp_right_arm and is_instance_valid(fp_right_arm):
-		fp_right_arm.queue_free()
-		fp_right_arm = null
-	_lockpick_fp_tool_r = null
-	var fp_profile: Dictionary = {}
-	if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.has_method("get_fp_arm_profile"):
-		fp_profile = (retro_skeleton.get_fp_arm_profile() as Dictionary).duplicate()
-	var palette: Dictionary = RETRO_SKELETON_SCRIPT.get_character_palette(character_name)
-	var skin_col: Color = fp_profile.get("skin", palette.get("skin", Color(0.80, 0.62, 0.48)))
-	var sleeve_col: Color = fp_profile.get("sleeve", palette.get("shirt", Color(0.25, 0.25, 0.30)))
-	fp_profile["grip_style"] = grip_style
-	fp_right_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, false, fp_profile)
-	fp_rig.add_child(fp_right_arm)
-	_disable_shadows_recursive(fp_right_arm)
-
-
 func _update_fp_arm_models() -> void:
 	if not fp_rig or not is_instance_valid(fp_rig):
 		return
@@ -791,20 +779,26 @@ func _update_fp_arm_models() -> void:
 	if fp_left_arm and is_instance_valid(fp_left_arm):
 		fp_left_arm.queue_free()
 		fp_left_arm = null
+	if fp_right_arm and is_instance_valid(fp_right_arm):
+		fp_right_arm.queue_free()
+		fp_right_arm = null
+	_lockpick_fp_tool_r = null
+	_lockpick_fp_tool_l = null
 
-	var desired_grip: String = "fist" if (active_slot == HotbarSlot.FLASHLIGHT and flashlight_mode == "lantern") else "tube"
-	_rebuild_fp_right_arm(desired_grip)
+	if fp_psx_arms == null or not is_instance_valid(fp_psx_arms):
+		fp_psx_arms = PSX_FP_ARMS_SCRIPT.new()
+		fp_psx_arms.name = "PsxFpArms"
+		fp_rig.add_child(fp_psx_arms)
 
 	var fp_profile: Dictionary = {}
 	if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.has_method("get_fp_arm_profile"):
-		fp_profile = retro_skeleton.get_fp_arm_profile()
-	var palette: Dictionary = RETRO_SKELETON_SCRIPT.get_character_palette(character_name)
-	var skin_col: Color = fp_profile.get("skin", palette.get("skin", Color(0.80, 0.62, 0.48)))
-	var sleeve_col: Color = fp_profile.get("sleeve", palette.get("shirt", Color(0.25, 0.25, 0.30)))
-
-	fp_left_arm = ITEM_MODELS_SCRIPT.build_fp_arm(skin_col, sleeve_col, true, fp_profile)
-	fp_left_arm.visible = false
-	fp_rig.add_child(fp_left_arm)
+		fp_profile = (retro_skeleton.get_fp_arm_profile() as Dictionary).duplicate()
+	else:
+		var palette: Dictionary = RETRO_SKELETON_SCRIPT.get_character_palette(character_name)
+		fp_profile["skin"] = palette.get("skin", Color(0.80, 0.62, 0.48))
+		fp_profile["sleeve"] = palette.get("shirt", Color(0.25, 0.25, 0.30))
+	if fp_psx_arms and fp_psx_arms.has_method("apply_profile"):
+		fp_psx_arms.apply_profile(fp_profile)
 	_disable_shadows_recursive(fp_rig)
 
 
@@ -823,86 +817,35 @@ func _update_fp_item_model() -> void:
 	if lantern_body:
 		lantern_body.visible = false
 
-	if active_slot == HotbarSlot.ITEM:
-		if fp_left_arm:
-			fp_left_arm.visible = false
-		if carried_item_id.is_empty():
-			if fp_right_arm:
-				fp_right_arm.visible = false
-			return
-		if fp_right_arm and str(fp_right_arm.get_meta("grip_style", "tube")) != "tube":
-			_rebuild_fp_right_arm("tube")
-		if fp_right_arm:
-			fp_right_arm.visible = true
+	# Carried item (always shown when carried with mounted torch, or in slot 1 with Option C Lantern)
+	var showing_carried: bool = has_carried_item() and (active_slot == HotbarSlot.ITEM or flashlight_mode != "lantern")
+	if showing_carried:
 		fp_item_model = ITEM_MODELS_SCRIPT.create_item(carried_item_id, true, false)
 		if fp_item_model:
 			fp_item_container.add_child(fp_item_model)
 			fp_item_container.position = Vector3(0.20, -0.22, -0.36)
 			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0)
-			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.20, -0.22, -0.36)
-				fp_right_arm.rotation_degrees = Vector3(10.0, -10.0, 2.0)
-				var item_piv := fp_right_arm.get_node_or_null("ForearmPivot") as Node3D
-				if item_piv:
-					item_piv.rotation_degrees = item_piv.get_meta("default_rot", Vector3(26.0, 12.0, 10.0))
+		_disable_shadows_recursive(fp_rig)
 		return
 
-	if not has_flashlight or not flashlight_enabled_by_host or flashlight_mode == "disabled":
-		if fp_right_arm:
-			fp_right_arm.visible = false
-		if fp_left_arm:
-			fp_left_arm.visible = false
-		return
-
-	var need_grip: String = "fist" if flashlight_mode == "lantern" else "tube"
-	if fp_right_arm and str(fp_right_arm.get_meta("grip_style", "tube")) != need_grip:
-		_rebuild_fp_right_arm(need_grip)
-
-	if fp_right_arm:
-		fp_right_arm.visible = true
-
-	fp_item_model = ITEM_MODELS_SCRIPT.create_item(flashlight_mode, true, flashlight_is_on and flashlight_enabled_by_host and (flashlight_energy > 0.05))
-	if fp_item_model:
-		fp_item_container.add_child(fp_item_model)
-		fp_crank_arm = fp_item_model.get_meta("crank_arm") if fp_item_model.has_meta("crank_arm") else null
-		_fp_crank_knob = fp_crank_arm.get_node_or_null("Knob") as Node3D if (fp_crank_arm and is_instance_valid(fp_crank_arm)) else null
-		ITEM_MODELS_SCRIPT.set_item_light_state(fp_item_model, flashlight_is_on and flashlight_enabled_by_host and (flashlight_energy > 0.05), flashlight_mode)
-
-		# Position item container and arms in camera screen view
-		var fp_piv := fp_right_arm.get_node_or_null("ForearmPivot") as Node3D if fp_right_arm else null
-		if flashlight_mode == "lantern":
+	# Option C Kerosene Lantern: held in right hand when slot 0 is active
+	if flashlight_mode == "lantern" and is_flashlight_slot_active():
+		fp_item_model = ITEM_MODELS_SCRIPT.create_item("lantern", true, flashlight_is_on and flashlight_enabled_by_host and (flashlight_energy > 0.05))
+		if fp_item_model:
+			fp_item_container.add_child(fp_item_model)
+			ITEM_MODELS_SCRIPT.set_item_light_state(fp_item_model, flashlight_is_on and flashlight_enabled_by_host and (flashlight_energy > 0.05), "lantern")
 			fp_item_container.position = Vector3(0.240, 0.005, -0.305)
 			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0)
-			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.227, 0.002, -0.251)
-				fp_right_arm.rotation_degrees = Vector3(10.0, -14.0, 4.0)
-				if fp_piv:
-					fp_piv.rotation_degrees = Vector3(16.0, 20.0, 4.0)
-		elif flashlight_mode == "crank":
-			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
-			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)
-			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.218, -0.198, -0.376)
-				fp_right_arm.rotation_degrees = Vector3(10.0, -7.0, 2.0)
-				if fp_piv:
-					fp_piv.rotation_degrees = fp_piv.get_meta("default_rot", Vector3(26.0, 12.0, 10.0))
-		else:
-			# Normal flashlight, UV flashlight, Battery
-			fp_item_container.position = Vector3(0.21, -0.18, -0.40)
-			fp_item_container.rotation_degrees = Vector3(3.0, -7.0, 0.0)
-			if fp_right_arm:
-				fp_right_arm.position = Vector3(0.218, -0.198, -0.376)
-				fp_right_arm.rotation_degrees = Vector3(10.0, -7.0, 2.0)
-				if fp_piv:
-					fp_piv.rotation_degrees = fp_piv.get_meta("default_rot", Vector3(26.0, 12.0, 10.0))
+			var offset: Vector3 = fp_item_model.get_meta("light_offset") if fp_item_model.has_meta("light_offset") else Vector3(0, 0, -0.1)
+			var world_light_pos: Vector3 = fp_item_container.position + fp_item_container.transform.basis * offset
+			if flashlight:
+				flashlight.position = world_light_pos
+			if lantern_light:
+				lantern_light.position = world_light_pos
+		_disable_shadows_recursive(fp_rig)
+		return
 
-		# Align dynamic light sources to match lens or lantern mantle
-		var offset: Vector3 = fp_item_model.get_meta("light_offset") if fp_item_model.has_meta("light_offset") else Vector3(0, 0, -0.1)
-		var world_light_pos: Vector3 = fp_item_container.position + fp_item_container.transform.basis * offset
-		if flashlight:
-			flashlight.position = world_light_pos
-		if lantern_light:
-			lantern_light.position = world_light_pos
+	# Shoulder-mounted torches or empty-handed: clean unobstructed 1st-person view!
 	_disable_shadows_recursive(fp_rig)
 
 
@@ -971,78 +914,57 @@ func _update_fp_rig(delta: float) -> void:
 		delta * 12.0
 	)
 
-	# Cranking animation in first person (3-stage visual progression, only when Flashlight slot is active)
-	if is_flashlight_slot_active() and flashlight_mode == "crank" and (is_cranking or crank_reach_blend > 0.01):
-		if fp_left_arm:
-			fp_left_arm.visible = true
-			var knob_node: Node3D = _fp_crank_knob if (_fp_crank_knob and is_instance_valid(_fp_crank_knob)) else null
-			var crank_target_pos: Vector3
-			if knob_node and is_instance_valid(knob_node):
-				# Lock hand directly to the 3D position of the crank knob on the right side of the flashlight!
-				var target_pos: Vector3 = fp_rig.to_local(knob_node.global_position)
-				crank_target_pos = target_pos + Vector3(0.012, 0.0, 0.038)
-			else:
-				var crank_rot: float = fp_crank_arm.rotation.x if (fp_crank_arm and is_instance_valid(fp_crank_arm)) else 0.0
-				var knob_y: float = -0.20 + cos(crank_rot) * 0.045
-				var knob_z: float = -0.36 + sin(crank_rot) * 0.045
-				crank_target_pos = Vector3(0.252, knob_y, knob_z)
-
-			# Resting / start pose off to the bottom-left of screen
-			var rest_pos := Vector3(-0.06, -0.40, -0.36)
-			var rest_rot := Vector3(12.0, 20.0, -8.0)
-			var crank_rot_deg := Vector3(18.0, 38.0, -14.0)
-
-			var blend_val := 1.0 if is_cranking else clampf(crank_reach_blend, 0.0, 1.0)
-			fp_left_arm.position = rest_pos.lerp(crank_target_pos, blend_val)
-			fp_left_arm.rotation_degrees = rest_rot.lerp(crank_rot_deg, blend_val)
-
-		# Phase 3: Only rotate crank arm when actually cranking
-		if is_cranking and fp_crank_arm and is_instance_valid(fp_crank_arm):
-			fp_crank_arm.rotation.x += delta * 24.0
-	elif _door_reach_timer > 0.0:
-		if fp_left_arm and is_instance_valid(fp_left_arm):
-			fp_left_arm.visible = true
-			var p := clampf(1.0 - (_door_reach_timer / DOOR_REACH_DURATION), 0.0, 1.0)
-			var reach_in := _get_door_reach_blend()
-			var rest_pos := Vector3(-0.26, -0.34, -0.18)
-			var rest_rot := Vector3(8.0, -14.0, -6.0)
-			var peak_pos := Vector3(-0.13, -0.17, -0.33)
-			var peak_rot := Vector3(18.0, -24.0, -12.0)
-			if _door_reach_rattle:
-				var rattle_t := clampf((p - 0.22) / 0.44, 0.0, 1.0)
-				var jiggle := sin(rattle_t * TAU * 2.5) * sin(rattle_t * PI)
-				peak_pos += Vector3(0.010 * jiggle, 0.006 * jiggle, -0.012 * absf(jiggle))
-				peak_rot += Vector3(3.0 * jiggle, -5.0 * jiggle, -11.0 * jiggle)
-			else:
-				var turn_t := sin(clampf((p - 0.22) / 0.44, 0.0, 1.0) * PI)
-				peak_pos += Vector3(0.015 * turn_t, -0.010 * turn_t, -0.025 * turn_t)
-				peak_rot += Vector3(-5.0 * turn_t, -6.0 * turn_t, -16.0 * turn_t)
-			fp_left_arm.position = rest_pos.lerp(peak_pos, reach_in)
-			fp_left_arm.rotation_degrees = rest_rot.lerp(peak_rot, reach_in)
-	else:
-		if fp_left_arm and fp_left_arm.visible:
-			fp_left_arm.visible = false
-
-	# Petrol can pouring animation in first person
+	# Petrol can pouring animation + PSX arms sync in first person
 	var want_pour := is_pouring_petrol and active_slot == HotbarSlot.ITEM and carried_item_id == "petrol_can"
 	var prev_pour := _pour_blend
 	_pour_blend = move_toward(_pour_blend, 1.0 if want_pour else 0.0, delta * 6.0)
+	var pour_glug := 0.0
 	if _pour_blend > 0.002:
 		_pour_anim_t += delta
-		var glug := sin(_pour_anim_t * 9.5) * 3.5
+		pour_glug = sin(_pour_anim_t * 9.5) * 3.5
 		if fp_item_container and is_instance_valid(fp_item_container):
 			fp_item_container.position = Vector3(0.20, -0.22, -0.36).lerp(Vector3(0.06, -0.17, -0.45), _pour_blend)
-			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0).lerp(Vector3(-26.0 + glug, 10.0, 48.0), _pour_blend)
-		if fp_right_arm and is_instance_valid(fp_right_arm):
-			fp_right_arm.position = Vector3(0.20, -0.22, -0.36).lerp(Vector3(0.11, -0.19, -0.43), _pour_blend)
-			fp_right_arm.rotation_degrees = Vector3(10.0, -10.0, 2.0).lerp(Vector3(-12.0 + glug * 0.5, 4.0, 32.0), _pour_blend)
+			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0).lerp(Vector3(-26.0 + pour_glug, 10.0, 48.0), _pour_blend)
 	elif prev_pour > 0.002 and active_slot == HotbarSlot.ITEM and carried_item_id == "petrol_can":
 		if fp_item_container and is_instance_valid(fp_item_container):
 			fp_item_container.position = Vector3(0.20, -0.22, -0.36)
 			fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0)
-		if fp_right_arm and is_instance_valid(fp_right_arm):
-			fp_right_arm.position = Vector3(0.20, -0.22, -0.36)
-			fp_right_arm.rotation_degrees = Vector3(10.0, -10.0, 2.0)
+
+	# Pull-Cord Chest Dynamo ripcord cycle (works even while carrying an item in right hand!)
+	var pull_blend: float = 0.0
+	if is_flashlight_slot_active() and flashlight_mode == "crank" and (is_cranking or crank_reach_blend > 0.01):
+		pull_blend = 1.0 if is_cranking else clampf(crank_reach_blend, 0.0, 1.0)
+		if is_cranking:
+			_pull_cord_phase = fmod(_pull_cord_phase + delta * 2.6, 1.0)
+	else:
+		_pull_cord_phase = 0.0
+
+	var door_prog: float = clampf(1.0 - (_door_reach_timer / DOOR_REACH_DURATION), 0.0, 1.0) if _door_reach_timer > 0.0 else 0.0
+	var door_blend: float = _get_door_reach_blend() if _door_reach_timer > 0.0 else 0.0
+	var right_has_item: bool = (fp_item_model != null and is_instance_valid(fp_item_model))
+
+	if fp_psx_arms and is_instance_valid(fp_psx_arms) and fp_psx_arms.has_method("update_arms"):
+		fp_psx_arms.update_arms({
+			"right_visible": right_has_item,
+			"right_open": false,
+			"pour_blend": _pour_blend,
+			"pour_glug": pour_glug,
+			"pull_cord_blend": pull_blend,
+			"pull_cord_phase": _pull_cord_phase,
+			"door_reach_blend": door_blend,
+			"door_reach_rattle": _door_reach_rattle,
+			"door_reach_prog": door_prog,
+			"is_lockpicking": false,
+			"is_paranoid": false,
+			"wake_active": false,
+		})
+		if right_has_item and fp_item_container and is_instance_valid(fp_item_container) and _pour_blend <= 0.002:
+			if flashlight_mode == "lantern" and active_slot == HotbarSlot.FLASHLIGHT and not has_carried_item():
+				fp_item_container.position = Vector3(0.240, 0.005, -0.305)
+				fp_item_container.rotation_degrees = Vector3(4.0, -14.0, 0.0)
+			else:
+				fp_item_container.position = Vector3(0.23, -0.17, -0.38)
+				fp_item_container.rotation_degrees = Vector3(4.0, -10.0, 0.0)
 
 
 func _process(delta: float) -> void:
@@ -1057,7 +979,9 @@ func _process(delta: float) -> void:
 		_door_reach_timer = maxf(0.0, _door_reach_timer - delta)
 	var door_reach_blend: float = _get_door_reach_blend()
 
-	var active_held_mode: String = carried_item_id if (active_slot == HotbarSlot.ITEM and not carried_item_id.is_empty()) else (flashlight_mode if is_flashlight_slot_active() else "")
+	var active_held_mode: String = carried_item_id if (active_slot == HotbarSlot.ITEM and not carried_item_id.is_empty()) else (flashlight_mode if (flashlight_mode == "lantern" and is_flashlight_slot_active()) else "")
+	var mounted_mode: String = flashlight_mode if is_mounted_flashlight() else ""
+	var is_mounted_on: bool = is_mounted_flashlight() and flashlight_is_on and (flashlight_energy > 0.05)
 	var head_pitch: float = head.rotation.x if head else 0.0
 	var is_light_active: bool = is_flashlight_slot_active() and flashlight_is_on and (flashlight_energy > 0.05)
 
@@ -1104,7 +1028,9 @@ func _process(delta: float) -> void:
 				life_state == LifeState.DEAD,
 				is_lockpicking,
 				door_reach_blend,
-				hide_mode
+				hide_mode,
+				mounted_mode,
+				is_mounted_on
 			)
 			_update_cosmetic_reactivity(delta, current_speed)
 	else:
@@ -1180,7 +1106,9 @@ func _process(delta: float) -> void:
 				life_state == LifeState.DEAD,
 				is_lockpicking,
 				door_reach_blend,
-				hide_mode
+				hide_mode,
+				mounted_mode,
+				is_mounted_on
 			)
 			retro_skeleton.set_paranoid_outline(life_state == LifeState.DOWNED, _paranoid_pulse_t)
 			_update_cosmetic_reactivity(delta, remote_speed)
@@ -1264,8 +1192,18 @@ func _sync_light_positions() -> void:
 		return
 
 	if is_multiplayer_authority() or _spectated_fp:
-		# Local First-Person: Lights emanate from first-person viewmodel in camera
-		if fp_item_model and is_instance_valid(fp_item_model) and fp_item_container:
+		# Local First-Person: shoulder-mounted torches shine from left chest/shoulder; Option C Lantern shines from handheld item
+		if is_mounted_flashlight():
+			if flashlight:
+				flashlight.position = Vector3(-0.18, -0.14, -0.12)
+				var cam_node_m: Camera3D = camera_3d if camera_3d else (head.get_node_or_null("eyes/Camera3D") as Camera3D)
+				if cam_node_m:
+					var cam_fwd_m: Vector3 = -cam_node_m.global_transform.basis.z
+					var aim_target_m: Vector3 = _get_aim_target(cam_node_m.global_position, cam_fwd_m)
+					flashlight.look_at(aim_target_m, cam_node_m.global_transform.basis.y)
+				else:
+					flashlight.rotation = Vector3.ZERO
+		elif fp_item_model and is_instance_valid(fp_item_model) and fp_item_container:
 			var offset: Vector3 = fp_item_model.get_meta("light_offset") if fp_item_model.has_meta("light_offset") else Vector3(0, 0, -0.1)
 			var world_light_pos: Vector3 = fp_item_container.position + fp_item_container.transform.basis * offset
 			if flashlight:
@@ -1290,12 +1228,15 @@ func _sync_light_positions() -> void:
 				else:
 					lantern_light.position = world_light_pos
 	else:
-		# Remote Third-Person: Lights, lens flare orb and volumetric beam emanate directly from 3D item in character's hand
-		if retro_skeleton and is_instance_valid(retro_skeleton) and retro_skeleton.held_item_mount:
-			var mount: Node3D = retro_skeleton.held_item_mount
-			var item_mdl: Node3D = retro_skeleton.held_item_model
+		# Remote Third-Person: mounted torches emit from chest_light_mount; Option C Lantern emits from held_item_mount
+		if retro_skeleton and is_instance_valid(retro_skeleton):
+			var use_chest_mount: bool = is_mounted_flashlight() and retro_skeleton.chest_light_mount != null
+			var mount: Node3D = retro_skeleton.chest_light_mount if use_chest_mount else retro_skeleton.held_item_mount
+			if mount == null:
+				return
+			var item_mdl: Node3D = retro_skeleton.chest_light_model if use_chest_mount else retro_skeleton.held_item_model
 			var target_node: Node3D = item_mdl if (item_mdl and is_instance_valid(item_mdl)) else mount
-			var offset: Vector3 = target_node.get_meta("light_offset") if target_node.has_meta("light_offset") else Vector3(0.0, 0.0, -0.09)
+			var offset: Vector3 = target_node.get_meta("light_offset") if target_node.has_meta("light_offset") else Vector3(0.0, 0.0, -0.05)
 
 			var emit_pos: Vector3 = target_node.global_position + target_node.global_transform.basis * offset
 			if flashlight:
@@ -1306,10 +1247,9 @@ func _sync_light_positions() -> void:
 					var aim_fwd: Vector3 = -head.global_transform.basis.z if head else -global_transform.basis.z
 					var aim_up: Vector3 = head.global_transform.basis.y if head else Vector3.UP
 					var head_pos: Vector3 = head.global_position if head else (global_position + Vector3(0.0, 1.8, 0.0))
-					# Dynamic surface convergence: matches 1st person aim target on walls/doors perfectly!
 					var aim_target: Vector3 = _get_aim_target(head_pos, aim_fwd)
 					flashlight.look_at(aim_target, aim_up)
-					if item_mdl and is_instance_valid(item_mdl) and not is_cranking:
+					if item_mdl and is_instance_valid(item_mdl) and not use_chest_mount and not is_cranking:
 						item_mdl.global_rotation = flashlight.global_rotation
 			if lantern_light:
 				var chest_pos: Vector3 = head.global_position if head else (global_position + Vector3(0.0, 1.4, 0.0))
@@ -1722,14 +1662,8 @@ func _update_wake_fp_arms(p: float) -> void:
 		arm_z = lerpf(-0.32, -0.18, s)
 		pitch_l = lerpf(14.0, 22.0, s)
 		pitch_r = lerpf(16.0, 22.0, s)
-	if fp_left_arm and is_instance_valid(fp_left_arm):
-		fp_left_arm.visible = true
-		fp_left_arm.position = Vector3(-0.22, arm_y, arm_z)
-		fp_left_arm.rotation_degrees = Vector3(pitch_l, 12.0, -8.0)
-	if fp_right_arm and is_instance_valid(fp_right_arm):
-		fp_right_arm.visible = true
-		fp_right_arm.position = Vector3(0.22, arm_y - 0.015, arm_z)
-		fp_right_arm.rotation_degrees = Vector3(pitch_r, -12.0, 8.0)
+	if fp_psx_arms and is_instance_valid(fp_psx_arms) and fp_psx_arms.has_method("update_arms"):
+		fp_psx_arms.update_arms({"wake_active": true, "wake_progress": p})
 
 
 func _update_wake_first_person() -> void:
@@ -1907,14 +1841,14 @@ func _input(event: InputEvent) -> void:
 			else:
 				head.rotation.x = clamp(head.rotation.x, -deg_to_rad(89.0), deg_to_rad(89.0))
 
-	# Single Inventory Item Slot (TAB / Q: Switch Flashlight <-> Inventory on PC, 1: Equip Item, G: Drop Item)
+	# Single Inventory Item Slot (TAB / Q: Switch Lantern <-> Inventory for Option C Lantern; G: Drop Item)
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_TAB or event.keycode == KEY_Q:
-			if not _is_mobile_profile():
+			if not _is_mobile_profile() and flashlight_mode == "lantern":
 				cancel_lantern_placement_preview()
 				if active_slot == HotbarSlot.FLASHLIGHT:
 					select_slot(HotbarSlot.ITEM)
-				elif has_flashlight and flashlight_enabled_by_host and flashlight_mode != "disabled":
+				elif has_flashlight and flashlight_enabled_by_host:
 					select_slot(HotbarSlot.FLASHLIGHT)
 				get_viewport().set_input_as_handled()
 				return
@@ -1946,7 +1880,7 @@ func _input(event: InputEvent) -> void:
 			elif _use_carried_self_item():
 				get_viewport().set_input_as_handled()
 				return
-			elif not _is_mobile_profile() and active_slot == HotbarSlot.FLASHLIGHT and flashlight_enabled_by_host and has_flashlight:
+			elif not _is_mobile_profile() and flashlight_enabled_by_host and has_flashlight and ((flashlight_mode == "lantern" and active_slot == HotbarSlot.FLASHLIGHT) or (is_mounted_flashlight() and not has_carried_item())):
 				_toggle_flashlight(false)
 				get_viewport().set_input_as_handled()
 				return
@@ -2975,7 +2909,9 @@ func reset_for_new_day(spawn_pos: Vector3) -> void:
 	is_pouring_petrol = false
 	_pour_blend = 0.0
 	flashlight_is_on = false
-	flashlight_energy = 100.0
+	_prev_flashlight_on = false
+	_haunt_light_mult = 1.0
+	flashlight_energy = float(FLASHLIGHT_PROFILES.get_profile(flashlight_mode).get("base_energy", 2.0))
 	flashlight_battery = 100.0
 	_update_light_visibility()
 	global_position = spawn_pos
@@ -3000,6 +2936,9 @@ func reset_for_new_day(spawn_pos: Vector3) -> void:
 		retro_skeleton.position.y = 0.0
 		retro_skeleton.rotation_degrees.x = 0.0
 		retro_skeleton.set_first_person(is_multiplayer_authority())
+	_apply_role_profile()
+	_apply_player_shadow_layers()
+	_sync_light_positions()
 	_clear_life_overlay()
 	if is_multiplayer_authority():
 		if voice_transmitter and is_instance_valid(voice_transmitter):
@@ -3026,8 +2965,16 @@ func get_item_display_name(item_id: String) -> String:
 	return str(ITEM_DISPLAY_NAMES.get(item_id, item_id.replace("_", " ").capitalize()))
 
 
+func is_mounted_flashlight() -> bool:
+	return has_flashlight and flashlight_enabled_by_host and (flashlight_mode != "disabled") and (flashlight_mode != "lantern")
+
+
 func is_flashlight_slot_active() -> bool:
-	return active_slot == HotbarSlot.FLASHLIGHT and has_flashlight and flashlight_enabled_by_host and (flashlight_mode != "disabled")
+	if not has_flashlight or not flashlight_enabled_by_host or flashlight_mode == "disabled":
+		return false
+	if flashlight_mode == "lantern":
+		return active_slot == HotbarSlot.FLASHLIGHT
+	return true
 
 
 func has_carried_item() -> bool:
@@ -3042,6 +2989,17 @@ func select_slot(slot: int) -> void:
 	if not is_multiplayer_authority():
 		return
 	if is_in_cutscene or wake_state != WakeState.AWAKE or life_state != LifeState.ALIVE or is_lockpicking:
+		return
+	if is_mounted_flashlight():
+		var want_slot := HotbarSlot.ITEM if has_carried_item() else HotbarSlot.FLASHLIGHT
+		if active_slot == want_slot:
+			return
+		active_slot = want_slot
+		_update_light_visibility()
+		_update_fp_item_model()
+		_update_flashlight_hud(0.0)
+		_update_inventory_hud()
+		_sync_inventory_rpc()
 		return
 	var target_slot := clampi(slot, HotbarSlot.FLASHLIGHT, HotbarSlot.ITEM)
 	if active_slot == target_slot:
@@ -3072,9 +3030,10 @@ func pickup_item(item_id: String) -> bool:
 	carried_item_id = item_id
 	sanity_pills_count = 1 if item_id == "sanity_pills" else 0
 	active_slot = HotbarSlot.ITEM
-	is_cranking = false
-	crank_hold_timer = 0.0
-	crank_reach_blend = 0.0
+	if flashlight_mode == "lantern":
+		is_cranking = false
+		crank_hold_timer = 0.0
+		crank_reach_blend = 0.0
 	_update_light_visibility()
 	_update_fp_item_model()
 	_update_flashlight_hud(0.0)
@@ -3179,10 +3138,9 @@ func _ensure_fp_lockpick_tools() -> void:
 	handle_mat.albedo_color = Color(0.14, 0.14, 0.16)
 	handle_mat.roughness = 0.72
 
-	if _lockpick_fp_tool_r == null and fp_right_arm and is_instance_valid(fp_right_arm):
+	if _lockpick_fp_tool_r == null and fp_psx_arms and is_instance_valid(fp_psx_arms):
 		_lockpick_fp_tool_r = Node3D.new()
 		_lockpick_fp_tool_r.name = "FPLockpickToolRight"
-		_lockpick_fp_tool_r.position = Vector3(0.0, 0.0, -0.065)
 		var grip_m := MeshInstance3D.new()
 		var grip_box := BoxMesh.new()
 		grip_box.size = Vector3(0.010, 0.010, 0.042)
@@ -3198,12 +3156,10 @@ func _ensure_fp_lockpick_tools() -> void:
 		_lockpick_fp_tool_r.add_child(grip_m)
 		_lockpick_fp_tool_r.add_child(rod_m)
 		_lockpick_fp_tool_r.visible = false
-		fp_right_arm.add_child(_lockpick_fp_tool_r)
 
-	if _lockpick_fp_tool_l == null and fp_left_arm and is_instance_valid(fp_left_arm):
+	if _lockpick_fp_tool_l == null and fp_psx_arms and is_instance_valid(fp_psx_arms):
 		_lockpick_fp_tool_l = Node3D.new()
 		_lockpick_fp_tool_l.name = "FPLockpickToolLeft"
-		_lockpick_fp_tool_l.position = Vector3(0.0, 0.0, -0.065)
 		var bar_m := MeshInstance3D.new()
 		var bar_box := BoxMesh.new()
 		bar_box.size = Vector3(0.008, 0.006, 0.068)
@@ -3220,7 +3176,9 @@ func _ensure_fp_lockpick_tools() -> void:
 		_lockpick_fp_tool_l.add_child(bar_m)
 		_lockpick_fp_tool_l.add_child(tip_m)
 		_lockpick_fp_tool_l.visible = false
-		fp_left_arm.add_child(_lockpick_fp_tool_l)
+
+	if fp_psx_arms and is_instance_valid(fp_psx_arms) and fp_psx_arms.has_method("set_lockpick_tools"):
+		fp_psx_arms.set_lockpick_tools(_lockpick_fp_tool_r, _lockpick_fp_tool_l)
 
 
 func _update_lockpick_fp_hands(delta: float) -> void:
@@ -3235,41 +3193,18 @@ func _update_lockpick_fp_hands(delta: float) -> void:
 		_lockpick_fp_tool_r.visible = true
 	if _lockpick_fp_tool_l and is_instance_valid(_lockpick_fp_tool_l):
 		_lockpick_fp_tool_l.visible = true
-
-	var t := Time.get_ticks_msec() * 0.001
-	var jab_z := sin(t * 11.0) * 0.018 + sin(t * 4.5) * 0.010
-	var jab_y := cos(t * 7.2) * 0.009
-	var twist_z := sin(t * 8.6) * 8.5
-
-	if fp_left_arm and is_instance_valid(fp_left_arm):
-		fp_left_arm.visible = true
-		var l_pos := Vector3(-0.085, -0.070 + sin(t * 2.8) * 0.004, -0.31)
-		fp_left_arm.position = fp_left_arm.position.lerp(l_pos, minf(1.0, delta * 14.0))
-		fp_left_arm.rotation_degrees = Vector3(18.0 + sin(t * 3.1) * 2.0, -24.0, -14.0 + sin(t * 3.6) * 5.0)
-	if fp_right_arm and is_instance_valid(fp_right_arm):
-		fp_right_arm.visible = true
-		var r_pos := Vector3(0.085, -0.062 + jab_y, -0.31 - jab_z)
-		fp_right_arm.position = fp_right_arm.position.lerp(r_pos, minf(1.0, delta * 16.0))
-		fp_right_arm.rotation_degrees = Vector3(18.0 + sin(t * 9.5) * 5.0, 24.0 + cos(t * 6.0) * 4.0, 12.0 + twist_z)
+	if fp_psx_arms and is_instance_valid(fp_psx_arms) and fp_psx_arms.has_method("update_arms"):
+		fp_psx_arms.update_arms({"is_lockpicking": true})
 
 
-func _update_paranoid_fp_hands(delta: float) -> void:
+func _update_paranoid_fp_hands(_delta: float) -> void:
 	if not fp_rig or not is_instance_valid(fp_rig):
 		return
 	fp_rig.visible = true
 	if fp_item_container:
 		fp_item_container.visible = false
-	var t := Time.get_ticks_msec() * 0.001
-	var jx := sin(t * 38.0) * 0.012
-	var jy := cos(t * 31.0) * 0.012
-	if fp_left_arm and is_instance_valid(fp_left_arm):
-		fp_left_arm.visible = true
-		fp_left_arm.position = fp_left_arm.position.lerp(Vector3(-0.13 + jx, -0.02 + jy, -0.23), minf(1.0, delta * 16.0))
-		fp_left_arm.rotation_degrees = Vector3(68.0 + sin(t * 29.0) * 4.5, 26.0, -28.0 + cos(t * 24.0) * 3.5)
-	if fp_right_arm and is_instance_valid(fp_right_arm):
-		fp_right_arm.visible = true
-		fp_right_arm.position = fp_right_arm.position.lerp(Vector3(0.13 - jx, -0.02 - jy, -0.23), minf(1.0, delta * 16.0))
-		fp_right_arm.rotation_degrees = Vector3(68.0 - sin(t * 27.0) * 4.5, -26.0, 28.0 - cos(t * 25.0) * 3.5)
+	if fp_psx_arms and is_instance_valid(fp_psx_arms) and fp_psx_arms.has_method("update_arms"):
+		fp_psx_arms.update_arms({"is_paranoid": true})
 
 
 func _ensure_scream_player() -> void:

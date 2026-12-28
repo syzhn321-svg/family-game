@@ -45,7 +45,16 @@ func update_light_visibility() -> void:
 		p.flashlight.visible = active and not is_lantern
 
 	if p.lantern_light:
+		var lantern_was_vis: bool = p.lantern_light.visible
 		p.lantern_light.visible = active and is_lantern
+		if not lantern_was_vis and p.lantern_light.visible:
+			if p.has_method("_sync_light_positions"):
+				p._sync_light_positions()
+			p.lantern_light.force_update_transform()
+			# Force clean Positional Shadow Atlas slot re-allocation when lantern turns on alone
+			p.lantern_light.shadow_enabled = false
+			p.lantern_light.shadow_enabled = true
+			apply_flashlight_energy(p.flashlight_energy)
 
 	if p.torch_body:
 		p.torch_body.visible = false
@@ -60,11 +69,14 @@ func update_light_visibility() -> void:
 		p.beam_mesh.visible = active and (not is_lantern) and (not is_fp_view)
 
 	var is_lit: bool = active and (p.flashlight_energy > 0.05)
-	if p.active_slot == p.HotbarSlot.FLASHLIGHT:
-		if p.fp_item_model and is_instance_valid(p.fp_item_model):
+	if p.active_slot == p.HotbarSlot.FLASHLIGHT or p.flashlight_mode != "lantern":
+		if p.fp_item_model and is_instance_valid(p.fp_item_model) and p.flashlight_mode == "lantern":
 			ITEM_MODELS_SCRIPT.set_item_light_state(p.fp_item_model, is_lit, p.flashlight_mode)
-		if p.retro_skeleton and is_instance_valid(p.retro_skeleton) and p.retro_skeleton.held_item_model:
-			ITEM_MODELS_SCRIPT.set_item_light_state(p.retro_skeleton.held_item_model, is_lit, p.flashlight_mode)
+		if p.retro_skeleton and is_instance_valid(p.retro_skeleton):
+			if p.retro_skeleton.held_item_model and p.flashlight_mode == "lantern":
+				ITEM_MODELS_SCRIPT.set_item_light_state(p.retro_skeleton.held_item_model, is_lit, p.flashlight_mode)
+			if p.retro_skeleton.chest_light_model and p.flashlight_mode != "lantern":
+				ITEM_MODELS_SCRIPT.set_item_light_state(p.retro_skeleton.chest_light_model, is_lit, p.flashlight_mode)
 
 	if p.mobile_controls and p.mobile_controls.has_method("update_flashlight_ui"):
 		p.mobile_controls.update_flashlight_ui(active)
@@ -121,10 +133,13 @@ func apply_flashlight_energy(energy: float) -> void:
 		if mat:
 			mat.albedo_color.a = clamp(0.75 * (eff_energy / 2.0), 0.0, 1.0)
 
-	if p.fp_item_model and is_instance_valid(p.fp_item_model):
+	if p.fp_item_model and is_instance_valid(p.fp_item_model) and p.flashlight_mode == "lantern":
 		ITEM_MODELS_SCRIPT.set_item_light_state(p.fp_item_model, is_lit, p.flashlight_mode)
-	if p.retro_skeleton and is_instance_valid(p.retro_skeleton) and p.retro_skeleton.held_item_model:
-		ITEM_MODELS_SCRIPT.set_item_light_state(p.retro_skeleton.held_item_model, is_lit, p.flashlight_mode)
+	if p.retro_skeleton and is_instance_valid(p.retro_skeleton):
+		if p.retro_skeleton.held_item_model and p.flashlight_mode == "lantern":
+			ITEM_MODELS_SCRIPT.set_item_light_state(p.retro_skeleton.held_item_model, is_lit, p.flashlight_mode)
+		if p.retro_skeleton.chest_light_model and p.flashlight_mode != "lantern":
+			ITEM_MODELS_SCRIPT.set_item_light_state(p.retro_skeleton.chest_light_model, is_lit, p.flashlight_mode)
 
 
 func update_pontianak_light_haunt(delta: float) -> void:
@@ -183,12 +198,11 @@ func update_pontianak_light_haunt(delta: float) -> void:
 func toggle_flashlight(allow_auto_equip: bool = false) -> void:
 	if p == null or not p.has_flashlight or not p.flashlight_enabled_by_host or p._hide_state == p.HideState.ENTERING or p._hide_state == p.HideState.EXITING:
 		return
-	if p.active_slot != p.HotbarSlot.FLASHLIGHT:
+	if p.flashlight_mode == "lantern" and p.active_slot != p.HotbarSlot.FLASHLIGHT:
 		if allow_auto_equip:
 			p.flashlight_is_on = true
 			p._prev_flashlight_on = true
-			if p.flashlight_mode == "lantern":
-				p._lantern_ignite_timer = float(PROFILES.get_profile("lantern").get("ignite_delay", 0.38))
+			p._lantern_ignite_timer = float(PROFILES.get_profile("lantern").get("ignite_delay", 0.38))
 			p.select_slot(p.HotbarSlot.FLASHLIGHT)
 			p.noise_impulse = clampf(p.noise_impulse + 0.38, 0.0, 1.0)
 			p.noise_level = clampf(p.noise_level + 0.38, 0.0, 1.0)

@@ -631,6 +631,13 @@ func interact(actor: Node = null) -> void:
 				unlock_door()
 				if paired_door and is_instance_valid(paired_door) and paired_door.is_locked:
 					paired_door.unlock_door()
+				if required_item_id == "easter_egg_keyring":
+					var d_cur: Node = self
+					while d_cur != null:
+						if d_cur.has_method("set_house_decay_state"):
+							d_cur.call("set_house_decay_state", 2)
+							break
+						d_cur = d_cur.get_parent()
 			return
 		if actor and actor.has_method("play_door_reach_anim"):
 			actor.play_door_reach_anim(true)

@@ -221,7 +221,24 @@ var _nav_path: PackedVector3Array = PackedVector3Array()
 var _nav_path_idx: int = 0
 var _nav_using_indoor: bool = false
 var _nav_repath_timer: float = 0.0
+var _nav_far_repath_timer: float = 0.0
+var _nav_string_pull_timer: float = 0.0
+var _door_push_timer: float = 0.0
+var _portal_cache_timer: float = 0.0
+var _cached_open_portals: Array[Dictionary] = []
+var _cached_target_los_frame: int = -1
+var _cached_target_los_val: bool = false
 var _nav_last_goal: Vector3 = Vector3.INF
+var _frame_nav_ignore_rids: Array[RID] = []
+var _frame_nav_rids_valid: bool = false
+var _reusable_ray_q: PhysicsRayQueryParameters3D = null
+var _prebake_zone: int = NavZone.EXTERIOR
+var _prebake_col: int = 0
+var _prebake_done: bool = false
+var _exterior_bake_col: int = 0
+var _exterior_bake_in_progress: bool = false
+var _indoor_bake_col: int = 0
+var _indoor_bake_in_progress: bool = false
 var _crossing_portal_name: String = ""
 var _crossing_portal_exit: Vector3 = Vector3.ZERO
 var _crossing_stair_name: String = ""
@@ -267,6 +284,73 @@ func _ready() -> void:
 	_build_visual_model()
 	_setup_audio()
 	set_active(is_active)
+	if not Engine.is_editor_hint() and DisplayServer.get_name() != "headless":
+		set_process(true)
+	else:
+		_prebake_done = true
+		set_process(false)
+
+
+func _indoor_cell_size() -> float:
+	return 0.35 if OS.has_feature("mobile") else INDOOR_GRID_CELL
+
+
+func _exterior_cell_size() -> float:
+	return 0.65 if OS.has_feature("mobile") else EXTERIOR_GRID_CELL
+
+
+func _process(_delta: float) -> void:
+	if _prebake_done or not is_inside_tree():
+		set_process(false)
+		return
+	# Incrementally pre-bake Exterior then Ground grids while idle (6 columns/frame ~1-2ms)
+	if _prebake_zone == NavZone.EXTERIOR:
+		var sig := _compute_exterior_lock_sig()
+		if _exterior_grid_baked and sig == _exterior_lock_sig:
+			_prebake_zone = NavZone.GROUND
+			_prebake_col = 0
+			return
+		if not _exterior_bake_in_progress or sig != _exterior_lock_sig:
+			_exterior_lock_sig = sig
+			_exterior_walkable_count = 0
+			_ensure_doors_cached()
+			_exterior_grid = _make_grid(EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MAX_X, EXTERIOR_GRID_MIN_Z, EXTERIOR_GRID_MAX_Z, _exterior_cell_size())
+			_exterior_bake_col = 0
+			_exterior_bake_in_progress = true
+		var cols_ext := _exterior_grid.region.size.x
+		var end_ext := mini(_exterior_bake_col + 6, cols_ext)
+		_bake_exterior_columns(_exterior_bake_col, end_ext)
+		_exterior_bake_col = end_ext
+		if _exterior_bake_col >= cols_ext:
+			_apply_wall_margin_weights(_exterior_grid, 1.8)
+			_exterior_grid_baked = true
+			_exterior_bake_in_progress = false
+			_prebake_zone = NavZone.GROUND
+			_prebake_col = 0
+	elif _prebake_zone == NavZone.GROUND:
+		if _indoor_grid_baked:
+			_prebake_done = true
+			set_process(false)
+			return
+		if not _indoor_bake_in_progress:
+			_indoor_walkable_count = 0
+			_ensure_doors_cached()
+			_indoor_grid = _make_grid(INDOOR_GRID_MIN_X, INDOOR_GRID_MAX_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_MAX_Z, _indoor_cell_size())
+			_indoor_bake_col = 0
+			_indoor_bake_in_progress = true
+		var cols_in := _indoor_grid.region.size.x
+		var end_in := mini(_indoor_bake_col + 6, cols_in)
+		_bake_indoor_columns(_indoor_bake_col, end_in)
+		_indoor_bake_col = end_in
+		if _indoor_bake_col >= cols_in:
+			_apply_wall_margin_weights(_indoor_grid, 2.2)
+			_indoor_grid_baked = true
+			_indoor_bake_in_progress = false
+			_prebake_done = true
+			set_process(false)
+	else:
+		_prebake_done = true
+		set_process(false)
 
 
 func set_active(active: bool) -> void:
@@ -299,6 +383,14 @@ func reset_to_roam() -> void:
 	_nav_path.clear()
 	_nav_path_idx = 0
 	_nav_repath_timer = 0.0
+	_nav_far_repath_timer = 0.0
+	_nav_string_pull_timer = 0.0
+	_door_push_timer = 0.0
+	_portal_cache_timer = 0.0
+	_cached_open_portals.clear()
+	_cached_target_los_frame = -1
+	_cached_target_los_val = false
+	_frame_nav_rids_valid = false
 	_crossing_portal_name = ""
 	_crossing_portal_exit = Vector3.ZERO
 	_crossing_stair_name = ""
@@ -353,6 +445,7 @@ func _physics_process(delta: float) -> void:
 			move_and_slide()
 		else:
 			_run_ai(delta)
+			_frame_nav_rids_valid = false
 		_net_sync_accum += delta
 		if _net_sync_accum >= 0.05 and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 			_net_sync_accum = 0.0
@@ -377,6 +470,12 @@ func _is_player_fully_hiding(p: Node) -> bool:
 
 func _run_ai(delta: float) -> void:
 	_nav_repath_timer = maxf(0.0, _nav_repath_timer - delta)
+	_nav_far_repath_timer = maxf(0.0, _nav_far_repath_timer - delta)
+	_nav_string_pull_timer = maxf(0.0, _nav_string_pull_timer - delta)
+	_door_push_timer = maxf(0.0, _door_push_timer - delta)
+	_portal_cache_timer = maxf(0.0, _portal_cache_timer - delta)
+	_frame_nav_ignore_rids = _collect_nav_ignore_rids()
+	_frame_nav_rids_valid = true
 	var players := get_tree().get_nodes_in_group("players")
 	if players.is_empty():
 		var world_root := _get_world_root()
@@ -389,14 +488,25 @@ func _run_ai(delta: float) -> void:
 	var seen_player: Node3D = null
 	var best_dist := INF
 	var self_inside := is_point_inside_house(global_position)
-	var open_portals := get_open_exterior_portals()
+	if _portal_cache_timer <= 0.0 or _cached_open_portals.is_empty():
+		_cached_open_portals = get_open_exterior_portals()
+		_portal_cache_timer = 0.25
+	var open_portals := _cached_open_portals
 	_sync_portal_edges(open_portals)
-	_push_open_nearby_doors()
+	if _door_push_timer <= 0.0:
+		_push_open_nearby_doors()
+		_door_push_timer = 0.15
 
+	var target_los := false
+	_cached_target_los_frame = -1
 	if is_chasing and is_instance_valid(_target_player):
 		var t_hiding := _is_player_fully_hiding(_target_player)
-		if not t_hiding and _has_line_of_sight(_target_player):
-			_last_chase_los_time = _hover_time
+		if not t_hiding:
+			target_los = _has_line_of_sight(_target_player)
+			_cached_target_los_frame = Engine.get_physics_frames()
+			_cached_target_los_val = target_los
+			if target_los:
+				_last_chase_los_time = _hover_time
 
 	for p in players:
 		if not (p is Node3D) or not is_instance_valid(p):
@@ -428,7 +538,7 @@ func _run_ai(delta: float) -> void:
 				var saw_entering := d <= SIGHT_RANGE and _has_line_of_sight_to_point(spot_front) and (d <= CLOSE_SENSE_RANGE or _is_in_fov_point(spot_front, FOV_COS_HALF_ANGLE))
 				if recently_seen or saw_entering:
 					_compromised_hiders[pid] = true
-			var p_light_on: bool = bool(p.get("flashlight_is_on")) and bool(p.get("has_flashlight")) and int(p.get("active_slot")) == 0
+			var p_light_on: bool = bool(p.get("flashlight_is_on")) and bool(p.get("has_flashlight")) and (bool(p.is_flashlight_slot_active()) if p.has_method("is_flashlight_slot_active") else int(p.get("active_slot")) == 0)
 			if p_light_on and d <= SIGHT_RANGE and _has_line_of_sight_to_point(spot_front) and (d <= 6.5 or _is_in_fov_point(spot_front, 0.0)):
 				_compromised_hiders[pid] = true
 			if is_chasing and _target_player == p and (_hover_time - _last_chase_los_time) <= 1.25 and d <= 12.0:
@@ -526,7 +636,7 @@ func _run_ai(delta: float) -> void:
 				_chase_elapsed += delta
 				var burst_t := clampf(_chase_elapsed / CHASE_BURST_DURATION, 0.0, 1.0)
 				speed = lerpf(CHASE_BURST_SPEED, CHASE_SPEED, burst_t)
-				if _has_line_of_sight(_target_player):
+				if (_cached_target_los_frame == Engine.get_physics_frames() and _cached_target_los_val) if (not target_hiding) else false:
 					_los_ramp_timer += delta
 					if _los_ramp_timer > CHASE_LOS_RAMP_DELAY:
 						var ramp_t := clampf((_los_ramp_timer - CHASE_LOS_RAMP_DELAY) / CHASE_LOS_RAMP_DURATION, 0.0, 1.0)
@@ -619,6 +729,7 @@ func _run_ai(delta: float) -> void:
 
 	var pre_slide_pos := global_position
 	move_and_slide()
+	_frame_nav_rids_valid = false
 	if not on_stair:
 		_enforce_outside_crawling_vent(pre_slide_pos)
 
@@ -810,6 +921,22 @@ func _refresh_unlocked_interior_door_rids() -> void:
 	_ensure_doors_cached()
 
 
+func _get_nav_ignore_rids() -> Array[RID]:
+	if _frame_nav_rids_valid:
+		return _frame_nav_ignore_rids
+	return _collect_nav_ignore_rids()
+
+
+func _get_reusable_ray_q(from_p: Vector3, to_p: Vector3, ex: Array[RID]) -> PhysicsRayQueryParameters3D:
+	if _reusable_ray_q == null:
+		_reusable_ray_q = PhysicsRayQueryParameters3D.new()
+		_reusable_ray_q.collision_mask = 1
+	_reusable_ray_q.from = from_p
+	_reusable_ray_q.to = to_p
+	_reusable_ray_q.exclude = ex
+	return _reusable_ray_q
+
+
 func _collect_nav_ignore_rids() -> Array[RID]:
 	var ex := _collect_player_rids()
 	if is_inside_tree():
@@ -849,7 +976,7 @@ func _sample_floor_height(pos: Vector3) -> float:
 		Vector3(pos.x, pos.y - 0.85, pos.z),
 		1
 	)
-	q.exclude = _collect_nav_ignore_rids()
+	q.exclude = _get_nav_ignore_rids()
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		return pos.y
@@ -1028,15 +1155,15 @@ func _find_nearest_walkable_generic(g: AStarGrid2D, min_x: float, min_z: float, 
 
 
 func _world_to_grid_cell(pos: Vector3) -> Vector2i:
-	return _world_to_grid_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_CELL, pos)
+	return _world_to_grid_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, _indoor_cell_size(), pos)
 
 
 func _grid_cell_to_world(cell: Vector2i) -> Vector3:
-	return _grid_to_world_generic(INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_CELL, 0.04, cell)
+	return _grid_to_world_generic(INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, _indoor_cell_size(), 0.04, cell)
 
 
 func _find_nearest_walkable_cell(pos: Vector3, max_radius: int = 8) -> Vector2i:
-	return _find_nearest_walkable_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_CELL, pos, max_radius)
+	return _find_nearest_walkable_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, _indoor_cell_size(), pos, max_radius)
 
 
 func _get_zone_grid(zone: int) -> AStarGrid2D:
@@ -1057,7 +1184,7 @@ func _get_zone_grid(zone: int) -> AStarGrid2D:
 func _world_to_zone_cell(zone: int, pos: Vector3) -> Vector2i:
 	match zone:
 		NavZone.GROUND:
-			return _world_to_grid_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_CELL, pos)
+			return _world_to_grid_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, _indoor_cell_size(), pos)
 		NavZone.CELLAR:
 			return _world_to_grid_generic(_cellar_grid, CELLAR_GRID_MIN_X, CELLAR_GRID_MIN_Z, CELLAR_GRID_CELL, pos)
 		NavZone.ATTIC:
@@ -1065,13 +1192,13 @@ func _world_to_zone_cell(zone: int, pos: Vector3) -> Vector2i:
 		NavZone.BARN:
 			return _world_to_grid_generic(_barn_grid, BARN_GRID_MIN_X, BARN_GRID_MIN_Z, BARN_GRID_CELL, pos)
 		_:
-			return _world_to_grid_generic(_exterior_grid, EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, EXTERIOR_GRID_CELL, pos)
+			return _world_to_grid_generic(_exterior_grid, EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, _exterior_cell_size(), pos)
 
 
 func _zone_cell_to_world(zone: int, cell: Vector2i) -> Vector3:
 	match zone:
 		NavZone.GROUND:
-			return _grid_to_world_generic(INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_CELL, 0.04, cell)
+			return _grid_to_world_generic(INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, _indoor_cell_size(), 0.04, cell)
 		NavZone.CELLAR:
 			return _grid_to_world_generic(CELLAR_GRID_MIN_X, CELLAR_GRID_MIN_Z, CELLAR_GRID_CELL, -3.16, cell)
 		NavZone.ATTIC:
@@ -1079,13 +1206,13 @@ func _zone_cell_to_world(zone: int, cell: Vector2i) -> Vector3:
 		NavZone.BARN:
 			return _grid_to_world_generic(BARN_GRID_MIN_X, BARN_GRID_MIN_Z, BARN_GRID_CELL, 2.34, cell)
 		_:
-			return _grid_to_world_generic(EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, EXTERIOR_GRID_CELL, 0.04, cell)
+			return _grid_to_world_generic(EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, _exterior_cell_size(), 0.04, cell)
 
 
 func _find_nearest_walkable_zone_cell(zone: int, pos: Vector3, max_radius: int = 10) -> Vector2i:
 	match zone:
 		NavZone.GROUND:
-			return _find_nearest_walkable_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_CELL, pos, max_radius)
+			return _find_nearest_walkable_generic(_indoor_grid, INDOOR_GRID_MIN_X, INDOOR_GRID_MIN_Z, _indoor_cell_size(), pos, max_radius)
 		NavZone.CELLAR:
 			return _find_nearest_walkable_generic(_cellar_grid, CELLAR_GRID_MIN_X, CELLAR_GRID_MIN_Z, CELLAR_GRID_CELL, pos, max_radius)
 		NavZone.ATTIC:
@@ -1093,7 +1220,7 @@ func _find_nearest_walkable_zone_cell(zone: int, pos: Vector3, max_radius: int =
 		NavZone.BARN:
 			return _find_nearest_walkable_generic(_barn_grid, BARN_GRID_MIN_X, BARN_GRID_MIN_Z, BARN_GRID_CELL, pos, max_radius)
 		_:
-			return _find_nearest_walkable_generic(_exterior_grid, EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, EXTERIOR_GRID_CELL, pos, max_radius)
+			return _find_nearest_walkable_generic(_exterior_grid, EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, _exterior_cell_size(), pos, max_radius)
 
 
 func _compute_cellar_lock_sig() -> String:
@@ -1154,15 +1281,9 @@ func _ensure_all_nav_grids_baked() -> void:
 	_ensure_barn_grid_baked()
 
 
-func _ensure_indoor_grid_baked() -> void:
-	if _indoor_grid_baked or not is_inside_tree():
+func _bake_indoor_columns(start_col: int, end_col: int) -> void:
+	if _indoor_grid == null or not is_inside_tree():
 		return
-	_indoor_grid_baked = true
-	_indoor_walkable_count = 0
-	_ensure_doors_cached()
-
-	_indoor_grid = _make_grid(INDOOR_GRID_MIN_X, INDOOR_GRID_MAX_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_MAX_Z, INDOOR_GRID_CELL)
-	var cols := _indoor_grid.region.size.x
 	var rows := _indoor_grid.region.size.y
 	var space := get_world_3d().direct_space_state
 	var player_rids := _collect_player_rids()
@@ -1174,8 +1295,11 @@ func _ensure_indoor_grid_baked() -> void:
 	shape_q.shape = cyl
 	shape_q.collision_mask = 1
 	shape_q.exclude = nav_ignore
+	var floor_q := PhysicsRayQueryParameters3D.new()
+	floor_q.collision_mask = 1
+	floor_q.exclude = player_rids
 
-	for gx: int in range(cols):
+	for gx: int in range(start_col, end_col):
 		for gz: int in range(rows):
 			var cell := Vector2i(gx, gz)
 			var world_pt := _grid_cell_to_world(cell)
@@ -1186,12 +1310,8 @@ func _ensure_indoor_grid_baked() -> void:
 			if world_pt.x >= 26.75 and world_pt.x <= 30.55 and world_pt.z >= 10.00 and world_pt.z <= 11.45:
 				_indoor_grid.set_point_solid(cell, true)
 				continue
-			var floor_q := PhysicsRayQueryParameters3D.create(
-				Vector3(world_pt.x, 0.65, world_pt.z),
-				Vector3(world_pt.x, -0.35, world_pt.z),
-				1
-			)
-			floor_q.exclude = player_rids
+			floor_q.from = Vector3(world_pt.x, 0.65, world_pt.z)
+			floor_q.to = Vector3(world_pt.x, -0.35, world_pt.z)
 			var floor_hit := space.intersect_ray(floor_q)
 			if floor_hit.is_empty():
 				_indoor_grid.set_point_solid(cell, true)
@@ -1208,7 +1328,23 @@ func _ensure_indoor_grid_baked() -> void:
 				_indoor_grid.set_point_solid(cell, false)
 				_indoor_walkable_count += 1
 
+
+func _ensure_indoor_grid_baked() -> void:
+	if _indoor_grid_baked or not is_inside_tree():
+		return
+	if not _indoor_bake_in_progress or _indoor_grid == null:
+		_indoor_walkable_count = 0
+		_ensure_doors_cached()
+		_indoor_grid = _make_grid(INDOOR_GRID_MIN_X, INDOOR_GRID_MAX_X, INDOOR_GRID_MIN_Z, INDOOR_GRID_MAX_Z, _indoor_cell_size())
+		_indoor_bake_col = 0
+		_indoor_bake_in_progress = true
+	var cols := _indoor_grid.region.size.x
+	if _indoor_bake_col < cols:
+		_bake_indoor_columns(_indoor_bake_col, cols)
+		_indoor_bake_col = cols
 	_apply_wall_margin_weights(_indoor_grid, 2.2)
+	_indoor_grid_baked = true
+	_indoor_bake_in_progress = false
 
 
 func _ensure_cellar_grid_baked() -> void:
@@ -1235,6 +1371,9 @@ func _ensure_cellar_grid_baked() -> void:
 	shape_q.shape = cyl
 	shape_q.collision_mask = 1
 	shape_q.exclude = nav_ignore
+	var floor_q := PhysicsRayQueryParameters3D.new()
+	floor_q.collision_mask = 1
+	floor_q.exclude = player_rids
 
 	for gx: int in range(cols):
 		for gz: int in range(rows):
@@ -1249,12 +1388,8 @@ func _ensure_cellar_grid_baked() -> void:
 			if wp.x >= 9.55:
 				_cellar_grid.set_point_solid(cell, true)
 				continue
-			var floor_q := PhysicsRayQueryParameters3D.create(
-				Vector3(wp.x, -2.55, wp.z),
-				Vector3(wp.x, -3.55, wp.z),
-				1
-			)
-			floor_q.exclude = player_rids
+			floor_q.from = Vector3(wp.x, -2.55, wp.z)
+			floor_q.to = Vector3(wp.x, -3.55, wp.z)
 			var floor_hit := space.intersect_ray(floor_q)
 			if floor_hit.is_empty():
 				_cellar_grid.set_point_solid(cell, true)
@@ -1293,6 +1428,9 @@ func _ensure_attic_grid_baked() -> void:
 	shape_q.shape = cyl
 	shape_q.collision_mask = 1
 	shape_q.exclude = nav_ignore
+	var floor_q := PhysicsRayQueryParameters3D.new()
+	floor_q.collision_mask = 1
+	floor_q.exclude = player_rids
 
 	for gx: int in range(cols):
 		for gz: int in range(rows):
@@ -1305,12 +1443,8 @@ func _ensure_attic_grid_baked() -> void:
 			if wp.x >= 7.35 and wp.x <= 8.85 and wp.z >= 9.35 and wp.z <= 10.85:
 				_attic_grid.set_point_solid(cell, true)
 				continue
-			var floor_q := PhysicsRayQueryParameters3D.create(
-				Vector3(wp.x, 5.65, wp.z),
-				Vector3(wp.x, 4.65, wp.z),
-				1
-			)
-			floor_q.exclude = player_rids
+			floor_q.from = Vector3(wp.x, 5.65, wp.z)
+			floor_q.to = Vector3(wp.x, 4.65, wp.z)
 			var floor_hit := space.intersect_ray(floor_q)
 			if floor_hit.is_empty():
 				_attic_grid.set_point_solid(cell, true)
@@ -1329,19 +1463,9 @@ func _ensure_attic_grid_baked() -> void:
 	_apply_wall_margin_weights(_attic_grid, 2.0)
 
 
-func _ensure_exterior_grid_baked() -> void:
-	if not is_inside_tree():
+func _bake_exterior_columns(start_col: int, end_col: int) -> void:
+	if _exterior_grid == null or not is_inside_tree():
 		return
-	var sig := _compute_exterior_lock_sig()
-	if _exterior_grid_baked and sig == _exterior_lock_sig:
-		return
-	_exterior_grid_baked = true
-	_exterior_lock_sig = sig
-	_exterior_walkable_count = 0
-	_ensure_doors_cached()
-
-	_exterior_grid = _make_grid(EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MAX_X, EXTERIOR_GRID_MIN_Z, EXTERIOR_GRID_MAX_Z, EXTERIOR_GRID_CELL)
-	var cols := _exterior_grid.region.size.x
 	var rows := _exterior_grid.region.size.y
 	var space := get_world_3d().direct_space_state
 	var player_rids := _collect_player_rids()
@@ -1353,11 +1477,14 @@ func _ensure_exterior_grid_baked() -> void:
 	shape_q.shape = cyl
 	shape_q.collision_mask = 1
 	shape_q.exclude = nav_ignore
+	var floor_q := PhysicsRayQueryParameters3D.new()
+	floor_q.collision_mask = 1
+	floor_q.exclude = player_rids
 
-	for gx: int in range(cols):
+	for gx: int in range(start_col, end_col):
 		for gz: int in range(rows):
 			var cell := Vector2i(gx, gz)
-			var wp := _grid_to_world_generic(EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, EXTERIOR_GRID_CELL, 0.04, cell)
+			var wp := _grid_to_world_generic(EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MIN_Z, _exterior_cell_size(), 0.04, cell)
 			if is_point_inside_house_xz(wp):
 				_exterior_grid.set_point_solid(cell, true)
 				continue
@@ -1368,12 +1495,8 @@ func _ensure_exterior_grid_baked() -> void:
 			if wp.x >= 34.35 and wp.x <= 38.55 and wp.z >= 28.65 and wp.z <= 30.45:
 				_exterior_grid.set_point_solid(cell, true)
 				continue
-			var floor_q := PhysicsRayQueryParameters3D.create(
-				Vector3(wp.x, 0.70, wp.z),
-				Vector3(wp.x, -0.35, wp.z),
-				1
-			)
-			floor_q.exclude = player_rids
+			floor_q.from = Vector3(wp.x, 0.70, wp.z)
+			floor_q.to = Vector3(wp.x, -0.35, wp.z)
 			var floor_hit := space.intersect_ray(floor_q)
 			if floor_hit.is_empty():
 				_exterior_grid.set_point_solid(cell, true)
@@ -1389,7 +1512,27 @@ func _ensure_exterior_grid_baked() -> void:
 				_exterior_grid.set_point_solid(cell, false)
 				_exterior_walkable_count += 1
 
+
+func _ensure_exterior_grid_baked() -> void:
+	if not is_inside_tree():
+		return
+	var sig := _compute_exterior_lock_sig()
+	if _exterior_grid_baked and sig == _exterior_lock_sig:
+		return
+	if not _exterior_bake_in_progress or sig != _exterior_lock_sig or _exterior_grid == null:
+		_exterior_lock_sig = sig
+		_exterior_walkable_count = 0
+		_ensure_doors_cached()
+		_exterior_grid = _make_grid(EXTERIOR_GRID_MIN_X, EXTERIOR_GRID_MAX_X, EXTERIOR_GRID_MIN_Z, EXTERIOR_GRID_MAX_Z, _exterior_cell_size())
+		_exterior_bake_col = 0
+		_exterior_bake_in_progress = true
+	var cols := _exterior_grid.region.size.x
+	if _exterior_bake_col < cols:
+		_bake_exterior_columns(_exterior_bake_col, cols)
+		_exterior_bake_col = cols
 	_apply_wall_margin_weights(_exterior_grid, 1.8)
+	_exterior_grid_baked = true
+	_exterior_bake_in_progress = false
 
 
 func _ensure_barn_grid_baked() -> void:
@@ -1416,17 +1559,16 @@ func _ensure_barn_grid_baked() -> void:
 	shape_q.shape = cyl
 	shape_q.collision_mask = 1
 	shape_q.exclude = nav_ignore
+	var floor_q := PhysicsRayQueryParameters3D.new()
+	floor_q.collision_mask = 1
+	floor_q.exclude = player_rids
 
 	for gx: int in range(cols):
 		for gz: int in range(rows):
 			var cell := Vector2i(gx, gz)
 			var wp := _grid_to_world_generic(BARN_GRID_MIN_X, BARN_GRID_MIN_Z, BARN_GRID_CELL, 2.34, cell)
-			var floor_q := PhysicsRayQueryParameters3D.create(
-				Vector3(wp.x, 2.95, wp.z),
-				Vector3(wp.x, 1.95, wp.z),
-				1
-			)
-			floor_q.exclude = player_rids
+			floor_q.from = Vector3(wp.x, 2.95, wp.z)
+			floor_q.to = Vector3(wp.x, 1.95, wp.z)
 			var floor_hit := space.intersect_ray(floor_q)
 			if floor_hit.is_empty():
 				_barn_grid.set_point_solid(cell, true)
@@ -1608,15 +1750,28 @@ func _compute_nav_target(goal: Vector3, _self_inside: bool, open_portals: Array[
 					effective_zone = NavZone.GROUND
 
 	# 4. Direct segment inside same zone if unobstructed & clear of crawling vents
-	if cur_zone == effective_zone and _has_clear_walk_segment(global_position, effective_goal):
-		_nav_path.clear()
-		return effective_goal
+	var is_mobile_nav := OS.has_feature("mobile")
+	var flat_goal_d := Vector2(global_position.x - effective_goal.x, global_position.z - effective_goal.z).length()
+	var try_direct := (cur_zone == effective_zone) and ((_nav_string_pull_timer <= 0.0) if is_mobile_nav else (_nav_path.is_empty() or flat_goal_d <= 6.5 or _nav_string_pull_timer <= 0.0))
+	if try_direct:
+		if is_mobile_nav:
+			_nav_string_pull_timer = 0.16
+		if _has_clear_walk_segment(global_position, effective_goal):
+			_nav_path.clear()
+			return effective_goal
 
 	# 5. Zone-local physics AStarGrid2D pathfinding
 	_ensure_zone_grid_baked(cur_zone)
 	var zone_grid := _get_zone_grid(cur_zone)
 	if zone_grid != null:
-		var need_grid_repath := (_nav_zone_cached != cur_zone) or (not _nav_using_indoor) or _nav_path.is_empty() or _nav_repath_timer <= 0.0 or _nav_last_goal.distance_to(effective_goal) > 1.0
+		var is_mobile := is_mobile_nav
+		var repath_interval := 0.45 if is_mobile else 0.28
+		var far_cooldown := 0.30 if is_mobile else 0.12
+		var far_dist := 2.5 if is_mobile else 1.0
+		var zone_changed := (_nav_zone_cached != cur_zone) or (not _nav_using_indoor)
+		var goal_moved_far := (_nav_far_repath_timer <= 0.0) and (_nav_last_goal.distance_to(effective_goal) > far_dist)
+		var goal_drifted := (_nav_repath_timer <= 0.0) and (_nav_path.is_empty() or _nav_last_goal.distance_to(effective_goal) > 0.85 or _nav_path_idx >= _nav_path.size())
+		var need_grid_repath := zone_changed or goal_moved_far or goal_drifted
 		if need_grid_repath:
 			_nav_using_indoor = true
 			_nav_zone_cached = cur_zone
@@ -1629,7 +1784,11 @@ func _compute_nav_target(goal: Vector3, _self_inside: bool, open_portals: Array[
 				for pt2: Vector2 in cell_path:
 					_nav_path.append(Vector3(pt2.x, path_y, pt2.y))
 			_nav_path_idx = 0
-			_nav_repath_timer = 0.28
+			_nav_far_repath_timer = far_cooldown
+			if _nav_path.is_empty():
+				_nav_repath_timer = 0.65 if is_mobile else 0.30
+			else:
+				_nav_repath_timer = repath_interval
 			_nav_last_goal = effective_goal
 			var init_skip_r := 0.22 if cur_zone == NavZone.CELLAR else (0.30 if cur_zone == NavZone.GROUND else 0.42)
 			while _nav_path_idx < _nav_path.size():
@@ -1654,12 +1813,14 @@ func _compute_nav_target(goal: Vector3, _self_inside: bool, open_portals: Array[
 			else:
 				break
 
-		# String-pulling lookahead to walk smoothly through open doorways and wide rooms
-		var max_look := mini(_nav_path_idx + 6, _nav_path.size() - 1)
-		for look_i: int in range(max_look, _nav_path_idx, -1):
-			if _has_clear_walk_segment(global_position, _nav_path[look_i]):
-				_nav_path_idx = look_i
-				break
+		# Throttled string-pulling lookahead to cut per-frame raycasts on mobile
+		if need_grid_repath or _nav_string_pull_timer <= 0.0:
+			_nav_string_pull_timer = 0.16 if is_mobile else 0.08
+			var max_look := mini(_nav_path_idx + (4 if is_mobile else 6), _nav_path.size() - 1)
+			for look_i: int in range(max_look, _nav_path_idx, -1):
+				if _has_clear_walk_segment(global_position, _nav_path[look_i]):
+					_nav_path_idx = look_i
+					break
 
 		if _nav_path_idx < _nav_path.size():
 			return _nav_path[_nav_path_idx]
@@ -1712,7 +1873,7 @@ func _has_clear_walk_segment(from_pos: Vector3, to_pos: Vector3) -> bool:
 	if flat_dist < 0.2:
 		return true
 	var space := get_world_3d().direct_space_state
-	var ex := _collect_nav_ignore_rids()
+	var ex := _get_nav_ignore_rids()
 	var dir_x := (to_pos.x - from_pos.x) / flat_dist
 	var dir_z := (to_pos.z - from_pos.z) / flat_dist
 	var side_unit := Vector3(-dir_z, 0.0, dir_x)
@@ -1730,9 +1891,7 @@ func _has_clear_walk_segment(from_pos: Vector3, to_pos: Vector3) -> bool:
 		for off: Vector3 in offsets:
 			var p_from := Vector3(from_pos.x + off.x, y_from, from_pos.z + off.z)
 			var p_to := Vector3(to_pos.x + off.x, y_to, to_pos.z + off.z)
-			var q := PhysicsRayQueryParameters3D.create(p_from, p_to, 1)
-			q.exclude = ex
-			if not space.intersect_ray(q).is_empty():
+			if not space.intersect_ray(_get_reusable_ray_q(p_from, p_to, ex)).is_empty():
 				return false
 	return true
 
@@ -1742,7 +1901,7 @@ func _steer_around_obstacles(desired_dir: Vector3, delta: float = 0.016) -> Vect
 		return desired_dir
 	_steer_bias_timer = maxf(0.0, _steer_bias_timer - delta)
 	var space := get_world_3d().direct_space_state
-	var ex := _collect_nav_ignore_rids()
+	var ex := _get_nav_ignore_rids()
 	var center_len := 0.72
 	var side_len := 0.56
 	var side_unit := Vector3(-desired_dir.z, 0.0, desired_dir.x)
@@ -1751,22 +1910,21 @@ func _steer_around_obstacles(desired_dir: Vector3, delta: float = 0.016) -> Vect
 		side_unit * 0.22, -side_unit * 0.22,
 	]
 
+	var steer_heights: Array[float] = [0.85]
+	if not OS.has_feature("mobile"):
+		steer_heights = [0.48, 0.95]
 	var blocked := false
 	if is_point_in_crawling_vent(global_position + desired_dir * 0.45):
 		blocked = true
 	if not blocked:
-		for y_off: float in [0.48, 0.95]:
+		for y_off: float in steer_heights:
 			var oy := global_position.y + y_off
 			var origin := Vector3(global_position.x, oy, global_position.z)
-			var c_q := PhysicsRayQueryParameters3D.create(origin, origin + desired_dir * center_len, 1)
-			c_q.exclude = ex
-			if not space.intersect_ray(c_q).is_empty():
+			if not space.intersect_ray(_get_reusable_ray_q(origin, origin + desired_dir * center_len, ex)).is_empty():
 				blocked = true
 				break
 			for off: Vector3 in side_offsets:
-				var s_q := PhysicsRayQueryParameters3D.create(origin + off, origin + off + desired_dir * side_len, 1)
-				s_q.exclude = ex
-				if not space.intersect_ray(s_q).is_empty():
+				if not space.intersect_ray(_get_reusable_ray_q(origin + off, origin + off + desired_dir * side_len, ex)).is_empty():
 					blocked = true
 					break
 			if blocked:
@@ -1781,11 +1939,9 @@ func _steer_around_obstacles(desired_dir: Vector3, delta: float = 0.016) -> Vect
 			if is_point_in_crawling_vent(global_position + cand * 0.45):
 				continue
 			var cand_clear := true
-			for y_off: float in [0.48, 0.95]:
+			for y_off: float in steer_heights:
 				var origin := Vector3(global_position.x, global_position.y + y_off, global_position.z)
-				var q := PhysicsRayQueryParameters3D.create(origin, origin + cand * center_len, 1)
-				q.exclude = ex
-				if not space.intersect_ray(q).is_empty():
+				if not space.intersect_ray(_get_reusable_ray_q(origin, origin + cand * center_len, ex)).is_empty():
 					cand_clear = false
 					break
 			if cand_clear:
@@ -1845,6 +2001,9 @@ func _enforce_outside_crawling_vent(pre_pos: Vector3) -> void:
 
 func step_nav_chase_sim(goal_pos: Vector3, dt: float) -> void:
 	_nav_repath_timer = maxf(0.0, _nav_repath_timer - dt)
+	_nav_string_pull_timer = maxf(0.0, _nav_string_pull_timer - dt)
+	_frame_nav_ignore_rids = _collect_nav_ignore_rids()
+	_frame_nav_rids_valid = true
 	var cur_zone := get_nav_zone(global_position)
 	_ensure_zone_grid_baked(cur_zone)
 	var self_inside := is_point_inside_house(global_position)
@@ -1879,6 +2038,7 @@ func step_nav_chase_sim(goal_pos: Vector3, dt: float) -> void:
 		velocity = _clamp_velocity_out_of_vent(velocity, dt)
 	var pre_slide_pos := global_position
 	move_and_slide()
+	_frame_nav_rids_valid = false
 	if not on_stair:
 		_enforce_outside_crawling_vent(pre_slide_pos)
 	if global_position.distance_to(_stuck_anchor) >= 0.35:
@@ -2255,7 +2415,7 @@ func _update_uv_trails(delta: float) -> void:
 
 	var local_uv_players: Array[Node] = []
 	for pl in get_tree().get_nodes_in_group("players"):
-		if is_instance_valid(pl) and pl.is_multiplayer_authority() and str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and int(pl.get("active_slot")) == 0:
+		if is_instance_valid(pl) and pl.is_multiplayer_authority() and str(pl.get("flashlight_mode")) == "uv" and bool(pl.get("flashlight_is_on")) and bool(pl.get("has_flashlight")) and (bool(pl.is_flashlight_slot_active()) if pl.has_method("is_flashlight_slot_active") else int(pl.get("active_slot")) == 0):
 			local_uv_players.append(pl)
 
 	var fade_t := clampf(step_dt * 9.0, 0.0, 1.0)
@@ -2548,6 +2708,7 @@ void fragment() {
 	nk_m.height = 0.22
 	neck.mesh = nk_m
 	neck.material_override = mat_skin
+	neck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	neck.position = Vector3(0.0, 1.68, -0.015)
 	visual_root.add_child(neck)
 
@@ -2570,6 +2731,7 @@ void fragment() {
 	var jaw := MeshInstance3D.new()
 	jaw.mesh = GHOST_MODELS.build_pontianak_jaw()
 	jaw.material_override = mat_skin
+	jaw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_jaw_pivot.add_child(jaw)
 
 	var mat_sclera := StandardMaterial3D.new()
@@ -2599,6 +2761,7 @@ void fragment() {
 		sock_m.height = 0.056
 		sock.mesh = sock_m
 		sock.material_override = mat_socket
+		sock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sock.position = Vector3(side * 0.034, eye_y, -0.072)
 		head_group.add_child(sock)
 
@@ -2613,6 +2776,7 @@ void fragment() {
 		scl_m.height = 0.044
 		sclera.mesh = scl_m
 		sclera.material_override = mat_sclera
+		sclera.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sclera.rotation.y = deg_to_rad(90.0)
 		eye_pivot.add_child(sclera)
 
@@ -2622,6 +2786,7 @@ void fragment() {
 		iris_m.height = 0.015
 		iris.mesh = iris_m
 		iris.material_override = mat_iris
+		iris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		iris.position = Vector3(0.0, 0.0, -0.013)
 		eye_pivot.add_child(iris)
 
@@ -2631,6 +2796,7 @@ void fragment() {
 		pupil_m.height = 0.007
 		pupil.mesh = pupil_m
 		pupil.material_override = _eye_mat
+		pupil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pupil.position = Vector3(0.0, 0.0, -0.019)
 		eye_pivot.add_child(pupil)
 
@@ -2641,6 +2807,7 @@ void fragment() {
 	mr_m.height = 0.162
 	mouth_rim.mesh = mr_m
 	mouth_rim.material_override = mat_gore
+	mouth_rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mouth_rim.position = Vector3(0.0, -0.098, -0.056)
 	mouth_rim.scale = Vector3(0.84, 1.12, 0.85)
 	head_group.add_child(mouth_rim)
@@ -2652,6 +2819,7 @@ void fragment() {
 	mouth_m.height = 0.145
 	mouth.mesh = mouth_m
 	mouth.material_override = mat_socket
+	mouth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mouth.position = Vector3(0.0, -0.098, -0.065)
 	mouth.scale = Vector3(0.76, 1.10, 0.85)
 	head_group.add_child(mouth)
@@ -2661,11 +2829,13 @@ void fragment() {
 	var upper_teeth := MeshInstance3D.new()
 	upper_teeth.mesh = GHOST_MODELS.build_pontianak_teeth(true)
 	upper_teeth.material_override = mat_tooth
+	upper_teeth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	head_group.add_child(upper_teeth)
 
 	var lower_teeth := MeshInstance3D.new()
 	lower_teeth.mesh = GHOST_MODELS.build_pontianak_teeth(false)
 	lower_teeth.material_override = mat_tooth
+	lower_teeth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_jaw_pivot.add_child(lower_teeth)
 
 	# Multi-mesh layered hair: narrow scalp cap + temple locks + single batched flowing back hair veil
@@ -2675,6 +2845,7 @@ void fragment() {
 	hc_m.height = 0.26
 	hair_cap.mesh = hc_m
 	hair_cap.material_override = mat_hair_static
+	hair_cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hair_cap.position = Vector3(0.0, 0.034, 0.020)
 	hair_cap.scale = Vector3(0.73, 1.06, 0.90)
 	head_group.add_child(hair_cap)
@@ -2686,6 +2857,7 @@ void fragment() {
 		bg_m.height = 0.16
 		bang.mesh = bg_m
 		bang.material_override = mat_hair_static
+		bang.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		bang.position = Vector3(side * 0.064, 0.024, -0.032)
 		bang.scale = Vector3(0.68, 1.0, 0.85)
 		bang.rotation = Vector3(deg_to_rad(10.0), 0.0, side * deg_to_rad(-14.0))
@@ -2707,6 +2879,7 @@ void fragment() {
 	nv_m.cap_bottom = false
 	nape_veil.mesh = nv_m
 	nape_veil.material_override = mat_hair_static
+	nape_veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	nape_veil.position = Vector3(0.0, -0.15, 0.035)
 	nape_veil.scale = Vector3(1.0, 1.0, 0.65)
 	_hair_root.add_child(nape_veil)
@@ -2730,6 +2903,7 @@ void fragment() {
 		st_m.subdivide_depth = 10
 		strand.mesh = st_m
 		strand.material_override = strand_mat
+		strand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		strand.position = Vector3(side * 0.092, -strand_len * 0.5 + 0.04, 0.005)
 		strand.rotation = Vector3(0.0, side * 0.55, 0.0)
 		head_group.add_child(strand)

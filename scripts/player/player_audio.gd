@@ -1,20 +1,36 @@
 extends RefCounted
 
 ## Manages player 3D SFX players, AudioBank drop-in loading, bus routing
-## (SFX / Voice), and 5-surface footstep detection (tile, wood, concrete,
-## gravel, grass).
+## (SFX / Voice), and 8-surface footstep detection (tile, wood, stairs,
+## concrete, gravel, grass, dirt, metal).
 
 const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 const SURFACE_VOLUME_DB := {
 	"tile": 2.0,
 	"wood": 2.5,
+	"stairs": 2.8,
 	"concrete": 2.0,
 	"gravel": 2.5,
 	"grass": 1.5,
+	"dirt": 1.8,
+	"metal": 2.5,
+}
+
+const SURFACE_VARIANT_COUNT := {
+	"tile": 5,
+	"wood": 5,
+	"stairs": 5,
+	"concrete": 4,
+	"gravel": 5,
+	"grass": 6,
+	"dirt": 5,
+	"metal": 5,
 }
 
 var p: CharacterBody3D = null
+var _last_step_variant: int = -1
+var _last_step_surface: String = ""
 
 
 func _init(p_player: CharacterBody3D) -> void:
@@ -26,13 +42,14 @@ func cleanup() -> void:
 
 
 static func detect_surface(pos: Vector3) -> String:
-	# Attic floor, raised animal barn & ramp, attic wooden stairs
+	# Attic floor & raised animal barn
 	if pos.y >= 4.4:
 		return "wood"
 	if pos.x >= 34.0 and pos.x <= 50.0 and pos.z >= 25.5 and pos.z <= 33.5 and pos.y >= 0.4:
 		return "wood"
+	# Attic wooden stairs
 	if pos.x >= 24.5 and pos.x <= 31.0 and pos.z >= 6.0 and pos.z <= 9.5 and pos.y > 0.35:
-		return "wood"
+		return "stairs"
 	# Cellar, underground tunnel, roofed garage, garage back shack
 	if pos.y < -0.6:
 		return "concrete"
@@ -44,6 +61,9 @@ static func detect_surface(pos: Vector3) -> String:
 	# Driveway gravel path & main asphalt road
 	if (pos.z <= -25.5 and absf(pos.x - 16.0) <= 3.6) or pos.z <= -121.5:
 		return "gravel"
+	# Barn-yard dirt ground
+	if pos.x >= 32.0 and pos.z >= 21.0 and pos.y < 0.4:
+		return "dirt"
 	return "grass"
 
 
@@ -96,11 +116,16 @@ func play_footstep_sfx() -> void:
 	if p == null or not p.footstep_player_3d:
 		return
 	var surface := detect_surface(p.global_position)
-	var variant := 1 if (int(p.step_counter) % 2 == 0) else 2
+	var count: int = int(SURFACE_VARIANT_COUNT.get(surface, 2))
+	var variant: int = randi_range(1, maxi(1, count))
+	if count > 1 and surface == _last_step_surface and variant == _last_step_variant:
+		variant = (variant % count) + 1
+	_last_step_surface = surface
+	_last_step_variant = variant
 	p.step_counter += 1
 	var stream: AudioStream = AUDIO_BANK.load_sound("sfx_footstep_%s_%d" % [surface, variant], false)
 	if stream == null:
-		stream = AUDIO_BANK.load_sound("sfx_footstep_wood_%d" % variant, false)
+		stream = AUDIO_BANK.load_sound("sfx_footstep_wood_1", false)
 	if stream == null:
 		return
 	p.footstep_player_3d.stream = stream
@@ -123,5 +148,5 @@ func play_crouch_sfx() -> void:
 
 func play_crank_sfx() -> void:
 	if p != null and p.crank_player_3d and p.crank_player_3d.stream:
-		p.crank_player_3d.pitch_scale = randf_range(0.95, 1.05)
+		p.crank_player_3d.pitch_scale = randf_range(1.10, 1.24)
 		p.crank_player_3d.play()

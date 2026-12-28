@@ -1056,7 +1056,7 @@ func _process(delta: float) -> void:
 		if bool(prof.get("has_secondary", false)) and not is_hiding_now:
 			_fl_hold_triggered = true
 			_fl_suppress_next_pressed = true
-			if player_ref != null and bool(player_ref.get("has_flashlight")) and int(player_ref.get("active_slot")) != 0 and player_ref.has_method("select_slot"):
+			if f_mode == "lantern" and player_ref != null and bool(player_ref.get("has_flashlight")) and int(player_ref.get("active_slot")) != 0 and player_ref.has_method("select_slot"):
 				player_ref.select_slot(0)
 			crank_pressed.emit()
 			if str(prof.get("secondary_mode", "none")) == "hold" or f_mode == "lantern":

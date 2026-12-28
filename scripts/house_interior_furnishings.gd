@@ -70,8 +70,15 @@ func _make_mat(col: Color, rough: float, metal: float = 0.0) -> StandardMaterial
 
 
 func build(main_node: Node3D) -> void:
+	var saved_transforms: Dictionary = {}
 	var old := main_node.get_node_or_null("InteriorMazeFurnishings")
 	if old:
+		for grp in old.get_children():
+			if not (grp is Node3D):
+				continue
+			for prop in grp.get_children():
+				if prop is Node3D:
+					saved_transforms["%s/%s" % [grp.name, prop.name]] = (prop as Node3D).transform
 		main_node.remove_child(old)
 		old.queue_free()
 
@@ -157,6 +164,16 @@ func build(main_node: Node3D) -> void:
 	_build_ceiling_fan(ov, "Rm12_Fan", Vector2(13.5, 19.0), 3.70)
 	_build_ceiling_fan(ov, "Rm15_Fan", Vector2(26.5, 19.4), 3.70)
 
+	if not saved_transforms.is_empty():
+		for grp in root.get_children():
+			if not (grp is Node3D):
+				continue
+			for prop in grp.get_children():
+				if prop is Node3D:
+					var key := "%s/%s" % [grp.name, prop.name]
+					if saved_transforms.has(key):
+						(prop as Node3D).transform = saved_transforms[key] as Transform3D
+
 	if Engine.is_editor_hint() and main_node.get_tree():
 		var scene_root: Node = main_node.get_tree().edited_scene_root
 		if scene_root:
@@ -171,10 +188,24 @@ func _make_group(parent: Node3D, g_name: String) -> Node3D:
 
 
 func _assign_owner_recursive(node: Node, scene_root: Node) -> void:
+	if node is CollisionShape3D or node is Area3D or node is AudioStreamPlayer3D:
+		return
 	if node != scene_root:
 		node.owner = scene_root
 	for ch in node.get_children():
 		_assign_owner_recursive(ch, scene_root)
+
+
+func _add_container_or_editor_proxy(body: Node3D, node_name: String, cfg: Dictionary) -> void:
+	if Engine.is_editor_hint():
+		var mat: Material = mat_glass_frosted if bool(cfg.get("glass_doors", false)) else (cfg.get("wood_mat", mat_wood_warm) as Material)
+		var proxy := _add_box(body, cfg["bay_size"] as Vector3, mat, cfg["bay_center"] as Vector3)
+		proxy.name = node_name + "_EditorProxy"
+		return
+	var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
+	sc.name = node_name
+	body.add_child(sc)
+	sc.setup_container(cfg)
 
 
 func _make_static_prop(parent: Node3D, p_name: String, pos: Vector3, rot_deg: float, col_size: Vector3, col_center: Vector3) -> StaticBody3D:
@@ -184,6 +215,7 @@ func _make_static_prop(parent: Node3D, p_name: String, pos: Vector3, rot_deg: fl
 	body.rotation_degrees.y = rot_deg
 	body.collision_layer = 1
 	body.collision_mask = 0
+	body.set_meta("_edit_group_", true)
 	parent.add_child(body)
 
 	if col_size.x > 0.0 and col_size.y > 0.0 and col_size.z > 0.0:
@@ -328,10 +360,7 @@ func _build_display_cabinet(parent: Node3D, p_name: String, pos: Vector3, width:
 
 	if not container_id.is_empty():
 		# 1. Upper Glass Vitrine (2 individually-openable glass doors)
-		var sc_up := SEARCHABLE_CONTAINER_SCRIPT.new()
-		sc_up.name = "SearchableContainer"
-		body.add_child(sc_up)
-		sc_up.setup_container({
+		_add_container_or_editor_proxy(body, "SearchableContainer", {
 			"id": container_id,
 			"label": container_label,
 			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
@@ -348,10 +377,7 @@ func _build_display_cabinet(parent: Node3D, p_name: String, pos: Vector3, width:
 		# 2. Lower Left & Right Openable Drawers (y = 0.50 .. 0.78)
 		var dw_each := (open_w - div_w) * 0.5 - 0.008
 		var d_center_off := div_w * 0.5 + dw_each * 0.5 + 0.002
-		var sc_dl := SEARCHABLE_CONTAINER_SCRIPT.new()
-		sc_dl.name = "SearchableContainer_DrawerL"
-		body.add_child(sc_dl)
-		sc_dl.setup_container({
+		_add_container_or_editor_proxy(body, "SearchableContainer_DrawerL", {
 			"id": container_id + "_drawer_l",
 			"label": "%s Left Drawer" % container_label,
 			"kind": SearchableContainer.ContainerKind.DRAWER,
@@ -364,10 +390,7 @@ func _build_display_cabinet(parent: Node3D, p_name: String, pos: Vector3, width:
 			"trim_mat": mat_teak_dark,
 		})
 
-		var sc_dr := SEARCHABLE_CONTAINER_SCRIPT.new()
-		sc_dr.name = "SearchableContainer_DrawerR"
-		body.add_child(sc_dr)
-		sc_dr.setup_container({
+		_add_container_or_editor_proxy(body, "SearchableContainer_DrawerR", {
 			"id": container_id + "_drawer_r",
 			"label": "%s Right Drawer" % container_label,
 			"kind": SearchableContainer.ContainerKind.DRAWER,
@@ -381,10 +404,7 @@ func _build_display_cabinet(parent: Node3D, p_name: String, pos: Vector3, width:
 		})
 
 		# 3. Lower Sideboard Double Cabinet (y = 0.05 .. 0.47, 2 individually-openable wooden doors)
-		var sc_low := SEARCHABLE_CONTAINER_SCRIPT.new()
-		sc_low.name = "SearchableContainer_Lower"
-		body.add_child(sc_low)
-		sc_low.setup_container({
+		_add_container_or_editor_proxy(body, "SearchableContainer_Lower", {
 			"id": container_id + "_low",
 			"label": "%s Lower" % container_label,
 			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
@@ -524,10 +544,8 @@ func _build_console_or_dresser(parent: Node3D, p_name: String, pos: Vector3, wid
 		var side_labels: Array = ["Left", "Right"] if drawer_count == 2 else ["Left", "Center", "Right"]
 		for di: int in range(drawer_count):
 			var d_cx := -total_bank_w * 0.5 + drawer_w * 0.5 + float(di) * (drawer_w + div_t)
-			var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
-			sc.name = "SearchableContainer" if di == 0 else ("SearchableContainer_D%d" % di)
-			body.add_child(sc)
-			sc.setup_container({
+			var d_name := "SearchableContainer" if di == 0 else ("SearchableContainer_D%d" % di)
+			_add_container_or_editor_proxy(body, d_name, {
 				"id": container_id + str(suffixes[di]),
 				"label": "%s %s" % [str(side_labels[di]), container_label],
 				"kind": SearchableContainer.ContainerKind.DRAWER,
@@ -589,10 +607,7 @@ func _build_kitchen_island(parent: Node3D, p_name: String, pos: Vector3, width: 
 		_add_cyl(body, 0.16, 0.18, 0.025, mat_iron_dark, Vector3(sx, 0.015, sz_off))
 
 	if not container_id.is_empty():
-		var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
-		sc.name = "SearchableContainer"
-		body.add_child(sc)
-		sc.setup_container({
+		_add_container_or_editor_proxy(body, "SearchableContainer", {
 			"id": container_id,
 			"label": container_label,
 			"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
@@ -647,6 +662,7 @@ func _build_ceiling_fan(parent: Node3D, p_name: String, pos_xz: Vector2, drop_y:
 	var fan := Node3D.new()
 	fan.name = p_name
 	fan.position = Vector3(pos_xz.x, CEIL_Y, pos_xz.y)
+	fan.set_meta("_edit_group_", true)
 	parent.add_child(fan)
 
 	var rod_h := maxf(0.25, CEIL_Y - drop_y)
@@ -664,6 +680,7 @@ func _build_dining_pendant(parent: Node3D, p_name: String, pos_xz: Vector2, drop
 	var pend := Node3D.new()
 	pend.name = p_name
 	pend.position = Vector3(pos_xz.x, CEIL_Y, pos_xz.y)
+	pend.set_meta("_edit_group_", true)
 	parent.add_child(pend)
 
 	var rod_h := maxf(0.4, CEIL_Y - drop_y)

@@ -59,7 +59,7 @@ const INDOOR_SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(23.0, 0.2, -5.5),   # Room 7 Guest Living
 	Vector3(31.5, 0.2, -6.5),   # Room 8 Guest Living
 	Vector3(33.3, 0.2, -11.8),  # Room 9 Guest Bay
-	Vector3(24.5, 0.2, 2.0),    # Room 10 Dining Hall
+	Vector3(22.0, 0.2, 5.5),    # Room 10 Dining Hall
 	Vector3(13.0, 0.2, 18.5),   # Room 12 Bedroom
 	Vector3(25.0, 0.2, 17.0),   # Room 15 Bedroom
 	Vector3(34.5, 0.2, 18.0),   # Room 16 Kitchen
@@ -84,7 +84,7 @@ const SPAWN_SPOTS: Array[Vector3] = [
 	Vector3(23.0, 0.2, -5.5),
 	Vector3(31.5, 0.2, -6.5),
 	Vector3(33.3, 0.2, -11.8),
-	Vector3(24.5, 0.2, 2.0),
+	Vector3(22.0, 0.2, 5.5),
 	Vector3(13.0, 0.2, 18.5),
 	Vector3(25.0, 0.2, 17.0),
 	Vector3(34.5, 0.2, 18.0),

@@ -25,3 +25,6 @@ scratch/
 # System files
 .DS_Store
 Thumbs.db
+
+# Local raw asset import staging packs
+assets/import/

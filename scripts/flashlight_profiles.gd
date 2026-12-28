@@ -43,7 +43,7 @@ const PROFILES := {
 		"lobby_desc": "Long 18m beam. Hold special action for High-Beam Overdrive that can briefly flinch the Pontianak. Refill with spare batteries.",
 	},
 	"crank": {
-		"display_name": "Hand-Crank",
+		"display_name": "Pull-Cord Dynamo",
 		"color": Color(1.0, 0.95, 0.82),
 		"beam_color": Color(1.0, 0.96, 0.88, 0.05),
 		"lens_color": Color(1.0, 0.95, 0.85, 0.75),
@@ -56,8 +56,8 @@ const PROFILES := {
 		"drains": true,
 		"has_secondary": true,
 		"secondary_mode": "hold",
-		"mobile_label": "CRANK",
-		"lobby_desc": "Hold special action to wind infinite power and stabilize against haunt flicker. Makes loud cranking noise.",
+		"mobile_label": "PULL",
+		"lobby_desc": "Chest-mounted dynamo torch. Hold special action to yank the ripcord for infinite power and steady haunt flicker. Makes loud pull-cord noise.",
 	},
 	"lantern": {
 		"display_name": "Lantern",
@@ -149,26 +149,26 @@ static func get_tooltip_info(mode: String, is_touch: bool) -> Dictionary:
 		"battery":
 			return {
 				"title": "BATTERY FLASHLIGHT",
-				"desc": "%s to toggle a focused 18m beam.\n%s for High-Beam Overdrive (can briefly flinch the Pontianak). Refill with spare batteries." % [light_action, hold_sec],
+				"desc": "%s to toggle your shoulder-mounted 18m beam (works while carrying items).\n%s for High-Beam Overdrive (can briefly flinch the Pontianak). Refill with spare batteries." % [light_action, hold_sec],
 			}
 		"crank":
 			return {
-				"title": "HAND-CRANK DYNAMO",
-				"desc": "%s to toggle light.\n%s to wind and recharge (makes loud noise, steadies haunt flicker)." % [light_action, hold_sec],
+				"title": "PULL-CORD DYNAMO",
+				"desc": "%s to toggle your chest-mounted torch (works while carrying items).\n%s to yank the ripcord and recharge (makes loud noise, steadies haunt flicker)." % [light_action, hold_sec],
 			}
 		"lantern":
 			var lantern_sec := "Hold LIGHT to aim placement (keep holding to quick-place, or tap LIGHT to confirm)." if is_touch else "Right-Click to aim placement (hold to quick-place, or click to confirm)."
 			return {
 				"title": "KEROSENE LANTERN",
-				"desc": "%s for a 360 degree sanity ward with infinite fuel.\n%s" % [light_action, lantern_sec],
+				"desc": "%s for a handheld 360 degree sanity ward with infinite fuel (set it down to free your hands).\n%s" % [light_action, lantern_sec],
 			}
 		"uv":
 			return {
 				"title": "UV BLACKLIGHT",
-				"desc": "%s to shine ultraviolet light and reveal hidden trails and item residue.\n%s for a wide UV sweep pulse. Resists Pocong gaze pull." % [light_action, tap_sec],
+				"desc": "%s to shine your shoulder-mounted UV beam and reveal hidden trails and item residue.\n%s for a wide UV sweep pulse (works while carrying items). Resists Pocong gaze pull." % [light_action, tap_sec],
 			}
 		_:
 			return {
 				"title": "STANDARD TORCH",
-				"desc": "%s to toggle your beam.\nUnlimited power, switch off when hiding." % light_action,
+				"desc": "%s to toggle your shoulder-mounted beam (works even while carrying items).\nUnlimited power, switch off when hiding." % light_action,
 			}

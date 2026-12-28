@@ -2808,7 +2808,6 @@ shape = SubResource("BoxShape3D_lwjd4")
 
 [node name="Exterior_RoofedGarage" type="Node3D" parent="." unique_id=692968939]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0, 0)
-metadata/_edit_group_ = true
 
 [node name="@MeshInstance3D@331" type="MeshInstance3D" parent="Exterior_RoofedGarage" unique_id=731236751]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.43, 0.005, -9.75)

@@ -138,6 +138,8 @@ var _battery_pack_entries: Array = []
 var _safe_code: String = ""
 var _safe_clue_indices: Array = []
 var _placed_lanterns: Dictionary = {}  # lantern_id -> Node3D
+var _managed_static_omnis: Array[Dictionary] = []
+var _static_omni_cull_accum: float = 0.0
 var _escaped_peers: Dictionary = {}
 var _extraction_active: bool = false
 var _extraction_remaining: float = 0.0
@@ -165,6 +167,9 @@ func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
 
+	if OS.has_feature("mobile"):
+		Engine.max_physics_steps_per_frame = 2
+
 	randomize()
 	_shuffled_cell_indices = [0, 1, 2, 3]
 	_shuffled_cell_indices.shuffle()
@@ -180,6 +185,8 @@ func _ready() -> void:
 	if multiplayer_spawner:
 		multiplayer_spawner.spawn_function = Callable(self, "_custom_spawn_player")
 	_start_intro_cutscene()
+	_collect_managed_static_omnis()
+	_update_static_omni_culling(true)
 
 	var net := get_node_or_null("/root/NetworkManager")
 	var is_singleplayer_game: bool = (net == null) or net.is_singleplayer or (net.host_settings.get("max_players", 4) == 1 and net.players.size() <= 1 and not net.is_webrtc_mode)
@@ -276,6 +283,8 @@ func _exit_tree() -> void:
 	_is_exiting_scene = true
 	if Engine.is_editor_hint():
 		return
+	if OS.has_feature("mobile"):
+		Engine.max_physics_steps_per_frame = 8
 	if players_container and is_instance_valid(players_container):
 		if players_container.child_entered_tree.is_connected(_on_player_node_added):
 			players_container.child_entered_tree.disconnect(_on_player_node_added)
@@ -476,6 +485,7 @@ func _on_intro_cutscene_finished() -> void:
 	if not found_local:
 		_show_waiting_for_host_camera()
 	_setup_enemy_reveal_rule()
+	_update_static_omni_culling(true)
 
 
 func _show_waiting_for_host_camera() -> void:
@@ -549,7 +559,16 @@ func reveal_enemy(reason: String = "trigger") -> void:
 		pontianak_node.set_active(true)
 	if pocong_node and pocong_node.has_method("set_active"):
 		pocong_node.set_active(true)
+	set_house_decay_state(1)
 	enemy_revealed_changed.emit(true, reason)
+
+
+func set_house_decay_state(state: int, force_reset: bool = false) -> void:
+	var dressing := get_node_or_null("PsxWorldDressing")
+	if dressing and dressing.has_method("set_decay_state"):
+		var cur_state: int = int(dressing.get("current_decay_state"))
+		var target_state: int = state if force_reset else maxi(cur_state, state)
+		dressing.call("set_decay_state", target_state)
 
 
 func _spawn_enemies() -> void:
@@ -822,6 +841,10 @@ func _spawn_cell_flashlight_local(cell_idx: int, mode: String, owner_id: int) ->
 	pickup.position = CELLAR_PICKUP_POINTS[cell_idx % CELLAR_PICKUP_POINTS.size()]
 	cellar_node.add_child(pickup)
 	pickup.setup(mode, owner_id)
+	var glint := pickup.get_node_or_null("PickupGlint") as OmniLight3D
+	if glint:
+		register_managed_static_omni(glint, "cellar")
+		_update_static_omni_culling(true)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1494,6 +1517,7 @@ func _rpc_start_next_day(next_day: int, max_days: int = 3, cell_map: Dictionary 
 			old_l.queue_free()
 	_placed_lanterns.clear()
 	_close_doors_for_new_day(self)
+	_update_static_omni_culling(true)
 	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	if is_offline or multiplayer.is_server():
 		_spawn_sanity_pills()
@@ -1582,8 +1606,219 @@ func _is_mobile_ui() -> bool:
 	return OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 
 
+func _collect_managed_static_omnis() -> void:
+	_managed_static_omnis.clear()
+	var stack: Array[Node] = [self]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur != self:
+			if cur.name in ["Players", "IntroCutscene"] or cur.is_in_group("placed_lantern"):
+				continue
+			if cur is OmniLight3D:
+				if cur.name in ["LanternLight", "PlacedLanternLight"]:
+					continue
+				register_managed_static_omni(cur as OmniLight3D)
+		for ch in cur.get_children():
+			stack.append(ch)
+
+
+func register_managed_static_omni(lt: OmniLight3D, zone_override: String = "") -> void:
+	if lt == null or not is_instance_valid(lt):
+		return
+	if lt.name in ["LanternLight", "PlacedLanternLight"]:
+		return
+	for entry in _managed_static_omnis:
+		var existing: Variant = entry.get("node")
+		if is_instance_valid(existing) and existing == lt:
+			return
+	var path_str: String = str(get_path_to(lt)) if is_ancestor_of(lt) else str(lt.name)
+	var zone: String = zone_override
+	if zone.is_empty():
+		var y: float = lt.global_position.y
+		if "UndergroundTunnel" in path_str or y < -2.2:
+			zone = "tunnel"
+		elif "BasementCellar" in path_str or lt.name == "PickupGlint":
+			zone = "cellar"
+		elif "AtticBulb" in path_str or y > 5.2:
+			zone = "attic"
+		elif "HouseLights" in path_str or "TableLamp" in path_str or "StorRoomLight" in path_str:
+			zone = "main_indoor"
+		else:
+			zone = "main"
+	var priority_penalty: float = 0.0
+	if "TableLamp" in path_str or "StorRoomLight" in path_str or "BarnUndercroftLight" in path_str or lt.name == "PickupGlint":
+		priority_penalty = 6.0
+	_managed_static_omnis.append({
+		"node": lt,
+		"zone": zone,
+		"base_energy": lt.light_energy,
+		"desired": false,
+		"priority_penalty": priority_penalty,
+	})
+
+
+func _count_active_dynamic_omnis() -> int:
+	var count: int = 0
+	if is_inside_tree():
+		for p in get_tree().get_nodes_in_group("players"):
+			if not is_instance_valid(p) or p.is_queued_for_deletion():
+				continue
+			var raw_ll: Variant = p.get("lantern_light")
+			if is_instance_valid(raw_ll) and raw_ll is OmniLight3D:
+				var ll := raw_ll as OmniLight3D
+				if ll.is_visible_in_tree() and ll.light_energy > 0.001:
+					count += 1
+	for ln in _placed_lanterns.values():
+		if not is_instance_valid(ln) or ln.is_queued_for_deletion():
+			continue
+		var pl_light := (ln as Node).get_node_or_null("PlacedLanternLight") as OmniLight3D
+		if pl_light and is_instance_valid(pl_light) and pl_light.is_visible_in_tree() and pl_light.light_energy > 0.001:
+			count += 1
+	return count
+
+
+func _get_static_omni_reference_basis() -> Dictionary:
+	if is_inside_tree() and get_viewport() != null:
+		var cam := get_viewport().get_camera_3d()
+		if cam and is_instance_valid(cam):
+			return {"pos": cam.global_position, "fwd": -cam.global_basis.z}
+		for p in get_tree().get_nodes_in_group("players"):
+			if is_instance_valid(p) and p is Node3D and p.is_multiplayer_authority():
+				var pn := p as Node3D
+				return {"pos": pn.global_position + Vector3(0.0, 1.5, 0.0), "fwd": -pn.global_basis.z}
+	return {"pos": spawn_point, "fwd": Vector3.ZERO}
+
+
+func _update_static_omni_culling(force: bool = false) -> void:
+	if _managed_static_omnis.is_empty():
+		return
+	var basis_info := _get_static_omni_reference_basis()
+	var cam_pos: Vector3 = basis_info["pos"]
+	var cam_fwd: Vector3 = basis_info["fwd"]
+	var has_fwd: bool = cam_fwd.length_squared() > 0.01
+	var active_dynamic: int = _count_active_dynamic_omnis()
+	var static_budget: int = clampi(8 - active_dynamic, 4, 7)
+
+	var valid_entries: Array[Dictionary] = []
+	var candidates: Array[Dictionary] = []
+	for entry in _managed_static_omnis:
+		var raw_lt: Variant = entry.get("node")
+		if not is_instance_valid(raw_lt) or not (raw_lt is OmniLight3D):
+			continue
+		var lt := raw_lt as OmniLight3D
+		if not lt.is_inside_tree() or lt.is_queued_for_deletion():
+			continue
+		valid_entries.append(entry)
+		var zone: String = str(entry.get("zone", "main"))
+		var dist: float = cam_pos.distance_to(lt.global_position)
+		if dist <= lt.omni_range + 14.0:
+			var dir_dot: float = cam_fwd.dot((lt.global_position - cam_pos) / maxf(dist, 0.001)) if has_fwd else 0.0
+			var vy: float = lt.global_position.y - cam_pos.y
+			var extra_y: float = maxf(0.0, absf(vy) - 3.0)
+			var looking_vert: bool = has_fwd and absf(cam_fwd.y) > 0.22 and (cam_fwd.y * vy) > 0.0
+			var vertical_penalty: float = extra_y * (0.5 if looking_vert else 2.8)
+			var tunnel_penalty: float = 8.0 if (zone == "tunnel" and cam_pos.y > -1.0) else 0.0
+			var score: float = dist + float(entry.get("priority_penalty", 0.0)) + tunnel_penalty + vertical_penalty - 5.0 * clampf(dir_dot, -0.5, 1.0) - (1.5 if bool(entry.get("desired", false)) else 0.0)
+			candidates.append({"node": lt, "score": score})
+
+	_managed_static_omnis = valid_entries
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["score"]) < float(b["score"])
+	)
+
+	var enabled_map: Dictionary = {}
+	var limit: int = mini(static_budget, candidates.size())
+	for i in range(limit):
+		var lt_on := candidates[i]["node"] as OmniLight3D
+		enabled_map[lt_on.get_instance_id()] = true
+
+	for entry in _managed_static_omnis:
+		var raw_lt2: Variant = entry.get("node")
+		if not is_instance_valid(raw_lt2) or not (raw_lt2 is OmniLight3D):
+			continue
+		var lt := raw_lt2 as OmniLight3D
+		var desired: bool = enabled_map.has(lt.get_instance_id())
+		entry["desired"] = desired
+		if force:
+			lt.visible = desired
+			lt.light_energy = float(entry.get("base_energy", lt.light_energy))
+
+
+func _step_static_omni_fades(delta: float) -> void:
+	if _managed_static_omnis.is_empty():
+		return
+	var active_dynamic: int = _count_active_dynamic_omnis()
+	var static_budget: int = clampi(8 - active_dynamic, 4, 7)
+
+	# 1. Ramp non-desired visible lights down, and count currently visible static lights
+	var cur_vis: int = 0
+	var non_desired_vis: Array[Dictionary] = []
+	for entry in _managed_static_omnis:
+		var raw_lt: Variant = entry.get("node")
+		if not is_instance_valid(raw_lt) or not (raw_lt is OmniLight3D):
+			continue
+		var lt := raw_lt as OmniLight3D
+		if not lt.visible:
+			continue
+		var base_e: float = float(entry.get("base_energy", lt.light_energy))
+		if not bool(entry.get("desired", false)):
+			lt.light_energy = move_toward(lt.light_energy, 0.0, base_e * 3.5 * delta)
+			if lt.light_energy <= 0.01:
+				lt.visible = false
+				lt.light_energy = base_e
+				continue
+			non_desired_vis.append(entry)
+		cur_vis += 1
+
+	# Sort non-desired visible lights dimmest-first so slot eviction minimizes popping
+	non_desired_vis.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var la := a["node"] as OmniLight3D
+		var lb := b["node"] as OmniLight3D
+		return la.light_energy < lb.light_energy
+	)
+
+	# 2. Hard-enforce budget if active dynamic lanterns increased
+	while cur_vis > static_budget and not non_desired_vis.is_empty():
+		var evict: Dictionary = non_desired_vis.pop_front()
+		var lt_e := evict["node"] as OmniLight3D
+		lt_e.visible = false
+		lt_e.light_energy = float(evict.get("base_energy", lt_e.light_energy))
+		cur_vis -= 1
+
+	# 3. Turn on desired lights within budget (evicting dimmest non-desired first if needed) and fade up
+	for entry in _managed_static_omnis:
+		var raw_lt: Variant = entry.get("node")
+		if not is_instance_valid(raw_lt) or not (raw_lt is OmniLight3D):
+			continue
+		var lt := raw_lt as OmniLight3D
+		if not bool(entry.get("desired", false)):
+			continue
+		var base_e: float = float(entry.get("base_energy", lt.light_energy))
+		if not lt.visible:
+			if cur_vis >= static_budget:
+				if non_desired_vis.is_empty():
+					continue
+				var evict2: Dictionary = non_desired_vis.pop_front()
+				var lt_e2 := evict2["node"] as OmniLight3D
+				lt_e2.visible = false
+				lt_e2.light_energy = float(evict2.get("base_energy", lt_e2.light_energy))
+				cur_vis -= 1
+			lt.light_energy = 0.0
+			lt.visible = true
+			cur_vis += 1
+		if lt.light_energy < base_e:
+			lt.light_energy = move_toward(lt.light_energy, base_e, base_e * 3.5 * delta)
+
+
 func _process(delta: float) -> void:
-	if Engine.is_editor_hint() or _is_exiting_scene or _match_ended or _day_transition_active or intro_active:
+	if Engine.is_editor_hint() or _is_exiting_scene:
+		return
+	_static_omni_cull_accum += delta
+	if _static_omni_cull_accum >= 0.15:
+		_static_omni_cull_accum = 0.0
+		_update_static_omni_culling(false)
+	_step_static_omni_fades(delta)
+	if _match_ended or _day_transition_active or intro_active:
 		return
 	_match_elapsed_sec += delta
 

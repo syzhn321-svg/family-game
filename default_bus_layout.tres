@@ -26,6 +26,14 @@ cutoff_hz = 20500.0
 resource_name = "LowPassFilter"
 cutoff_hz = 20500.0
 
+[sub_resource type="AudioEffectCompressor" id="AudioEffectCompressor_music"]
+resource_name = "Compressor"
+threshold = -14.0
+ratio = 2.2
+gain = 2.5
+attack_us = 20000.0
+release_ms = 220.0
+
 [resource]
 bus/1/name = &"Ambience"
 bus/1/solo = false
@@ -67,3 +75,5 @@ bus/5/mute = false
 bus/5/bypass_fx = false
 bus/5/volume_db = 0.0
 bus/5/send = &"Master"
+bus/5/effect/0/effect = SubResource("AudioEffectCompressor_music")
+bus/5/effect/0/enabled = true

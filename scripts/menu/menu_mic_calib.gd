@@ -4,6 +4,7 @@ extends RefCounted
 ## auto noise-floor calibration, and threshold/sensitivity adjustments.
 
 const VOIP_TRANSMITTER_SCRIPT := preload("res://scripts/voip_transmitter.gd")
+const MENU_THEME := preload("res://scripts/menu/menu_theme.gd")
 
 var m: Control = null
 
@@ -79,7 +80,7 @@ func open_mic_calibration_screen(is_startup: bool = false) -> void:
 	is_auto_calibrating = false
 	if m.calib_auto_status:
 		m.calib_auto_status.text = "Stay quiet and click to sample and filter ambient room noise."
-		m.calib_auto_status.add_theme_color_override("font_color", Color(0.68, 0.68, 0.68, 0.92))
+		m.calib_auto_status.add_theme_color_override("font_color", MENU_THEME.BONE_SOFT)
 	if m.calib_auto_button:
 		m.calib_auto_button.disabled = false
 		m.calib_auto_button.text = "Auto-Detect Background Noise"
@@ -156,7 +157,7 @@ func process_mic_calibration(delta: float) -> void:
 		var remaining: float = maxf(0.0, 1.8 - auto_calib_timer)
 		if m.calib_auto_status:
 			m.calib_auto_status.text = "Sampling RNNoise floor... stay quiet (%.1fs)" % remaining
-			m.calib_auto_status.add_theme_color_override("font_color", Color(0.84, 0.84, 0.84, 1.0))
+			m.calib_auto_status.add_theme_color_override("font_color", MENU_THEME.BONE_SOFT)
 		if auto_calib_timer >= 1.8:
 			is_auto_calibrating = false
 			if m.calib_auto_button:
@@ -172,7 +173,7 @@ func process_mic_calibration(delta: float) -> void:
 			update_threshold_label(recommended_db)
 			if m.calib_auto_status:
 				m.calib_auto_status.text = "Calibrated! Gate set to %d dB (RNNoise floor: %d dB)" % [int(recommended_db), int(peak_noise_db)]
-				m.calib_auto_status.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
+				m.calib_auto_status.add_theme_color_override("font_color", MENU_THEME.AMBER)
 
 	# Discord-style meter: -60 dB to 0 dB mapped to 0% - 100%
 	var pct: float = clampf((current_db + 60.0) / 60.0 * 100.0, 0.0, 100.0)
@@ -181,11 +182,11 @@ func process_mic_calibration(delta: float) -> void:
 
 	if not style_transmitting:
 		style_transmitting = StyleBoxFlat.new()
-		style_transmitting.bg_color = Color(0.95, 0.95, 0.95, 0.96)
+		style_transmitting.bg_color = Color(MENU_THEME.AMBER.r, MENU_THEME.AMBER.g, MENU_THEME.AMBER.b, 0.95)
 		style_transmitting.set_corner_radius_all(0)
 	if not style_filtered:
 		style_filtered = StyleBoxFlat.new()
-		style_filtered.bg_color = Color(0.30, 0.30, 0.30, 0.85)
+		style_filtered.bg_color = Color(0.24, 0.22, 0.20, 0.88)
 		style_filtered.set_corner_radius_all(0)
 
 	var is_speaking: bool = (current_db >= thresh_db and speech_prob >= 0.15) or (current_db >= thresh_db + 6.0)
@@ -194,17 +195,17 @@ func process_mic_calibration(delta: float) -> void:
 			m.calib_progress_bar.add_theme_stylebox_override("fill", style_transmitting)
 		if m.calib_meter_status:
 			m.calib_meter_status.text = "Voice Active (%d dB | AI %.0f%%)" % [int(current_db), speech_prob * 100.0]
-			m.calib_meter_status.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 1.0))
+			m.calib_meter_status.add_theme_color_override("font_color", MENU_THEME.AMBER)
 	else:
 		if m.calib_progress_bar:
 			m.calib_progress_bar.add_theme_stylebox_override("fill", style_filtered)
 		if m.calib_meter_status:
 			if current_db <= -55.0:
 				m.calib_meter_status.text = "Silent (RNNoise Gate Closed)"
-				m.calib_meter_status.add_theme_color_override("font_color", Color(0.56, 0.56, 0.56, 0.92))
+				m.calib_meter_status.add_theme_color_override("font_color", MENU_THEME.BONE_MUTED)
 			else:
 				m.calib_meter_status.text = "Noise Suppressed (%d dB)" % int(current_db)
-				m.calib_meter_status.add_theme_color_override("font_color", Color(0.76, 0.76, 0.76, 0.96))
+				m.calib_meter_status.add_theme_color_override("font_color", MENU_THEME.BONE_SOFT)
 
 
 func update_threshold_label(val: float) -> void:

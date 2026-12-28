@@ -81,12 +81,16 @@ const MENU_OPTIONS_SCRIPT := preload("res://scripts/menu/menu_options.gd")
 const INTRO_LOGO_OVERLAY_SCRIPT := preload("res://scripts/menu/intro_logo_overlay.gd")
 const MENU_MIC_CALIB_SCRIPT := preload("res://scripts/menu/menu_mic_calib.gd")
 const MENU_UPDATER_SCRIPT := preload("res://scripts/menu/menu_updater.gd")
+const MENU_HOME_VIEW_SCRIPT := preload("res://scripts/menu/menu_home_view.gd")
+const MENU_THEME := preload("res://scripts/menu/menu_theme.gd")
 
 var _customize_ctrl = null
 var _lobby_ctrl = null
 var _options_ctrl = null
 var _mic_calib_ctrl = null
 var _updater_ctrl = null
+var _home_view = null
+var _subpanel_frame: Panel = null
 
 # Lobby UI nodes
 @onready var lobby_title: Label = $CenterContainer/VBoxContainer/LobbyPanel/LobbyHeader/LobbyTitle
@@ -200,229 +204,211 @@ func _updater():
 	return _updater_ctrl
 
 
+func _home():
+	if _home_view == null:
+		_home_view = MENU_HOME_VIEW_SCRIPT.new(self)
+	return _home_view
+
+
 func _make_horror_box(bg: Color, border: Color, border_w: int = 1, pad_h: int = 14, pad_v: int = 8) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(0)
-	sb.content_margin_left = pad_h
-	sb.content_margin_right = pad_h
-	sb.content_margin_top = pad_v
-	sb.content_margin_bottom = pad_v
-	return sb
+	return MENU_THEME.make_box(bg, border, border_w, pad_h, pad_v)
 
 
 func _style_bw_inverted_button(btn: Button, inverted: bool = false, pad_h: int = 14, pad_v: int = 8) -> void:
-	if not btn or not is_instance_valid(btn):
+	MENU_THEME.style_button(btn, "inverted" if inverted else "secondary", pad_h, pad_v)
+
+
+func _ensure_subpanel_frame() -> void:
+	if _subpanel_frame != null and is_instance_valid(_subpanel_frame):
 		return
-	var focus_empty := StyleBoxEmpty.new()
-	if inverted:
-		var sb_n := _make_horror_box(Color(0.94, 0.94, 0.94, 0.98), Color(1.0, 1.0, 1.0, 1.0), 1, pad_h, pad_v)
-		var sb_h := _make_horror_box(Color(1.0, 1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0, 1.0), 1, pad_h, pad_v)
-		var sb_p := _make_horror_box(Color(0.78, 0.78, 0.78, 1.0), Color(0.92, 0.92, 0.92, 1.0), 1, pad_h, pad_v)
-		btn.add_theme_stylebox_override("normal", sb_n)
-		btn.add_theme_stylebox_override("hover", sb_h)
-		btn.add_theme_stylebox_override("pressed", sb_p)
-		btn.add_theme_stylebox_override("focus", focus_empty)
-		btn.add_theme_color_override("font_color", Color(0.04, 0.04, 0.04, 1.0))
-		btn.add_theme_color_override("font_hover_color", Color(0.02, 0.02, 0.02, 1.0))
-		btn.add_theme_color_override("font_pressed_color", Color(0.02, 0.02, 0.02, 1.0))
-	else:
-		var sb_n := _make_horror_box(Color(0.04, 0.04, 0.04, 0.92), Color(1.0, 1.0, 1.0, 0.34), 1, pad_h, pad_v)
-		var sb_h := _make_horror_box(Color(0.15, 0.15, 0.15, 0.96), Color(1.0, 1.0, 1.0, 0.92), 1, pad_h, pad_v)
-		var sb_p := _make_horror_box(Color(0.94, 0.94, 0.94, 0.98), Color(1.0, 1.0, 1.0, 1.0), 1, pad_h, pad_v)
-		btn.add_theme_stylebox_override("normal", sb_n)
-		btn.add_theme_stylebox_override("hover", sb_h)
-		btn.add_theme_stylebox_override("pressed", sb_p)
-		btn.add_theme_stylebox_override("focus", focus_empty)
-		btn.add_theme_color_override("font_color", Color(0.84, 0.84, 0.84, 1.0))
-		btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
-		btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.04, 0.04, 1.0))
+	_subpanel_frame = Panel.new()
+	_subpanel_frame.name = "SubpanelFramePanel"
+	_subpanel_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_subpanel_frame.visible = false
+	var sb := MENU_THEME.make_box(
+		Color(MENU_THEME.OBSIDIAN.r, MENU_THEME.OBSIDIAN.g, MENU_THEME.OBSIDIAN.b, 0.86),
+		Color(MENU_THEME.BONE.r, MENU_THEME.BONE.g, MENU_THEME.BONE.b, 0.22),
+		1, 0, 0
+	)
+	sb.border_width_top = 2
+	sb.border_color = MENU_THEME.AMBER_TOP_LINE
+	_subpanel_frame.add_theme_stylebox_override("panel", sb)
+	add_child(_subpanel_frame)
+	if center_container != null and center_container.get_parent() == self:
+		move_child(_subpanel_frame, center_container.get_index())
+
+
+func _sync_subpanel_frame_rect() -> void:
+	if _subpanel_frame == null or not is_instance_valid(_subpanel_frame) or not _subpanel_frame.visible:
+		return
+	if vbox_container == null or not is_instance_valid(vbox_container) or not vbox_container.is_visible_in_tree():
+		return
+	var r := vbox_container.get_global_rect()
+	if r.size.x < 10.0 or r.size.y < 10.0:
+		return
+	var pad_x := 28.0
+	var pad_y := 22.0
+	var vp_sz := get_viewport_rect().size
+	var left := maxf(12.0, r.position.x - pad_x)
+	var top := maxf(12.0, r.position.y - pad_y)
+	var right := minf(vp_sz.x - 12.0, r.end.x + pad_x)
+	var bottom := minf(vp_sz.y - 12.0, r.end.y + pad_y)
+	_subpanel_frame.global_position = Vector2(left, top)
+	_subpanel_frame.size = Vector2(maxf(0.0, right - left), maxf(0.0, bottom - top))
 
 
 func _apply_horror_ui_theme() -> void:
-	var horror_theme := Theme.new()
-	var mono_font := SystemFont.new()
-	mono_font.font_names = PackedStringArray(["Consolas", "Courier New", "Monospace"])
-	mono_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-
-	var ui_font := SystemFont.new()
-	ui_font.font_names = PackedStringArray(["Segoe UI", "Arial", "Sans-Serif"])
-	horror_theme.default_font = ui_font
-
-	# Stark Black & White In-Game HUD Palette
-	var btn_normal := _make_horror_box(Color(0.04, 0.04, 0.04, 0.92), Color(0.88, 0.88, 0.88, 0.62), 1, 16, 10)
-	var btn_hover := _make_horror_box(Color(0.15, 0.15, 0.15, 0.96), Color(1.0, 1.0, 1.0, 0.95), 1, 16, 10)
-	var btn_pressed := _make_horror_box(Color(0.94, 0.94, 0.94, 0.98), Color(1.0, 1.0, 1.0, 1.0), 1, 16, 10)
-	var btn_disabled := _make_horror_box(Color(0.03, 0.03, 0.03, 0.58), Color(0.45, 0.45, 0.45, 0.28), 1, 16, 10)
-
-	horror_theme.set_stylebox("normal", "Button", btn_normal)
-	horror_theme.set_stylebox("hover", "Button", btn_hover)
-	horror_theme.set_stylebox("pressed", "Button", btn_pressed)
-	horror_theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	horror_theme.set_stylebox("disabled", "Button", btn_disabled)
-	horror_theme.set_color("font_color", "Button", Color(0.94, 0.94, 0.94, 1.0))
-	horror_theme.set_color("font_hover_color", "Button", Color(1.0, 1.0, 1.0, 1.0))
-	horror_theme.set_color("font_pressed_color", "Button", Color(0.04, 0.04, 0.04, 1.0))
-	horror_theme.set_color("font_disabled_color", "Button", Color(0.46, 0.46, 0.46, 0.72))
-
-	horror_theme.set_stylebox("normal", "OptionButton", btn_normal)
-	horror_theme.set_stylebox("hover", "OptionButton", btn_hover)
-	horror_theme.set_stylebox("pressed", "OptionButton", btn_pressed)
-	horror_theme.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
-	horror_theme.set_color("font_color", "OptionButton", Color(0.94, 0.94, 0.94, 1.0))
-	horror_theme.set_color("font_hover_color", "OptionButton", Color(1.0, 1.0, 1.0, 1.0))
-
-	var popup_bg := _make_horror_box(Color(0.03, 0.03, 0.03, 0.98), Color(0.92, 0.92, 0.92, 0.78), 1, 8, 8)
-	var popup_hover := _make_horror_box(Color(0.94, 0.94, 0.94, 0.98), Color(1.0, 1.0, 1.0, 1.0), 1, 8, 6)
-	horror_theme.set_stylebox("panel", "PopupMenu", popup_bg)
-	horror_theme.set_stylebox("hover", "PopupMenu", popup_hover)
-	horror_theme.set_color("font_color", "PopupMenu", Color(0.90, 0.90, 0.90, 1.0))
-	horror_theme.set_color("font_hover_color", "PopupMenu", Color(0.04, 0.04, 0.04, 1.0))
-
-	var input_normal := _make_horror_box(Color(0.03, 0.03, 0.03, 0.95), Color(0.80, 0.80, 0.80, 0.46), 1, 12, 8)
-	var input_focus := _make_horror_box(Color(0.06, 0.06, 0.06, 0.98), Color(1.0, 1.0, 1.0, 0.96), 1, 12, 8)
-	horror_theme.set_stylebox("normal", "LineEdit", input_normal)
-	horror_theme.set_stylebox("focus", "LineEdit", input_focus)
-	horror_theme.set_color("font_color", "LineEdit", Color(0.96, 0.96, 0.96, 1.0))
-	horror_theme.set_color("font_placeholder_color", "LineEdit", Color(0.54, 0.54, 0.54, 0.78))
-
-	var panel_bg := _make_horror_box(Color(0.03, 0.03, 0.03, 0.94), Color(1.0, 1.0, 1.0, 0.24), 1, 14, 12)
-	horror_theme.set_stylebox("panel", "PanelContainer", panel_bg)
-	horror_theme.set_color("font_color", "Label", Color(0.92, 0.92, 0.92, 1.0))
-	horror_theme.set_color("font_color", "CheckBox", Color(0.92, 0.92, 0.92, 1.0))
-
-	var sep_sb := StyleBoxLine.new()
-	sep_sb.color = Color(1.0, 1.0, 1.0, 0.30)
-	sep_sb.thickness = 1
-	horror_theme.set_stylebox("separator", "HSeparator", sep_sb)
-
-	var slider_rail := StyleBoxFlat.new()
-	slider_rail.bg_color = Color(0.18, 0.18, 0.18, 0.95)
-	slider_rail.set_corner_radius_all(0)
-	slider_rail.content_margin_top = 2
-	slider_rail.content_margin_bottom = 2
-	var slider_fill := StyleBoxFlat.new()
-	slider_fill.bg_color = Color(0.94, 0.94, 0.94, 0.96)
-	slider_fill.set_corner_radius_all(0)
-	slider_fill.content_margin_top = 2
-	slider_fill.content_margin_bottom = 2
-	horror_theme.set_stylebox("slider", "HSlider", slider_rail)
-	horror_theme.set_stylebox("grabber_area", "HSlider", slider_fill)
-	horror_theme.set_stylebox("grabber_area_highlight", "HSlider", slider_fill)
-
-	self.theme = horror_theme
-
-	# Scratchy serif horror typography for main title & session title
-	var scratch_sys := SystemFont.new()
-	scratch_sys.font_names = PackedStringArray(["Chiller", "Papyrus", "Georgia", "Serif"])
-	scratch_sys.multichannel_signed_distance_field = true
-	var scratch_font := FontVariation.new()
-	scratch_font.base_font = scratch_sys
-	scratch_font.spacing_glyph = 5
-	scratch_font.variation_embolden = 0.2
+	self.theme = MENU_THEME.build_menu_theme()
+	_ensure_subpanel_frame()
 
 	var desktop_title := get_node_or_null("CenterContainer/VBoxContainer/TitleBox/Title") as Label
 	if desktop_title:
-		desktop_title.add_theme_font_override("font", scratch_font)
-		desktop_title.add_theme_color_override("font_color", Color(0.97, 0.97, 0.97, 1.0))
-		desktop_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
-		desktop_title.add_theme_constant_override("shadow_offset_x", 2)
-		desktop_title.add_theme_constant_override("shadow_offset_y", 3)
+		MENU_THEME.style_title(desktop_title, 52, 16)
 
 	var mobile_title := get_node_or_null("MobileMainLayout/SplitHBox/LeftDossier/MobileTitleBox/MobileTitle") as Label
 	if mobile_title:
-		mobile_title.add_theme_font_override("font", scratch_font)
-		mobile_title.add_theme_color_override("font_color", Color(0.97, 0.97, 0.97, 1.0))
-		mobile_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
-		mobile_title.add_theme_constant_override("shadow_offset_x", 2)
-		mobile_title.add_theme_constant_override("shadow_offset_y", 3)
+		MENU_THEME.style_title(mobile_title, 68, 16)
 
 	if lobby_title:
-		lobby_title.add_theme_font_override("font", scratch_font)
-		lobby_title.add_theme_font_size_override("font_size", 28)
-		lobby_title.add_theme_color_override("font_color", Color(0.97, 0.97, 0.97, 1.0))
+		MENU_THEME.style_title(lobby_title, 26, 6)
 
 	if main_subtitle:
-		main_subtitle.add_theme_font_override("font", mono_font)
-		main_subtitle.add_theme_color_override("font_color", Color(0.72, 0.72, 0.72, 0.92))
+		MENU_THEME.style_desc(main_subtitle, 13)
 
 	if lobby_code_label:
-		lobby_code_label.add_theme_font_override("font", mono_font)
-		lobby_code_label.add_theme_color_override("font_color", Color(0.98, 0.98, 0.98, 1.0))
+		lobby_code_label.add_theme_font_override("font", MENU_THEME.mono_font(3))
+		lobby_code_label.add_theme_color_override("font_color", MENU_THEME.AMBER)
 
 	if lobby_settings_label:
-		lobby_settings_label.add_theme_font_override("font", mono_font)
-		lobby_settings_label.add_theme_color_override("font_color", Color(0.72, 0.72, 0.72, 0.92))
+		MENU_THEME.style_desc(lobby_settings_label, 12)
+
+	# Restyle all scene-overridden sub-panels so no stale pure-white StyleBoxes remain
+	# 1. HostSetupPanel
+	if host_setup_panel:
+		MENU_THEME.style_title(host_setup_title, 22, 8)
+		MENU_THEME.ensure_title_divider(host_setup_panel, host_setup_title, 120.0, true)
+		MENU_THEME.style_desc(host_setup_desc, 12)
+		MENU_THEME.style_card(host_setup_panel.get_node_or_null("SessionIdentityCard") as PanelContainer, false, false, 14, 12)
+		MENU_THEME.style_card(host_setup_panel.get_node_or_null("RulesCapacityCard") as PanelContainer, false, false, 14, 12)
+		MENU_THEME.style_input(lobby_name_input)
+		MENU_THEME.style_desc(host_info_label, 12)
+		MENU_THEME.style_button(start_host_button, "primary", 16, 10)
+		MENU_THEME.style_button(host_setup_panel.get_node_or_null("BackFromHostSetupButton") as Button, "secondary", 14, 8)
+
+	# 2. JoinMethodsPanel
+	if join_methods_panel:
+		var jm_title := join_methods_panel.get_node_or_null("JoinMethodsTitle") as Label
+		MENU_THEME.style_title(jm_title, 22, 8)
+		MENU_THEME.ensure_title_divider(join_methods_panel, jm_title, 110.0, true)
+		MENU_THEME.style_desc(join_methods_panel.get_node_or_null("JoinMethodsDesc") as Label, 12)
+		MENU_THEME.style_button(join_methods_panel.get_node_or_null("JoinOnlineButton") as Button, "hero", 16, 12)
+		MENU_THEME.style_button(join_methods_panel.get_node_or_null("JoinLanButton") as Button, "hero", 16, 12)
+		MENU_THEME.style_button(join_methods_panel.get_node_or_null("BackFromJoinMethodsButton") as Button, "secondary", 14, 8)
+
+	# 3. JoinRoomCodePanel
+	if join_room_code_panel:
+		var jr_title := join_room_code_panel.get_node_or_null("JoinRoomTitle") as Label
+		MENU_THEME.style_title(jr_title, 22, 8)
+		MENU_THEME.ensure_title_divider(join_room_code_panel, jr_title, 120.0, true)
+		MENU_THEME.style_desc(join_room_code_panel.get_node_or_null("RoomCodeDesc") as Label, 12)
+		MENU_THEME.style_card(join_room_code_panel.get_node_or_null("RoomCodeCard") as PanelContainer, false, false, 12, 10)
+		MENU_THEME.style_input(room_code_input, 3)
+		MENU_THEME.style_button(paste_code_button, "secondary", 12, 8)
+		MENU_THEME.style_button(join_room_code_button, "primary", 16, 10)
+		MENU_THEME.style_button(join_room_code_panel.get_node_or_null("BackFromRoomCodeButton") as Button, "secondary", 14, 8)
+
+	# 4. JoinLanPanel
+	if join_lan_panel:
+		var jl_title := join_lan_panel.get_node_or_null("JoinLanTitle") as Label
+		if jl_title:
+			jl_title.text = "LOCAL NETWORK"
+		MENU_THEME.style_title(jl_title, 22, 8)
+		MENU_THEME.ensure_title_divider(join_lan_panel, jl_title, 120.0, true)
+		MENU_THEME.style_desc(searching_label, 12)
+		MENU_THEME.style_button(refresh_lan_button, "primary", 16, 10)
+		MENU_THEME.style_button(join_lan_panel.get_node_or_null("BackFromLanButton") as Button, "secondary", 14, 8)
+
+	# 5. MultiplayerPanel & CampaignPanel
+	if multiplayer_panel:
+		var mp_title := multiplayer_panel.get_node_or_null("MultiplayerTitle") as Label
+		MENU_THEME.style_title(mp_title, 22, 8)
+		MENU_THEME.ensure_title_divider(multiplayer_panel, mp_title, 120.0, true)
+		MENU_THEME.style_desc(multiplayer_panel.get_node_or_null("MultiplayerDesc") as Label, 12)
+		MENU_THEME.style_button(multiplayer_panel.get_node_or_null("HostCoopButton") as Button, "hero", 16, 12)
+		MENU_THEME.style_button(multiplayer_panel.get_node_or_null("JoinCoopButton") as Button, "hero", 16, 12)
+		MENU_THEME.style_button(multiplayer_panel.get_node_or_null("BackFromMultiplayerButton") as Button, "secondary", 14, 8)
+
+	if campaign_panel:
+		MENU_THEME.style_card(campaign_panel.get_node_or_null("CampaignCard") as PanelContainer, false, false, 18, 16)
+		MENU_THEME.style_section_header(save_status_tag, 11)
+		MENU_THEME.style_title(chapter_title_label, 18, 4)
+		MENU_THEME.style_desc(checkpoint_location_label, 12)
+		MENU_THEME.style_button(continue_game_button, "inverted", 16, 10)
+		MENU_THEME.style_button(new_game_button, "primary", 16, 10)
+		MENU_THEME.style_button(campaign_panel.get_node_or_null("CampaignActions/BackFromCampaignButton") as Button, "secondary", 14, 8)
+		MENU_THEME.style_button(campaign_panel.get_node_or_null("NewGameConfirmBox/ConfirmButtonsRow/ConfirmNewGameButton") as Button, "danger", 14, 8)
+		MENU_THEME.style_button(campaign_panel.get_node_or_null("NewGameConfirmBox/ConfirmButtonsRow/CancelNewGameButton") as Button, "secondary", 14, 8)
+
+	# 6. MicCalibrationPanel
+	if mic_calib_panel:
+		var cal_title := mic_calib_panel.get_node_or_null("CalibHeader") as Label
+		MENU_THEME.style_title(cal_title, 22, 8)
+		MENU_THEME.ensure_title_divider(mic_calib_panel, cal_title, 130.0, true)
+		MENU_THEME.style_desc(mic_calib_panel.get_node_or_null("CalibHint") as Label, 12)
+		MENU_THEME.style_section_header(mic_calib_panel.get_node_or_null("LiveSectionLabel") as Label, 11)
+		if calib_progress_bar:
+			calib_progress_bar.add_theme_stylebox_override("background", MENU_THEME.make_box(MENU_THEME.OBSIDIAN_INPUT, Color(MENU_THEME.BONE.r, MENU_THEME.BONE.g, MENU_THEME.BONE.b, 0.24), 1, 0, 0))
+			calib_progress_bar.add_theme_stylebox_override("fill", MENU_THEME.make_box(Color(MENU_THEME.AMBER.r, MENU_THEME.AMBER.g, MENU_THEME.AMBER.b, 0.94), MENU_THEME.AMBER, 0, 0, 0))
+		MENU_THEME.style_button(calib_auto_button, "primary", 14, 8)
+		MENU_THEME.style_button(manual_adjust_button, "secondary", 12, 6)
+		MENU_THEME.style_button(save_calib_button, "secondary", 14, 8)
+
+	# 7. FirstLaunchNameModal
+	if first_launch_name_modal:
+		if first_launch_name_modal is ColorRect:
+			(first_launch_name_modal as ColorRect).color = Color(MENU_THEME.OBSIDIAN.r, MENU_THEME.OBSIDIAN.g, MENU_THEME.OBSIDIAN.b, 0.72)
+		MENU_THEME.style_card(first_launch_name_modal.get_node_or_null("CenterContainer/NameCard") as PanelContainer, true, false, 18, 16)
+		var nm_vbox := first_launch_name_modal.get_node_or_null("CenterContainer/NameCard/MarginContainer/CardVBox") as VBoxContainer
+		if nm_vbox:
+			MENU_THEME.style_section_header(nm_vbox.get_node_or_null("NameModalTag") as Label, 11)
+			var nm_title := nm_vbox.get_node_or_null("NameModalTitle") as Label
+			MENU_THEME.style_title(nm_title, 24, 6)
+			MENU_THEME.ensure_title_divider(nm_vbox, nm_title, 120.0, true)
+			MENU_THEME.style_desc(nm_vbox.get_node_or_null("NameModalDesc") as Label, 12)
+		MENU_THEME.style_input(name_modal_input, 2)
+		MENU_THEME.style_button(name_modal_confirm_btn, "primary", 16, 10)
+
+	# 8. MobileHeader
+	if mobile_back_button:
+		MENU_THEME.style_button(mobile_back_button, "secondary", 14, 8)
+	var mob_ver_badge := get_node_or_null("MobileHeader/HeaderHBox/MobileVersionBadge") as Label
+	if mob_ver_badge:
+		mob_ver_badge.text = CURRENT_GAME_VERSION
+		mob_ver_badge.add_theme_font_override("font", MENU_THEME.mono_font(1))
+		mob_ver_badge.add_theme_color_override("font_color", MENU_THEME.BONE_MUTED)
 
 
 func _setup_vhs_menu_chrome() -> void:
-	if get_node_or_null("VHSChromeOverlay") != null:
-		return
-
-	var mono_font := SystemFont.new()
-	mono_font.font_names = PackedStringArray(["Consolas", "Courier New", "Monospace"])
-	mono_font.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-
-	var overlay := Control.new()
-	overlay.name = "VHSChromeOverlay"
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(overlay)
-
-	_vhs_rec_label = Label.new()
-	_vhs_rec_label.name = "VHSRecLabel"
-	_vhs_rec_label.text = "● REC"
-	_vhs_rec_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_vhs_rec_label.add_theme_font_override("font", mono_font)
-	_vhs_rec_label.add_theme_font_size_override("font_size", 14)
-	_vhs_rec_label.add_theme_color_override("font_color", Color(0.96, 0.96, 0.96, 0.88))
-	_vhs_rec_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_vhs_rec_label.offset_left = 28
-	_vhs_rec_label.offset_top = 24
-	overlay.add_child(_vhs_rec_label)
-
-	var tape_tag := Label.new()
-	tape_tag.name = "VHSTapeTag"
-	tape_tag.text = "CAM-01 // ARCHIVE"
-	tape_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tape_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tape_tag.add_theme_font_override("font", mono_font)
-	tape_tag.add_theme_font_size_override("font_size", 13)
-	tape_tag.add_theme_color_override("font_color", Color(0.88, 0.88, 0.88, 0.50))
-	tape_tag.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tape_tag.offset_left = -220
-	tape_tag.offset_right = -28
-	tape_tag.offset_top = 24
-	overlay.add_child(tape_tag)
-
-	_vhs_time_label = Label.new()
-	_vhs_time_label.name = "VHSTimeLabel"
-	_vhs_time_label.text = "SP  00:00:00"
-	_vhs_time_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_vhs_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_vhs_time_label.add_theme_font_override("font", mono_font)
-	_vhs_time_label.add_theme_font_size_override("font_size", 14)
-	_vhs_time_label.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92, 0.72))
-	_vhs_time_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_vhs_time_label.offset_left = -200
-	_vhs_time_label.offset_right = -28
-	_vhs_time_label.offset_top = -44
-	_vhs_time_label.offset_bottom = -22
-	overlay.add_child(_vhs_time_label)
+	# Replaced by MenuHomeView's Kodak date stamp + subtle CRT scanline overlay.
+	return
 
 
 func _ready() -> void:
 	if OS.has_feature("mobile"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var net := get_node_or_null("/root/NetworkManager")
+	var pending_disconnect_msg := ""
+	if net and not str(net.last_disconnect_reason).is_empty():
+		pending_disconnect_msg = str(net.last_disconnect_reason)
 	_setup_default_values()
 	_apply_horror_ui_theme()
+	_home().setup()
+	if not pending_disconnect_msg.is_empty():
+		_home().set_status_message(pending_disconnect_msg)
 	_setup_vhs_menu_chrome()
 	_sync_vhs_chrome_visibility(_is_mobile_platform())
 	
-	var net := get_node_or_null("/root/NetworkManager")
 	var skip_startup: bool = false
 	if net:
 		net.connection_succeeded.connect(_on_connection_succeeded)
@@ -472,7 +458,14 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless" and not INTRO_LOGO_OVERLAY_SCRIPT.has_played_session():
 		var intro_overlay := INTRO_LOGO_OVERLAY_SCRIPT.new()
 		intro_overlay.name = "IntroLogoOverlay"
+		intro_overlay.finished.connect(func() -> void:
+			if _home_view != null:
+				_home_view.start_music(0.0)
+		)
 		add_child(intro_overlay)
+		_home().start_music(4.6)
+	else:
+		_home().start_music(0.1)
 
 
 func _setup_default_values() -> void:
@@ -625,6 +618,9 @@ func _on_options_player_name_changed(new_text: String) -> void:
 
 func _show_first_launch_name_modal() -> void:
 	_hide_all_panels()
+	_home().show_subpanel_backdrop()
+	if _subpanel_frame:
+		_subpanel_frame.visible = false
 	if center_container:
 		center_container.visible = false
 	if mobile_main_layout:
@@ -989,6 +985,10 @@ func _is_mobile_platform() -> bool:
 func _update_subpanel_layout() -> void:
 	var is_mobile := _is_mobile_platform()
 	_sync_vhs_chrome_visibility(is_mobile)
+	_home().show_subpanel_backdrop()
+	_ensure_subpanel_frame()
+	if _subpanel_frame:
+		_subpanel_frame.visible = true
 	if center_container:
 		center_container.visible = true
 	if mobile_main_layout:
@@ -1026,6 +1026,7 @@ func _set_player_name_visible(_p_visible: bool) -> void:
 
 func _hide_all_panels() -> void:
 	main_buttons_container.visible = false
+	if _subpanel_frame: _subpanel_frame.visible = false
 	if mobile_main_layout: mobile_main_layout.visible = false
 	if desktop_title_box: desktop_title_box.visible = false
 	if campaign_panel: campaign_panel.visible = false
@@ -1050,51 +1051,19 @@ func _show_main_buttons() -> void:
 	_hide_all_panels()
 	var is_mobile := _is_mobile_platform()
 	_sync_vhs_chrome_visibility(is_mobile)
-	
-	if is_mobile:
-		# --- Mobile Presentation: Clean Borderless Typographic Layout ---
-		_style_mobile_main_menu()
-		if center_container:
-			center_container.visible = false
-		if mobile_main_layout:
-			mobile_main_layout.visible = true
-		if mobile_header:
-			mobile_header.visible = true
-		if mobile_back_button:
-			mobile_back_button.visible = false
-		if desktop_title_box:
-			desktop_title_box.visible = false
-		if main_buttons_container:
-			main_buttons_container.visible = false
-	else:
-		# --- Desktop Presentation: Restored Classic Horror Centered Look ---
-		if mobile_main_layout:
-			mobile_main_layout.visible = false
-		if mobile_header:
-			mobile_header.visible = false
-		if center_container:
-			center_container.visible = true
-		if desktop_title_box:
-			desktop_title_box.visible = true
-		if main_buttons_container:
-			main_buttons_container.visible = true
-		if vbox_container:
-			vbox_container.custom_minimum_size = Vector2(520, 0)
-		if multiplayer_button:
-			multiplayer_button.custom_minimum_size = Vector2(0, 44)
-			multiplayer_button.text = "MULTIPLAYER"
-		if play_alone_button:
-			play_alone_button.custom_minimum_size = Vector2(0, 44)
-			play_alone_button.disabled = true
-			play_alone_button.text = "CAMPAIGN (COMING SOON)"
-			play_alone_button.tooltip_text = "Campaign mode is currently in development."
-		if options_button:
-			options_button.custom_minimum_size = Vector2(0, 44)
-			options_button.text = "OPTIONS"
-		if quit_button:
-			quit_button.custom_minimum_size = Vector2(0, 38)
-			quit_button.visible = true
-			quit_button.text = "QUIT"
+	if center_container:
+		center_container.visible = false
+	if mobile_main_layout:
+		mobile_main_layout.visible = false
+	if mobile_header:
+		mobile_header.visible = false
+	if mobile_back_button:
+		mobile_back_button.visible = false
+	if desktop_title_box:
+		desktop_title_box.visible = false
+	if main_buttons_container:
+		main_buttons_container.visible = false
+	_home().show_home(is_mobile)
 
 	var net := get_node_or_null("/root/NetworkManager")
 	if net:
@@ -1202,6 +1171,9 @@ func _show_join_lan_panel() -> void:
 
 func _show_lobby_panel() -> void:
 	_lobby().show_lobby_panel()
+	if _subpanel_frame:
+		_subpanel_frame.visible = false
+	_home().enter_lobby_mode()
 
 
 func _on_lobby_viewport_resized() -> void:
@@ -1278,8 +1250,9 @@ func _on_server_found(ip: String, port: int, server_name: String, room_code: Str
 	searching_label.visible = false
 	
 	var btn := Button.new()
-	btn.text = "%s, Join" % server_name
+	btn.text = "%s  —  JOIN" % server_name
 	btn.custom_minimum_size = Vector2(0, 48)
+	MENU_THEME.style_button(btn, "hero", 16, 10)
 	btn.pressed.connect(func() -> void:
 		for child in lobby_list.get_children():
 			if child is Button:
@@ -1415,7 +1388,7 @@ func _on_join_pressed() -> void:
 
 
 func _on_back_to_multiplayer_pressed() -> void:
-	_show_multiplayer_panel()
+	_show_main_buttons()
 
 
 func _on_back_to_join_methods_pressed() -> void:
@@ -1760,6 +1733,7 @@ func _on_server_disconnected() -> void:
 		room_code_status_label.text = msg
 	if main_subtitle:
 		main_subtitle.text = msg.to_upper()
+	_home().set_status_message(msg)
 
 
 # --- Microphone Calibration Fullscreen Slide ---
@@ -1795,6 +1769,9 @@ func _process(delta: float) -> void:
 		_process_mic_calibration(delta)
 	if _customize_ctrl != null:
 		_customize_ctrl.process_preview(delta)
+	if _home_view != null:
+		_home_view.process(delta)
+	_sync_subpanel_frame_rect()
 
 
 func _exit_tree() -> void:
@@ -1815,6 +1792,9 @@ func _exit_tree() -> void:
 	if _updater_ctrl != null:
 		_updater_ctrl.cleanup()
 		_updater_ctrl = null
+	if _home_view != null:
+		_home_view.cleanup()
+		_home_view = null
 
 
 func _linear_to_db(lin: float) -> float:
