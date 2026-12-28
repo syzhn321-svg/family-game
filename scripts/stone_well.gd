@@ -78,9 +78,16 @@ func setup() -> void:
 	var tex_gravel := _load_tex(TEX_GRAVEL_PATH)
 	var tex_wood := _load_tex(TEX_WOOD_PATH)
 
+	var tex_well_brick: Texture2D = null
+	if ResourceLoader.exists("res://assets/textures/horror/brick_well.png"):
+		tex_well_brick = ResourceLoader.load("res://assets/textures/horror/brick_well.png") as Texture2D
+
 	var mat_stone_base := _make_triplanar_mat(Color(0.66, 0.64, 0.60), 0.95, 0.0, tex_gravel, Vector3(0.45, 0.45, 0.45))
-	var mat_stone_wall := _make_triplanar_mat(Color(0.54, 0.52, 0.49), 0.94, 0.02, tex_gravel, Vector3(0.55, 0.55, 0.55))
-	var mat_stone_coping := _make_triplanar_mat(Color(0.62, 0.60, 0.57), 0.88, 0.04, tex_gravel, Vector3(0.50, 0.50, 0.50))
+	var mat_stone_wall := _make_triplanar_mat(Color(0.82, 0.80, 0.78) if tex_well_brick != null else Color(0.54, 0.52, 0.49), 0.94, 0.02, tex_well_brick if tex_well_brick != null else tex_gravel, Vector3(0.65, 0.65, 0.65) if tex_well_brick != null else Vector3(0.55, 0.55, 0.55))
+	var mat_stone_coping := _make_triplanar_mat(Color(0.82, 0.80, 0.78) if tex_well_brick != null else Color(0.62, 0.60, 0.57), 0.88, 0.04, tex_well_brick if tex_well_brick != null else tex_gravel, Vector3(0.65, 0.65, 0.65) if tex_well_brick != null else Vector3(0.50, 0.50, 0.50))
+	if tex_well_brick != null:
+		mat_stone_wall.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mat_stone_coping.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	var mat_timber := _make_triplanar_mat(Color(0.38, 0.25, 0.14), 0.88, 0.04, tex_wood, Vector3(0.50, 0.50, 0.50))
 	var mat_shingle := _make_triplanar_mat(Color(0.30, 0.20, 0.12), 0.90, 0.04, tex_wood, Vector3(0.65, 0.65, 0.65))
 	var mat_wood_bucket := _make_mat(Color(0.36, 0.23, 0.13), 0.85, 0.05)

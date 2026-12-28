@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2ogrca0acimi"
-path="res://.godot/imported/wood_pallet_plywood.png-a27c272d962d0d9fb43328c8ea9ba2ea.ctex"
+path.s3tc="res://.godot/imported/wood_pallet_plywood.png-a27c272d962d0d9fb43328c8ea9ba2ea.s3tc.ctex"
+path.etc2="res://.godot/imported/wood_pallet_plywood.png-a27c272d962d0d9fb43328c8ea9ba2ea.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "41fc0bf30cab6cd58964bb0d40307d65"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/psx/utility/wood_pallet_plywood.png"
-dest_files=["res://.godot/imported/wood_pallet_plywood.png-a27c272d962d0d9fb43328c8ea9ba2ea.ctex"]
+dest_files=["res://.godot/imported/wood_pallet_plywood.png-a27c272d962d0d9fb43328c8ea9ba2ea.s3tc.ctex", "res://.godot/imported/wood_pallet_plywood.png-a27c272d962d0d9fb43328c8ea9ba2ea.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

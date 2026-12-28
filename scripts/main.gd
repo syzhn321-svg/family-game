@@ -564,11 +564,49 @@ func reveal_enemy(reason: String = "trigger") -> void:
 
 
 func set_house_decay_state(state: int, force_reset: bool = false) -> void:
+	var target_state: int = clampi(state, 0, 2)
 	var dressing := get_node_or_null("PsxWorldDressing")
 	if dressing and dressing.has_method("set_decay_state"):
 		var cur_state: int = int(dressing.get("current_decay_state"))
-		var target_state: int = state if force_reset else maxi(cur_state, state)
+		target_state = clampi(state, 0, 2) if force_reset else maxi(cur_state, clampi(state, 0, 2))
 		dressing.call("set_decay_state", target_state)
+	if house_env and house_env.has_method("apply_decay_visual_state"):
+		house_env.call("apply_decay_visual_state", target_state)
+	_apply_blackout_to_managed_omnis(target_state)
+
+
+func _apply_blackout_to_managed_omnis(state: int) -> void:
+	for entry in _managed_static_omnis:
+		var raw_lt: Variant = entry.get("node")
+		if not is_instance_valid(raw_lt) or not (raw_lt is OmniLight3D):
+			continue
+		var lt := raw_lt as OmniLight3D
+		var role: String = str(entry.get("blackout_role", ""))
+		if role.is_empty():
+			role = str(lt.get_meta("blackout_role", ""))
+			entry["blackout_role"] = role
+		var orig_e: float = float(entry.get("orig_base_energy", entry.get("base_energy", lt.light_energy)))
+		var mult: float = 1.0
+		if state == 1:
+			if role == "indoor_s1_out":
+				mult = 0.0
+			elif role == "indoor_s2_out":
+				mult = 0.30
+			elif role == "porch":
+				mult = 0.45
+		elif state >= 2:
+			if role == "indoor_s1_out" or role == "indoor_s2_out":
+				mult = 0.0
+			elif role == "porch":
+				mult = 0.25
+		var is_off: bool = mult <= 0.001
+		entry["blackout_off"] = is_off
+		entry["base_energy"] = orig_e * mult
+		if is_off:
+			entry["desired"] = false
+			lt.visible = false
+			lt.light_energy = 0.0
+	_update_static_omni_culling(true)
 
 
 func _spawn_enemies() -> void:
@@ -1651,7 +1689,10 @@ func register_managed_static_omni(lt: OmniLight3D, zone_override: String = "") -
 	_managed_static_omnis.append({
 		"node": lt,
 		"zone": zone,
+		"orig_base_energy": lt.light_energy,
 		"base_energy": lt.light_energy,
+		"blackout_role": str(lt.get_meta("blackout_role", "")),
+		"blackout_off": false,
 		"desired": false,
 		"priority_penalty": priority_penalty,
 	})
@@ -1709,6 +1750,8 @@ func _update_static_omni_culling(force: bool = false) -> void:
 		if not lt.is_inside_tree() or lt.is_queued_for_deletion():
 			continue
 		valid_entries.append(entry)
+		if bool(entry.get("blackout_off", false)):
+			continue
 		var zone: String = str(entry.get("zone", "main"))
 		var dist: float = cam_pos.distance_to(lt.global_position)
 		if dist <= lt.omni_range + 14.0:
@@ -1737,6 +1780,12 @@ func _update_static_omni_culling(force: bool = false) -> void:
 		if not is_instance_valid(raw_lt2) or not (raw_lt2 is OmniLight3D):
 			continue
 		var lt := raw_lt2 as OmniLight3D
+		if bool(entry.get("blackout_off", false)):
+			entry["desired"] = false
+			if force:
+				lt.visible = false
+				lt.light_energy = 0.0
+			continue
 		var desired: bool = enabled_map.has(lt.get_instance_id())
 		entry["desired"] = desired
 		if force:
@@ -1791,7 +1840,7 @@ func _step_static_omni_fades(delta: float) -> void:
 		if not is_instance_valid(raw_lt) or not (raw_lt is OmniLight3D):
 			continue
 		var lt := raw_lt as OmniLight3D
-		if not bool(entry.get("desired", false)):
+		if bool(entry.get("blackout_off", false)) or not bool(entry.get("desired", false)):
 			continue
 		var base_e: float = float(entry.get("base_energy", lt.light_energy))
 		if not lt.visible:

@@ -119,6 +119,7 @@ func setup_wood_swing(width: float, height: float, swing_sign: float, label_txt:
 		var knob_x := width - stile_w * 0.5
 		_add_box_part(Vector3(0.05, 0.14, thick + 0.012), brass_mat, Vector3(knob_x, 1.08, 0.0))
 		_add_box_part(Vector3(0.045, 0.045, thick + 0.11), brass_mat, Vector3(knob_x, 1.08, 0.0))
+		_merge_opaque_child_boxes()
 		_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(knob_x, 1.08, 0.0))
 		return
 
@@ -148,6 +149,7 @@ func setup_wood_swing(width: float, height: float, swing_sign: float, label_txt:
 		var knob_x := width - stile_w * 0.5
 		_add_box_part(Vector3(0.05, 0.14, thick + 0.012), brass_mat, Vector3(knob_x, 1.02, 0.0))
 		_add_box_part(Vector3(0.045, 0.045, thick + 0.11), brass_mat, Vector3(knob_x, 1.02, 0.0))
+		_merge_opaque_child_boxes()
 		_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(knob_x, 1.02, 0.0))
 		return
 
@@ -170,6 +172,7 @@ func setup_wood_swing(width: float, height: float, swing_sign: float, label_txt:
 	var knob_x := maxf(0.20, width - 0.13)
 	_add_box_part(Vector3(0.05, 0.14, thick + 0.012), brass_mat, Vector3(knob_x, 1.02, 0.0))
 	_add_box_part(Vector3(0.045, 0.045, thick + 0.11), brass_mat, Vector3(knob_x, 1.02, 0.0))
+	_merge_opaque_child_boxes()
 
 	_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(knob_x, 1.02, 0.0))
 
@@ -213,6 +216,7 @@ func setup_wood_gate_swing(width: float, height: float, swing_sign: float, label
 	# Simple wooden/dark latch bar near free stile
 	var latch_x := maxf(0.14, width - 0.09)
 	_add_box_part(Vector3(0.09, 0.04, stile_d + 0.03), latch_mat, Vector3(latch_x, maxf(0.35, height - 0.18), 0.0))
+	_merge_opaque_child_boxes()
 
 	_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(maxf(0.18, width - 0.10), height * 0.78, 0.0))
 
@@ -258,8 +262,57 @@ func setup_wire_frame_door_swing(width: float, height: float, swing_sign: float,
 	# Simple metal sliding latch bar near free stile
 	var latch_x := maxf(0.14, width - 0.08)
 	_add_box_part(Vector3(0.10, 0.036, fd + 0.028), latch_mat, Vector3(latch_x, height * 0.52, 0.0))
+	_merge_opaque_child_boxes()
 
 	_init_audio(_synth_wood_creak(), _synth_metal_rattle(), Vector3(maxf(0.18, width - 0.10), height * 0.55, 0.0))
+
+
+func _merge_opaque_child_boxes() -> void:
+	var groups: Dictionary = {}
+	var to_free: Array[MeshInstance3D] = []
+	for ch in get_children():
+		if not (ch is MeshInstance3D):
+			continue
+		var mi := ch as MeshInstance3D
+		if mi.mesh == null or mi.mesh.get_surface_count() < 1:
+			continue
+		var mat: Material = mi.material_override
+		if mat == null:
+			mat = mi.mesh.surface_get_material(0)
+		if mat == null:
+			continue
+		if mat is StandardMaterial3D and (mat as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var key: int = mat.get_instance_id()
+		if not groups.has(key):
+			groups[key] = {"mat": mat, "items": []}
+		(groups[key]["items"] as Array).append(mi)
+		to_free.append(mi)
+	if to_free.size() < 2:
+		return
+	var combined := ArrayMesh.new()
+	var added_surf := false
+	for key in groups.keys():
+		var entry: Dictionary = groups[key]
+		var items: Array = entry["items"]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for mi_raw in items:
+			var mi := mi_raw as MeshInstance3D
+			st.append_from(mi.mesh, 0, mi.transform)
+		st.set_material(entry["mat"] as Material)
+		st.commit(combined)
+		added_surf = true
+	if not added_surf:
+		return
+	var merged_mi := MeshInstance3D.new()
+	merged_mi.name = "DoorBodyMesh"
+	merged_mi.mesh = combined
+	merged_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(merged_mi)
+	for mi in to_free:
+		remove_child(mi)
+		mi.free()
 
 
 func setup_grille_swing(width: float, height: float, swing_sign: float, label_txt: String, metal_mat: Material, brass_mat: Material, locked: bool = true) -> void:

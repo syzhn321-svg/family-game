@@ -62,6 +62,8 @@ var mat_tile_bedroom_warm: StandardMaterial3D
 var mat_tile_bedroom_cool: StandardMaterial3D
 var mat_tile_bathroom: StandardMaterial3D
 var mat_wall: StandardMaterial3D
+var _living_rug_mat: StandardMaterial3D = null
+var _living_rug_orig_color: Color = Color(1.0, 1.0, 1.0)
 var mat_roof: StandardMaterial3D
 var mat_grass: StandardMaterial3D
 var mat_metal_dark: StandardMaterial3D
@@ -74,6 +76,9 @@ var mat_shack_cement_floor: StandardMaterial3D
 var mat_shack_grille_rusty: StandardMaterial3D
 var mat_shack_shelf_wood: StandardMaterial3D
 var mat_lamp_glow: StandardMaterial3D
+var mat_lamp_indoor_s1: StandardMaterial3D
+var mat_lamp_indoor_s2: StandardMaterial3D
+var mat_lamp_porch: StandardMaterial3D
 var mat_door_wood_int: StandardMaterial3D
 var mat_door_wood_ext: StandardMaterial3D
 var mat_door_trim: StandardMaterial3D
@@ -190,10 +195,19 @@ func build(main_node: Node3D) -> void:
 		]:
 			var b_root := main_node.get_node_or_null(batch_root_name) as Node3D
 			if b_root:
-				_batch_static_meshes(b_root, 16.0)
+				var skip_b: Array = []
+				if batch_root_name in ["HouseFurniture", "DecorationsRoot"]:
+					_ensure_living_rug_mat()
+					var rug_mi := b_root.get_node_or_null("Room6_LivingRoom/LivingRoomRug/Mesh")
+					if rug_mi:
+						skip_b.append(rug_mi)
+				_batch_static_meshes(b_root, 16.0, skip_b)
 		var ext_yards := main_node.get_node_or_null("ExteriorSideYards") as Node3D
 		if ext_yards:
 			_batch_static_meshes(ext_yards, 80.0)
+		var psx_static := main_node.get_node_or_null("PsxWorldDressing/PsxStaticDressing") as Node3D
+		if psx_static:
+			_batch_static_meshes(psx_static, 32.0)
 		_batch_rigid_interactable_submeshes(main_node)
 
 
@@ -385,12 +399,16 @@ func _attach_slice3_interactables(main_node: Node3D) -> void:
 
 
 func _load_textures_and_materials() -> void:
-	tex_brick  = _get_texture("brick_wall.png")
+	tex_brick  = _get_horror_texture("brick_perimeter.png")
+	if tex_brick == null:
+		tex_brick = _get_texture("brick_wall.png")
 	tex_road   = _get_texture("asphalt_road.png")
 	tex_gravel = _get_texture("path_gravel.png")
 	tex_wood   = _get_texture("floor_wood.png")
 	tex_tiles  = _get_texture("floor_tiles.png")
-	tex_wall   = _get_texture("wall_plaster.png")
+	tex_wall   = _get_horror_texture("wall_s0.png")
+	if tex_wall == null:
+		tex_wall = _get_texture("wall_plaster.png")
 	tex_roof   = _get_texture("roof_tiles.png")
 	tex_grass  = _get_texture("grass_ground.png")
 	tex_cellar_wall  = _get_texture("cellar_concrete_mold.png")
@@ -398,8 +416,11 @@ func _load_textures_and_materials() -> void:
 
 	mat_brick = StandardMaterial3D.new()
 	mat_brick.albedo_texture = tex_brick
-	mat_brick.uv1_scale = Vector3(3.5, 1.2, 3.5)
+	mat_brick.uv1_triplanar = true
+	mat_brick.uv1_world_triplanar = true
+	mat_brick.uv1_scale = Vector3(0.55, 0.55, 0.55)
 	mat_brick.roughness = 0.92
+	mat_brick.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 
 	mat_brick_coping = StandardMaterial3D.new()
 	mat_brick_coping.albedo_color = Color(0.82, 0.80, 0.76)
@@ -437,8 +458,9 @@ func _load_textures_and_materials() -> void:
 	mat_wall.albedo_texture = tex_wall
 	mat_wall.uv1_triplanar = true
 	mat_wall.uv1_world_triplanar = true
-	mat_wall.uv1_scale = Vector3(0.42, 0.42, 0.42)
+	mat_wall.uv1_scale = Vector3(0.55, 0.55, 0.55)
 	mat_wall.roughness = 0.88
+	mat_wall.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 
 	mat_roof = StandardMaterial3D.new()
 	mat_roof.albedo_texture = tex_roof
@@ -477,24 +499,26 @@ func _load_textures_and_materials() -> void:
 	mat_cellar_floor.uv1_scale = Vector3(0.34, 0.34, 0.34)
 	mat_cellar_floor.roughness = 0.62
 
-	var tex_shack_cement := _get_texture("shack_raw_cement.png")
+	var tex_shack_cement := _get_horror_texture("stone_concrete.png")
+	if tex_shack_cement == null:
+		tex_shack_cement = _get_texture("shack_raw_cement.png")
 	mat_shack_cement = StandardMaterial3D.new()
 	mat_shack_cement.albedo_texture = tex_shack_cement
 	mat_shack_cement.albedo_color = Color(0.92, 0.93, 0.94)
 	mat_shack_cement.uv1_triplanar = true
 	mat_shack_cement.uv1_world_triplanar = true
-	mat_shack_cement.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	mat_shack_cement.uv1_scale = Vector3(0.55, 0.55, 0.55)
 	mat_shack_cement.roughness = 0.93
-	mat_shack_cement.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat_shack_cement.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 
 	mat_shack_cement_floor = StandardMaterial3D.new()
 	mat_shack_cement_floor.albedo_texture = tex_shack_cement
 	mat_shack_cement_floor.albedo_color = Color(0.78, 0.79, 0.80)
 	mat_shack_cement_floor.uv1_triplanar = true
 	mat_shack_cement_floor.uv1_world_triplanar = true
-	mat_shack_cement_floor.uv1_scale = Vector3(0.50, 0.50, 0.50)
+	mat_shack_cement_floor.uv1_scale = Vector3(0.55, 0.55, 0.55)
 	mat_shack_cement_floor.roughness = 0.88
-	mat_shack_cement_floor.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat_shack_cement_floor.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 
 	mat_shack_grille_rusty = StandardMaterial3D.new()
 	mat_shack_grille_rusty.albedo_texture = _get_texture("shack_rusty_white_grille.png")
@@ -515,6 +539,10 @@ func _load_textures_and_materials() -> void:
 	mat_lamp_glow.emission_enabled = true
 	mat_lamp_glow.emission = Color(1.0, 0.92, 0.75)
 	mat_lamp_glow.emission_energy_multiplier = 2.5
+
+	mat_lamp_indoor_s1 = mat_lamp_glow.duplicate() as StandardMaterial3D
+	mat_lamp_indoor_s2 = mat_lamp_glow.duplicate() as StandardMaterial3D
+	mat_lamp_porch = mat_lamp_glow.duplicate() as StandardMaterial3D
 
 	mat_door_wood_int = StandardMaterial3D.new()
 	mat_door_wood_int.albedo_texture = tex_wood
@@ -679,6 +707,317 @@ func _make_floor_tile_mat(filename: String, roughness_val: float, metallic_val: 
 	mat.metallic = metallic_val
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
+
+
+static func _get_horror_texture(filename: String) -> Texture2D:
+	var cache_key := "horror_" + filename
+	if _texture_cache.has(cache_key):
+		return _texture_cache[cache_key]
+	var path := "res://assets/textures/horror/" + filename
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = ResourceLoader.load(path) as Texture2D
+	if tex != null:
+		_texture_cache[cache_key] = tex
+	return tex
+
+
+func _ensure_decay_textures() -> void:
+	if _tex_wall_mold_s1 != null and _tex_wall_mold_s2 != null and _tex_floor_grime_s1 != null and _tex_floor_grime_s2 != null:
+		return
+	# Load high-frequency CC0 floor grime texture for grit/scuff modulation inside the broad harmonic wash
+	var grime_img: Image = null
+	var fg_tex := _get_horror_texture("floor_grime.png")
+	if fg_tex != null:
+		var tmp_img := fg_tex.get_image()
+		if tmp_img != null and not tmp_img.is_empty():
+			grime_img = tmp_img.duplicate()
+			if grime_img.is_compressed():
+				grime_img.decompress()
+			if grime_img.get_format() != Image.FORMAT_RGBA8:
+				grime_img.convert(Image.FORMAT_RGBA8)
+	var gw := grime_img.get_width() if grime_img != null else 0
+	var gh := grime_img.get_height() if grime_img != null else 0
+
+	# Seamless low-frequency room-scale damp/grime & wall mold/moss filters (periodic harmonics over [0..TAU) -> zero seams & no repeating dots)
+	var sz := 256
+	var f1 := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var f2 := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var w1 := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var w2 := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	for y in range(sz):
+		var v := float(y) / float(sz) * TAU
+		for x in range(sz):
+			var u := float(x) / float(sz) * TAU
+			var n := 0.0
+			n += 0.36 * sin(u + 0.6 * cos(v))
+			n += 0.28 * cos(v * 2.0 - 0.5 * sin(u))
+			n += 0.20 * sin(u * 2.0 + v * 2.0 + 1.1)
+			n += 0.16 * cos(u * 3.0 - v * 2.0 - 0.4)
+			var w := clampf(0.5 + 0.5 * n, 0.0, 1.0)
+			var mask := smoothstep(0.28, 0.85, w)
+			var core_f := smoothstep(0.68, 0.94, w)
+
+			var n_w := 0.0
+			n_w += 0.34 * cos(u + 0.7 * sin(v + 0.8))
+			n_w += 0.28 * sin(v * 2.0 + 0.5 * cos(u + 1.3))
+			n_w += 0.22 * cos(u * 2.0 - v * 2.0 + 0.9)
+			n_w += 0.16 * sin(u * 3.0 + v * 2.0 - 1.2)
+
+			var n_b := 0.0
+			n_b += 0.36 * sin(u * 2.0 + 1.9 + 0.5 * cos(v - 0.7))
+			n_b += 0.32 * cos(v * 2.0 - 1.4 - 0.5 * sin(u + 0.6))
+			n_b += 0.20 * sin(u * 3.0 - v * 2.0 + 2.3)
+			n_b += 0.12 * cos(u + v * 3.0 - 0.8)
+
+			var grit := 0.0
+			if grime_img != null and gw > 0 and gh > 0:
+				var gx := (x * 4 * gw / sz) % gw
+				var gy := (y * 4 * gh / sz) % gh
+				var gp := grime_img.get_pixel(gx, gy)
+				var lum := gp.r * 0.299 + gp.g * 0.587 + gp.b * 0.114
+				grit = clampf((lum - 0.5) * 1.4, -0.35, 0.25)
+
+			var f_raw := clampf(0.5 + 0.5 * n + grit * 0.24, 0.0, 1.0)
+			var b_raw := clampf(0.5 + 0.5 * n_b + grit * 0.26, 0.0, 1.0)
+
+			# Floor State 1: broad dusty/damp wash + creeping mold/moss patches + subtle dried-blood traces
+			var g1 := clampf(lerpf(0.98, 0.66, mask) + grit * (0.28 + 0.50 * mask), 0.52, 1.0)
+			var moss_f1 := smoothstep(0.60, 0.90, f_raw)
+			var blood_f1 := smoothstep(0.76, 0.95, b_raw)
+			var fc1 := Color(g1, g1 * 0.975, g1 * 0.935, 1.0).lerp(Color(0.42, 0.48, 0.34, 1.0), moss_f1 * 0.72)
+			fc1 = fc1.lerp(Color(0.46, 0.22, 0.19, 1.0), blood_f1 * 0.58)
+			f1.set_pixel(x, y, fc1)
+
+			# Floor State 2: heavy damp/soot wash + stronger creeping mold/moss + dark oxidized dried-blood pools
+			var g2 := clampf(lerpf(0.92, 0.44, mask) + grit * (0.40 + 0.65 * mask), 0.30, 0.96)
+			var moss_f2 := smoothstep(0.50, 0.84, f_raw)
+			var blood_f2 := smoothstep(0.68, 0.90, b_raw)
+			var fc2 := Color(g2, g2 * 0.96, g2 * 0.90, 1.0).lerp(Color(0.24, 0.30, 0.19, 1.0), moss_f2 * 0.82)
+			fc2 = fc2.lerp(Color(0.36, 0.14, 0.12, 1.0), blood_f2 * 0.78)
+			f2.set_pixel(x, y, fc2)
+
+			# Wall Mold/Moss Filter: keeps original fixed plaster visible, adds localized damp stains & mossy-olive cores
+			var w_raw := clampf(0.5 + 0.5 * n_w + grit * 0.22, 0.0, 1.0)
+			var damp1 := smoothstep(0.50, 0.82, w_raw)
+			var moss1 := smoothstep(0.72, 0.94, w_raw)
+			var wc1 := Color(0.99, 0.98, 0.96, 1.0).lerp(Color(0.66, 0.63, 0.57, 1.0), damp1)
+			wc1 = wc1.lerp(Color(0.38, 0.43, 0.31, 1.0), moss1)
+			w1.set_pixel(x, y, wc1)
+
+			var damp2 := smoothstep(0.38, 0.76, w_raw)
+			var moss2 := smoothstep(0.60, 0.88, w_raw)
+			var wc2 := Color(0.93, 0.91, 0.88, 1.0).lerp(Color(0.48, 0.45, 0.40, 1.0), damp2)
+			wc2 = wc2.lerp(Color(0.22, 0.27, 0.18, 1.0), moss2)
+			w2.set_pixel(x, y, wc2)
+
+	_tex_floor_grime_s1 = ImageTexture.create_from_image(f1)
+	_tex_floor_grime_s2 = ImageTexture.create_from_image(f2)
+	_tex_wall_mold_s1 = ImageTexture.create_from_image(w1)
+	_tex_wall_mold_s2 = ImageTexture.create_from_image(w2)
+
+
+func _ensure_living_rug_mat() -> void:
+	if _living_rug_mat != null:
+		return
+	var host := get_parent()
+	if host == null:
+		return
+	var rug_mesh: MeshInstance3D = host.get_node_or_null("HouseFurniture/Room6_LivingRoom/LivingRoomRug/Mesh") as MeshInstance3D
+	if rug_mesh == null:
+		rug_mesh = host.get_node_or_null("DecorationsRoot/Room6_LivingRoom/LivingRoomRug/Mesh") as MeshInstance3D
+	if rug_mesh == null:
+		return
+	var src := rug_mesh.material_override as StandardMaterial3D
+	if src == null and rug_mesh.mesh != null and rug_mesh.mesh.get_surface_count() > 0:
+		src = rug_mesh.mesh.surface_get_material(0) as StandardMaterial3D
+	if src == null:
+		return
+	_living_rug_mat = src.duplicate() as StandardMaterial3D
+	_living_rug_orig_color = _living_rug_mat.albedo_color
+	rug_mesh.material_override = _living_rug_mat
+
+
+func apply_decay_visual_state(state: int) -> void:
+	var s := clampi(state, 0, 2)
+	if s >= 1:
+		_ensure_decay_textures()
+	_ensure_living_rug_mat()
+
+	var tile_mats: Array = [
+		[mat_tile_living, 0.42],
+		[mat_tile_parlor, 0.50],
+		[mat_tile_dining, 0.48],
+		[mat_tile_kitchen, 0.60],
+		[mat_tile_bedroom_warm, 0.52],
+		[mat_tile_bedroom_cool, 0.54],
+		[mat_tile_bathroom, 0.58],
+		[mat_tiles, 0.65],
+	]
+
+	if s == 0:
+		if mat_wall:
+			mat_wall.albedo_texture = tex_wall
+			mat_wall.albedo_color = Color(1.0, 1.0, 1.0)
+			mat_wall.roughness = 0.88
+			mat_wall.detail_enabled = false
+		for pair in tile_mats:
+			var tm := pair[0] as StandardMaterial3D
+			if tm:
+				tm.albedo_color = Color(1.0, 1.0, 1.0)
+				tm.roughness = float(pair[1])
+				tm.detail_enabled = false
+		if _living_rug_mat:
+			_living_rug_mat.albedo_color = _living_rug_orig_color
+			_living_rug_mat.detail_enabled = false
+		if mat_wood:
+			mat_wood.albedo_color = Color(1.0, 1.0, 1.0)
+			mat_wood.roughness = 0.82
+		if mat_wood_trim:
+			mat_wood_trim.albedo_color = Color(0.24, 0.16, 0.10)
+			mat_wood_trim.roughness = 0.75
+		if mat_concrete:
+			mat_concrete.albedo_color = Color(0.68, 0.66, 0.62)
+			mat_concrete.roughness = 0.90
+	elif s == 1:
+		if mat_wall:
+			mat_wall.albedo_texture = tex_wall
+			mat_wall.albedo_color = Color(0.79, 0.78, 0.75)
+			mat_wall.roughness = 0.95
+			mat_wall.uv2_triplanar = true
+			mat_wall.uv2_world_triplanar = true
+			mat_wall.uv2_scale = Vector3(0.12, 0.12, 0.12)
+			mat_wall.detail_enabled = (_tex_wall_mold_s1 != null)
+			if _tex_wall_mold_s1 != null:
+				mat_wall.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+				mat_wall.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+				mat_wall.detail_albedo = _tex_wall_mold_s1
+		for pair in tile_mats:
+			var tm := pair[0] as StandardMaterial3D
+			if tm:
+				tm.albedo_color = Color(0.72, 0.70, 0.66)
+				tm.roughness = minf(float(pair[1]) + 0.22, 0.94)
+				tm.uv2_triplanar = true
+				tm.uv2_world_triplanar = true
+				tm.uv2_scale = Vector3(0.09, 0.09, 0.09)
+				tm.detail_enabled = (_tex_floor_grime_s1 != null)
+				if _tex_floor_grime_s1 != null:
+					tm.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+					tm.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+					tm.detail_albedo = _tex_floor_grime_s1
+		if _living_rug_mat:
+			_living_rug_mat.albedo_color = _living_rug_orig_color * Color(0.68, 0.66, 0.62)
+			_living_rug_mat.uv2_triplanar = true
+			_living_rug_mat.uv2_world_triplanar = true
+			_living_rug_mat.uv2_scale = Vector3(0.09, 0.09, 0.09)
+			_living_rug_mat.detail_enabled = (_tex_floor_grime_s1 != null)
+			if _tex_floor_grime_s1 != null:
+				_living_rug_mat.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+				_living_rug_mat.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+				_living_rug_mat.detail_albedo = _tex_floor_grime_s1
+		if mat_wood:
+			mat_wood.albedo_color = Color(0.76, 0.73, 0.69)
+			mat_wood.roughness = 0.90
+		if mat_wood_trim:
+			mat_wood_trim.albedo_color = Color(0.18, 0.13, 0.09)
+			mat_wood_trim.roughness = 0.84
+		if mat_concrete:
+			mat_concrete.albedo_color = Color(0.56, 0.54, 0.50)
+			mat_concrete.roughness = 0.95
+	else:
+		if mat_wall:
+			mat_wall.albedo_texture = tex_wall
+			mat_wall.albedo_color = Color(0.66, 0.65, 0.61)
+			mat_wall.roughness = 0.98
+			mat_wall.uv2_triplanar = true
+			mat_wall.uv2_world_triplanar = true
+			mat_wall.uv2_scale = Vector3(0.12, 0.12, 0.12)
+			mat_wall.detail_enabled = (_tex_wall_mold_s2 != null)
+			if _tex_wall_mold_s2 != null:
+				mat_wall.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+				mat_wall.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+				mat_wall.detail_albedo = _tex_wall_mold_s2
+		for pair in tile_mats:
+			var tm := pair[0] as StandardMaterial3D
+			if tm:
+				tm.albedo_color = Color(0.55, 0.53, 0.49)
+				tm.roughness = minf(float(pair[1]) + 0.32, 0.97)
+				tm.uv2_triplanar = true
+				tm.uv2_world_triplanar = true
+				tm.uv2_scale = Vector3(0.09, 0.09, 0.09)
+				tm.detail_enabled = (_tex_floor_grime_s2 != null)
+				if _tex_floor_grime_s2 != null:
+					tm.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+					tm.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+					tm.detail_albedo = _tex_floor_grime_s2
+		if _living_rug_mat:
+			_living_rug_mat.albedo_color = _living_rug_orig_color * Color(0.50, 0.48, 0.44)
+			_living_rug_mat.uv2_triplanar = true
+			_living_rug_mat.uv2_world_triplanar = true
+			_living_rug_mat.uv2_scale = Vector3(0.09, 0.09, 0.09)
+			_living_rug_mat.detail_enabled = (_tex_floor_grime_s2 != null)
+			if _tex_floor_grime_s2 != null:
+				_living_rug_mat.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+				_living_rug_mat.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+				_living_rug_mat.detail_albedo = _tex_floor_grime_s2
+		if mat_wood:
+			mat_wood.albedo_color = Color(0.58, 0.55, 0.50)
+			mat_wood.roughness = 0.95
+		if mat_wood_trim:
+			mat_wood_trim.albedo_color = Color(0.13, 0.10, 0.07)
+			mat_wood_trim.roughness = 0.90
+		if mat_concrete:
+			mat_concrete.albedo_color = Color(0.44, 0.42, 0.39)
+			mat_concrete.roughness = 0.97
+
+	_apply_blackout_lamp_materials(s)
+
+
+func _apply_blackout_lamp_materials(state: int) -> void:
+	if state == 0:
+		for m in [mat_lamp_indoor_s1, mat_lamp_indoor_s2, mat_lamp_porch]:
+			if m:
+				m.albedo_color = Color(1.0, 0.92, 0.75)
+				m.roughness = 0.25
+				m.emission_enabled = true
+				m.emission = Color(1.0, 0.92, 0.75)
+				m.emission_energy_multiplier = 2.5
+	elif state == 1:
+		if mat_lamp_indoor_s1:
+			mat_lamp_indoor_s1.albedo_color = Color(0.24, 0.24, 0.22)
+			mat_lamp_indoor_s1.roughness = 0.65
+			mat_lamp_indoor_s1.emission_enabled = false
+			mat_lamp_indoor_s1.emission_energy_multiplier = 0.0
+		if mat_lamp_indoor_s2:
+			mat_lamp_indoor_s2.albedo_color = Color(0.75, 0.60, 0.38)
+			mat_lamp_indoor_s2.roughness = 0.35
+			mat_lamp_indoor_s2.emission_enabled = true
+			mat_lamp_indoor_s2.emission = Color(0.95, 0.68, 0.32)
+			mat_lamp_indoor_s2.emission_energy_multiplier = 0.55
+		if mat_lamp_porch:
+			mat_lamp_porch.albedo_color = Color(0.85, 0.75, 0.56)
+			mat_lamp_porch.roughness = 0.30
+			mat_lamp_porch.emission_enabled = true
+			mat_lamp_porch.emission = Color(1.0, 0.80, 0.48)
+			mat_lamp_porch.emission_energy_multiplier = 1.1
+	else:
+		for m in [mat_lamp_indoor_s1, mat_lamp_indoor_s2]:
+			if m:
+				m.albedo_color = Color(0.24, 0.24, 0.22)
+				m.roughness = 0.65
+				m.emission_enabled = false
+				m.emission_energy_multiplier = 0.0
+		if mat_lamp_porch:
+			mat_lamp_porch.albedo_color = Color(0.68, 0.56, 0.38)
+			mat_lamp_porch.roughness = 0.40
+			mat_lamp_porch.emission_enabled = true
+			mat_lamp_porch.emission = Color(0.95, 0.70, 0.36)
+			mat_lamp_porch.emission_energy_multiplier = 0.55
+	var host := get_parent()
+	if host:
+		var attic_furn := host.get_node_or_null("HouseAttic/AtticFurnishings")
+		if attic_furn and attic_furn.has_method("apply_blackout_state"):
+			attic_furn.call("apply_blackout_state", state)
 
 
 func _get_flower_glass_texture() -> Texture2D:
@@ -857,26 +1196,28 @@ func _fix_house_structure(home_node: Node3D) -> void:
 
 	var room_lights := [
 		# Living Room Hall (Plane_014)
-		{"pos": Vector3(23.08, 10.5, -2.35), "col": Color(1.0, 0.88, 0.70), "energy": 1.4, "range": 13.0},
-		# Right Family Hall (Plane_019)
-		{"pos": Vector3(62.47, 10.5, 13.58), "col": Color(1.0, 0.85, 0.65), "energy": 1.3, "range": 14.0},
+		{"name": "RoomLight_Living", "role": "indoor_s1_out", "pos": Vector3(23.08, 10.5, -2.35), "col": Color(1.0, 0.88, 0.70), "energy": 1.4, "range": 13.0},
+		# Right Family Hall (Plane_019) — dying survivor in State 1, dead in State 2
+		{"name": "RoomLight_FamilyHall", "role": "indoor_s2_out", "pos": Vector3(62.47, 10.5, 13.58), "col": Color(1.0, 0.85, 0.65), "energy": 1.3, "range": 14.0},
 		# Left Front Bedroom (Plane_002)
-		{"pos": Vector3(-3.51, 10.5, -12.70), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 9.5},
+		{"name": "RoomLight_MasterBed", "role": "indoor_s1_out", "pos": Vector3(-3.51, 10.5, -12.70), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 9.5},
 		# Left Mid Bedroom (Plane_003)
-		{"pos": Vector3(-3.51, 10.5, 3.80), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 9.5},
+		{"name": "RoomLight_MidBed", "role": "indoor_s1_out", "pos": Vector3(-3.51, 10.5, 3.80), "col": Color(0.95, 0.82, 0.68), "energy": 1.1, "range": 9.5},
 		# Back Kitchen / Dining (Plane_006)
-		{"pos": Vector3(29.84, 10.5, 42.55), "col": Color(1.0, 0.92, 0.80), "energy": 1.3, "range": 11.0},
+		{"name": "RoomLight_KitchenDining", "role": "indoor_s1_out", "pos": Vector3(29.84, 10.5, 42.55), "col": Color(1.0, 0.92, 0.80), "energy": 1.3, "range": 11.0},
 		# Back Right Bedroom (Plane_020)
-		{"pos": Vector3(79.09, 10.5, 43.34), "col": Color(0.95, 0.80, 0.65), "energy": 1.1, "range": 9.5},
-		# Front Porch Light (above front door)
-		{"pos": Vector3(9.02, 6.2, -8.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 9.5},
+		{"name": "RoomLight_BackRightBed", "role": "indoor_s1_out", "pos": Vector3(79.09, 10.5, 43.34), "col": Color(0.95, 0.80, 0.65), "energy": 1.1, "range": 9.5},
+		# Above green Master Bedroom door inside Living Room
+		{"name": "RoomLight_LivingDoor", "role": "indoor_s1_out", "pos": Vector3(9.02, 6.2, -8.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 9.5},
 		# Back Porch Light (above Room 16 kitchen back door)
-		{"pos": Vector3(76.5, 6.2, 53.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 9.5},
+		{"name": "PorchLight_Back", "role": "porch", "pos": Vector3(76.5, 6.2, 53.5), "col": Color(1.0, 0.82, 0.55), "energy": 1.5, "range": 9.5},
 	]
 
 	var is_mobile := OS.get_name() in ["Android", "iOS"] or OS.has_feature("android") or OS.has_feature("ios")
 	for ld in room_lights:
 		var lt := OmniLight3D.new()
+		lt.name = str(ld["name"])
+		lt.set_meta("blackout_role", str(ld["role"]))
 		lt.position = ld["pos"]
 		lt.light_color = ld["col"]
 		lt.light_energy = ld["energy"]
@@ -891,10 +1232,17 @@ func _fix_house_structure(home_node: Node3D) -> void:
 
 		# Visual ceiling light fixture bulb
 		var bulb := MeshInstance3D.new()
+		bulb.name = str(ld["name"]) + "_Bulb"
 		var s_mesh := SphereMesh.new()
 		s_mesh.radius = 0.35
 		s_mesh.height = 0.55
-		s_mesh.material = mat_lamp_glow
+		var role_str: String = str(ld["role"])
+		if role_str == "indoor_s2_out":
+			s_mesh.material = mat_lamp_indoor_s2
+		elif role_str == "porch":
+			s_mesh.material = mat_lamp_porch
+		else:
+			s_mesh.material = mat_lamp_indoor_s1
 		bulb.mesh = s_mesh
 		bulb.position = ld["pos"] + Vector3(0.0, 0.8, 0.0)
 		lights_group.add_child(bulb)
@@ -1757,11 +2105,12 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	# Warm brass wall sconce centered above the mid-height rest landing on Cube_011
 	_add_box_no_col(attic, Vector3(0.14, 0.24, 0.025), mat_metal_dark, Vector3(26.20, 3.88, wall_z + 0.015), false)
 	_add_box_no_col(attic, Vector3(0.035, 0.035, 0.14), mat_door_brass, Vector3(26.20, 3.86, wall_z + 0.09), false)
-	_add_box_no_col(attic, Vector3(0.14, 0.18, 0.14), mat_lamp_glow, Vector3(26.20, 3.92, wall_z + 0.18), false)
+	_add_box_no_col(attic, Vector3(0.14, 0.18, 0.14), mat_lamp_indoor_s2, Vector3(26.20, 3.92, wall_z + 0.18), false)
 	_add_box_no_col(attic, Vector3(0.18, 0.025, 0.18), mat_door_brass, Vector3(26.20, 4.02, wall_z + 0.18), false)
 
 	var stair_light := OmniLight3D.new()
 	stair_light.name = "AtticStairwellLight"
+	stair_light.set_meta("blackout_role", "indoor_s2_out")
 	stair_light.light_color = Color(0.96, 0.78, 0.50)
 	stair_light.light_energy = 0.52
 	stair_light.omni_range = 8.5
@@ -1964,9 +2313,10 @@ func _build_storeroom_door_and_interior(attic: Node3D, main_node: Node3D, wall_z
 
 	# Dim overhead dangling storeroom bulb
 	_add_box_no_col(attic, Vector3(0.03, 0.16, 0.03), mat_metal_dark, Vector3(24.20, 2.38, 10.68), false)
-	_add_box_no_col(attic, Vector3(0.10, 0.08, 0.10), mat_lamp_glow, Vector3(24.20, 2.28, 10.68), false)
+	_add_box_no_col(attic, Vector3(0.10, 0.08, 0.10), mat_lamp_indoor_s2, Vector3(24.20, 2.28, 10.68), false)
 	var stor_lt := OmniLight3D.new()
 	stor_lt.name = "StorRoomLight"
+	stor_lt.set_meta("blackout_role", "indoor_s2_out")
 	stor_lt.position = Vector3(24.20, 2.20, 10.68)
 	stor_lt.light_color = Color(0.96, 0.78, 0.50)
 	stor_lt.light_energy = 0.50
@@ -2185,24 +2535,94 @@ func _build_foliage(parent: Node3D) -> void:
 		_create_coconut_palm(foliage_root, pos)
 
 
+static var _nature_cache: Dictionary = {}
+static var _tex_wall_mold_s1: Texture2D = null
+static var _tex_wall_mold_s2: Texture2D = null
+static var _tex_floor_grime_s1: ImageTexture = null
+static var _tex_floor_grime_s2: ImageTexture = null
+
+
+static func _load_nature_scene(file_name: String) -> PackedScene:
+	var full := "res://assets/props/psx/nature/" + file_name
+	if _nature_cache.has(full):
+		return _nature_cache[full] as PackedScene
+	if not ResourceLoader.exists(full):
+		return null
+	var sc := ResourceLoader.load(full) as PackedScene
+	if sc:
+		_nature_cache[full] = sc
+	return sc
+
+
+static func _prep_psx_foliage(root: Node, alpha_cutout: bool = true) -> void:
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if mi.mesh != null:
+				for si in range(mi.mesh.get_surface_count()):
+					var mat := mi.get_active_material(si)
+					if mat is StandardMaterial3D:
+						var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+						var mname := dup.resource_name.to_lower()
+						var is_leaf := alpha_cutout and ("branch" in mname or "grass" in mname or "leaf" in mname or dup.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+						if is_leaf:
+							dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+							dup.alpha_scissor_threshold = 0.42
+							dup.cull_mode = BaseMaterial3D.CULL_DISABLED
+						mi.set_surface_override_material(si, dup)
+		for ch in cur.get_children():
+			stack.append(ch)
+
+
 func _create_coconut_palm(parent: Node3D, pos: Vector3) -> void:
 	var tree := Node3D.new()
 	tree.position = pos
 	parent.add_child(tree)
 
+	var h_seed := int(absf(pos.x * 73.0 + pos.z * 139.0))
+	var variants := [
+		{"glb": "tree_a.glb", "scale": 0.78},
+		{"glb": "tree_b.glb", "scale": 0.58},
+		{"glb": "tree_tall.glb", "scale": 0.56},
+	]
+	var pick: Dictionary = variants[h_seed % variants.size()]
+	var sc := _load_nature_scene(str(pick["glb"]))
+	if sc != null:
+		var inst := sc.instantiate() as Node3D
+		if inst != null:
+			var s := float(pick["scale"]) * lerpf(0.92, 1.12, float(h_seed % 17) / 16.0)
+			inst.scale = Vector3(s, s, s)
+			inst.rotation_degrees.y = float((h_seed * 47) % 360)
+			tree.add_child(inst)
+			_prep_psx_foliage(inst, true)
+			# Subtle base rock / grass accent around driveway & perimeter trees
+			var r_sc := _load_nature_scene("rock_a.glb" if (h_seed % 2 == 0) else "rock_b.glb")
+			if r_sc != null and (h_seed % 3 == 0):
+				var rock := r_sc.instantiate() as Node3D
+				if rock != null:
+					rock.position = Vector3(1.15, -0.08, 0.75).rotated(Vector3.UP, deg_to_rad(float(h_seed % 360)))
+					rock.scale = Vector3.ONE * 0.42
+					rock.rotation_degrees.y = float((h_seed * 23) % 360)
+					tree.add_child(rock)
+					_prep_psx_foliage(rock, false)
+			return
+
+	# Fallback procedural palm if nature GLB is unavailable
 	var trunk_mat := mat_wood_trim
 	var frond_mat := StandardMaterial3D.new()
 	frond_mat.albedo_color = Color(0.18, 0.32, 0.14)
 	frond_mat.roughness = 0.85
 
-	# Segmented leaning trunk
 	var h := 8.5 + randf_range(-1.0, 1.5)
 	var lean := randf_range(3.0, 8.0)
 	var trunk := _create_box(Vector3(0.38, h, 0.38), trunk_mat, Vector3(0.0, h * 0.5, 0.0))
 	trunk.rotation_degrees.z = lean
 	tree.add_child(trunk)
 
-	# Palm crown fronds
 	var crown_y := h
 	for i in range(8):
 		var ang := i * 45.0 + randf_range(-8.0, 8.0)
@@ -2216,6 +2636,27 @@ func _create_banana_bush(parent: Node3D, pos: Vector3) -> void:
 	var bush := Node3D.new()
 	bush.position = pos
 	parent.add_child(bush)
+
+	var h_seed := int(absf(pos.x * 59.0 + pos.z * 97.0))
+	var g_sc := _load_nature_scene("grass_b.glb" if (h_seed % 2 == 0) else "grass_a.glb")
+	if g_sc != null:
+		var grass := g_sc.instantiate() as Node3D
+		if grass != null:
+			var gs := 0.85 if (h_seed % 2 == 0) else 1.25
+			grass.scale = Vector3(gs, gs, gs)
+			grass.rotation_degrees.y = float((h_seed * 31) % 360)
+			bush.add_child(grass)
+			_prep_psx_foliage(grass, true)
+		var b_sc := _load_nature_scene("bush_branch.glb")
+		if b_sc != null and (h_seed % 2 == 0):
+			var br := b_sc.instantiate() as Node3D
+			if br != null:
+				br.scale = Vector3(0.42, 0.42, 0.42)
+				br.position = Vector3(0.0, -0.05, 0.0)
+				br.rotation_degrees.y = float((h_seed * 71) % 360)
+				bush.add_child(br)
+				_prep_psx_foliage(br, true)
+		return
 
 	var leaf_mat := StandardMaterial3D.new()
 	leaf_mat.albedo_color = Color(0.25, 0.44, 0.18)
@@ -3185,13 +3626,16 @@ func _build_raised_animal_barn(parent: Node3D) -> void:
 	mat_barn_plank.uv1_scale = Vector3(0.55, 0.55, 0.55)
 
 	var mat_barn_roof := StandardMaterial3D.new()
-	mat_barn_roof.albedo_texture = tex_roof
-	mat_barn_roof.albedo_color = Color(0.34, 0.36, 0.38)
-	mat_barn_roof.metallic = 0.35
-	mat_barn_roof.roughness = 0.68
+	var tex_zinc := _get_horror_texture("metal_zinc.png")
+	mat_barn_roof.albedo_texture = tex_zinc if tex_zinc != null else tex_roof
+	mat_barn_roof.albedo_color = Color(0.82, 0.82, 0.80) if tex_zinc != null else Color(0.34, 0.36, 0.38)
+	mat_barn_roof.metallic = 0.28 if tex_zinc != null else 0.35
+	mat_barn_roof.roughness = 0.74 if tex_zinc != null else 0.68
 	mat_barn_roof.uv1_triplanar = true
 	mat_barn_roof.uv1_world_triplanar = true
-	mat_barn_roof.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	mat_barn_roof.uv1_scale = Vector3(0.45, 0.45, 0.45) if tex_zinc != null else Vector3(0.35, 0.35, 0.35)
+	if tex_zinc != null:
+		mat_barn_roof.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 
 	var mat_barn_hay := StandardMaterial3D.new()
 	mat_barn_hay.albedo_color = Color(0.62, 0.52, 0.26)
@@ -3557,6 +4001,10 @@ func _tune_lights_recursive(node: Node) -> void:
 		lt.distance_fade_enabled = true
 		lt.distance_fade_begin = 14.0
 		lt.distance_fade_length = 4.0
+		if lt is OmniLight3D:
+			var np := str(lt.get_path())
+			if "TableLamp" in np:
+				lt.set_meta("blackout_role", "indoor_s2_out" if "Nightstand_15_Right" in np else "indoor_s1_out")
 	for ch in node.get_children():
 		_tune_lights_recursive(ch)
 

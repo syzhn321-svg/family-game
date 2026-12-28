@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://npa8p04wute4"
-path="res://.godot/imported/junction_box_electrical_junctionbox_small.png-854c58aec0d21f6ba08fcd1205d0cb3b.ctex"
+path.s3tc="res://.godot/imported/junction_box_electrical_junctionbox_small.png-854c58aec0d21f6ba08fcd1205d0cb3b.s3tc.ctex"
+path.etc2="res://.godot/imported/junction_box_electrical_junctionbox_small.png-854c58aec0d21f6ba08fcd1205d0cb3b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "45835728d871b3928397e38b900551a0"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/psx/utility/junction_box_electrical_junctionbox_small.png"
-dest_files=["res://.godot/imported/junction_box_electrical_junctionbox_small.png-854c58aec0d21f6ba08fcd1205d0cb3b.ctex"]
+dest_files=["res://.godot/imported/junction_box_electrical_junctionbox_small.png-854c58aec0d21f6ba08fcd1205d0cb3b.s3tc.ctex", "res://.godot/imported/junction_box_electrical_junctionbox_small.png-854c58aec0d21f6ba08fcd1205d0cb3b.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

@@ -586,6 +586,7 @@ func _build_hanging_lights() -> void:
 
 		var omni := OmniLight3D.new()
 		omni.name = str(sp["name"])
+		omni.set_meta("blackout_role", "indoor_s2_out")
 		omni.position = Vector3(0.0, -0.50, 0.0)
 		omni.light_color = Color(0.92, 0.74, 0.48)
 		omni.light_energy = float(sp["energy"])
@@ -596,6 +597,25 @@ func _build_hanging_lights() -> void:
 		omni.distance_fade_begin = 14.0
 		omni.distance_fade_length = 4.0
 		fixture.add_child(omni)
+
+
+func apply_blackout_state(state: int) -> void:
+	if mat_bulb_glow == null:
+		return
+	if state == 0:
+		mat_bulb_glow.albedo_color = Color(1.0, 0.92, 0.72)
+		mat_bulb_glow.emission_enabled = true
+		mat_bulb_glow.emission = Color(0.96, 0.78, 0.46)
+		mat_bulb_glow.emission_energy_multiplier = 1.6
+	elif state == 1:
+		mat_bulb_glow.albedo_color = Color(0.74, 0.58, 0.36)
+		mat_bulb_glow.emission_enabled = true
+		mat_bulb_glow.emission = Color(0.92, 0.62, 0.28)
+		mat_bulb_glow.emission_energy_multiplier = 0.45
+	else:
+		mat_bulb_glow.albedo_color = Color(0.24, 0.24, 0.22)
+		mat_bulb_glow.emission_enabled = false
+		mat_bulb_glow.emission_energy_multiplier = 0.0
 
 
 func _make_group(p_name: String) -> Node3D:

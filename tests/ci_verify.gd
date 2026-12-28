@@ -2139,6 +2139,9 @@ func _check_mobile_perf_and_shadow_layers() -> void:
 			over_budget_meshes += 1
 	if over_budget_meshes > 0:
 		_failures.append("%d gameplay meshes overlap >= 8 active static OmniLight3Ds" % over_budget_meshes)
+	# Reset house decay to State 0 before running baseline lighting culling regression tests
+	if _main_inst.has_method("set_house_decay_state"):
+		_main_inst.call("set_house_decay_state", 0, true)
 	# Doorway regression test: standing outside Master Bedroom at (4.5, 1.6, -3.0) looking inside must keep its ceiling light ON
 	var prev_cam := _main_inst.get_viewport().get_camera_3d() if _main_inst.get_viewport() else null
 	var test_cam := Camera3D.new()
@@ -2214,6 +2217,41 @@ func _check_mobile_perf_and_shadow_layers() -> void:
 			if not ds1.visible or not ds2.visible:
 				_failures.append("PsxWorldDressing state 2 should show both DecayState1 and DecayState2")
 			pwd.call("set_decay_state", 0)
+
+	# Verify progressive blackout toggles cleanly across State 0 -> 1 -> 2 -> 0
+	var he: Variant = _main_inst.get("house_env")
+	var lt_liv := _main_inst.get_node_or_null("home/HouseLights/RoomLight_Living") as OmniLight3D
+	var lt_door := _main_inst.get_node_or_null("home/HouseLights/RoomLight_LivingDoor") as OmniLight3D
+	var lt_hall := _main_inst.get_node_or_null("home/HouseLights/RoomLight_FamilyHall") as OmniLight3D
+	var lt_attic_st := _main_inst.get_node_or_null("HouseAttic/AtticStairwellLight") as OmniLight3D
+	var m_s1: StandardMaterial3D = he.get("mat_lamp_indoor_s1") if he != null else null
+	var m_s2: StandardMaterial3D = he.get("mat_lamp_indoor_s2") if he != null else null
+	if lt_liv == null or lt_door == null or lt_hall == null or lt_attic_st == null or m_s1 == null or m_s2 == null:
+		_failures.append("Progressive blackout setup missing expected named lights or lamp materials")
+	elif _main_inst.has_method("set_house_decay_state"):
+		_main_inst.call("set_house_decay_state", 0, true)
+		if not m_s1.emission_enabled or not m_s2.emission_enabled:
+			_failures.append("Blackout state 0 should keep indoor lamp bulbs emissive")
+		_main_inst.call("set_house_decay_state", 1, true)
+		if lt_liv.visible or lt_door.visible or m_s1.emission_enabled:
+			_failures.append("Blackout state 1 should kill S1 lights and bulb emission")
+		if not m_s2.emission_enabled:
+			_failures.append("Blackout state 1 should keep S2 surviving bulbs faintly emissive")
+		var hall_base_e := -1.0
+		var managed_list: Array = _main_inst.get("_managed_static_omnis")
+		for e in managed_list:
+			if e.get("node") == lt_hall:
+				hall_base_e = float(e.get("base_energy", -1.0))
+				break
+		if hall_base_e <= 0.1 or hall_base_e >= 0.6:
+			_failures.append("Blackout state 1 expected dimmed RoomLight_FamilyHall base_energy in (0.1, 0.6), got %.3f" % hall_base_e)
+		_main_inst.call("set_house_decay_state", 2, true)
+		if lt_liv.visible or lt_hall.visible or lt_attic_st.visible or m_s1.emission_enabled or m_s2.emission_enabled:
+			_failures.append("Blackout state 2 should kill all indoor lights and bulb emissions")
+		_main_inst.call("set_house_decay_state", 0, true)
+		if not m_s1.emission_enabled or not m_s2.emission_enabled:
+			_failures.append("Blackout restore to state 0 should re-enable indoor lamp bulb emissions")
+		print("[CI] Progressive blackout verified (State 0 ON -> State 1 partial/dim hall=%.2f -> State 2 total indoor blackout -> State 0 restored)." % hall_base_e)
 
 
 func _check_enemy_pathfinding_and_stealth() -> void:
