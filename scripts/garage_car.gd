@@ -26,7 +26,7 @@ const FUEL_BAY_UP_HINT := Vector3(-0.4087, 0.9127, 0.0)
 const FUEL_CUTOUT_HALF_U := 0.072
 const FUEL_CUTOUT_HALF_F := 0.082
 const FUEL_HINGE_F := 0.082
-const CAR_PARK_POS := Vector3(43.9, 0.015, -10.2)
+const CAR_PARK_POS := Vector3(42.35, 0.015, -9.35)
 
 const DOOR_LABELS: Array[String] = [
 	"Driver Door",
@@ -64,8 +64,8 @@ const WHEEL_LABELS: Array[String] = [
 ]
 
 const DRIVE_WAYPOINTS: Array[Vector3] = [
-	Vector3(43.9, 0.015, -10.2),
-	Vector3(43.9, 0.015, -18.5),
+	Vector3(42.35, 0.015, -9.35),
+	Vector3(42.35, 0.015, -18.5),
 	Vector3(35.0, 0.015, -21.5),
 	Vector3(22.0, 0.015, -22.2),
 	Vector3(16.0, 0.015, -23.5),

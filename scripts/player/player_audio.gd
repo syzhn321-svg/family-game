@@ -53,7 +53,7 @@ static func detect_surface(pos: Vector3) -> String:
 	# Cellar, underground tunnel, roofed garage, garage back shack
 	if pos.y < -0.6:
 		return "concrete"
-	if pos.x >= 40.0 and pos.x <= 49.5 and pos.z >= -16.5 and pos.z <= 1.6:
+	if (pos.x >= 40.0 and pos.x <= 45.35 and pos.z >= -12.8 and pos.z <= 1.6) or (pos.x >= 45.25 and pos.x <= 49.90 and pos.z >= -3.55 and pos.z <= -1.05):
 		return "concrete"
 	# Ground-floor ancestral house heritage tiles
 	if pos.x >= -0.5 and pos.x <= 40.0 and pos.z >= -16.5 and pos.z <= 20.5:

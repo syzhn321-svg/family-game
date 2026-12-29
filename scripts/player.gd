@@ -330,6 +330,7 @@ var crosshair_enabled: bool = false
 @export var is_high_beam: bool = false
 @export var is_uv_sweeping: bool = false
 var _haunt_light_mult: float = 1.0
+var _surge_light_mult: float = 1.0
 var _crank_stabilize_timer: float = 0.0
 var _lantern_ignite_timer: float = 0.0
 var _uv_sweep_timer: float = 0.0
@@ -1727,6 +1728,11 @@ func _apply_flashlight_energy(energy: float) -> void:
 	_flash().apply_flashlight_energy(energy)
 
 
+func set_power_surge_mult(mult: float) -> void:
+	_surge_light_mult = clampf(mult, 0.0, 1.35)
+	_apply_flashlight_energy(flashlight_energy)
+
+
 func _update_pontianak_light_haunt(delta: float) -> void:
 	_flash().update_pontianak_light_haunt(delta)
 
@@ -2911,6 +2917,7 @@ func reset_for_new_day(spawn_pos: Vector3) -> void:
 	flashlight_is_on = false
 	_prev_flashlight_on = false
 	_haunt_light_mult = 1.0
+	_surge_light_mult = 1.0
 	flashlight_energy = float(FLASHLIGHT_PROFILES.get_profile(flashlight_mode).get("base_energy", 2.0))
 	flashlight_battery = 100.0
 	_update_light_visibility()

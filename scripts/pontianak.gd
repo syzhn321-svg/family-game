@@ -36,7 +36,7 @@ const OUTSIDE_WAYPOINTS: Array[Vector3] = [
 	Vector3(10.33, 0.2, -13.0), # Outside front living sliding door
 	Vector3(16.0, 0.2, -21.0),  # Front yard inside gate
 	Vector3(21.70, 0.2, -13.0), # Outside front guest sliding door
-	Vector3(42.0, 0.2, -18.0),  # Garage driveway apron (north of Evo X)
+	Vector3(42.0, 0.2, -16.5),  # Garage driveway apron (north of Evo X)
 	Vector3(46.5, 0.2, 8.0),    # East side yard corridor
 	Vector3(35.66, 0.2, 24.7),  # Outside back kitchen door (clear north of barn)
 ]
@@ -1000,11 +1000,11 @@ func _init_nav_graph() -> void:
 		11: Vector3(35.66, 0.2, 24.7),   # Ext_BackKitchen outside (north of barn)
 		12: Vector3(46.2, 0.2, 24.7),    # SE compound corner (east of barn)
 		13: Vector3(46.5, 0.2, 8.0),     # East backyard corridor (south of cement shack)
-		14: Vector3(46.2, 0.2, -6.06),   # East garage corridor (east of Evo X)
+		14: Vector3(46.8, 0.2, -6.06),   # East garage corridor (east of carport pillars)
 		15: Vector3(41.5, 0.2, -6.06),   # Ext_EastSide outside (SW of Evo X)
-		16: Vector3(42.0, 0.2, -18.0),   # NE garage apron (north of Evo X)
+		16: Vector3(42.0, 0.2, -16.5),   # NE garage apron (north of Evo X)
 		17: Vector3(25.0, 0.2, -19.5),   # Front-east lawn (clear west & north of Room 9)
-		18: Vector3(46.2, 0.2, -17.5),   # Outer NE garage corner (east & north of Evo X)
+		18: Vector3(46.8, 0.2, -16.5),   # Outer NE garage corner (east & north of carport)
 	}
 	for pid: int in ext_pts.keys():
 		_astar.add_point(pid, ext_pts[pid])
@@ -1242,7 +1242,11 @@ func _compute_exterior_lock_sig() -> String:
 	if scene == null:
 		return ""
 	var shack_leaf := scene.get_node_or_null("GarageBackShack/Shack_GrilleDoor/Shack_GrilleDoor_Leaf")
-	return "1" if (shack_leaf != null and bool(shack_leaf.get("is_locked"))) else "0"
+	var east_leaf := scene.get_node_or_null("GarageBackShack/Shack_EastDoor/Shack_EastDoor_Leaf")
+	return "%s%s" % [
+		"1" if (shack_leaf != null and bool(shack_leaf.get("is_locked"))) else "0",
+		"1" if (east_leaf != null and bool(east_leaf.get("is_locked"))) else "0",
+	]
 
 
 func _compute_barn_lock_sig() -> String:

@@ -24,23 +24,6 @@ fog_enabled = true
 fog_light_color = Color(0.03, 0.04, 0.07, 1)
 fog_density = 0.009
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0qdo4"]
-albedo_color = Color(0.65, 0.64, 0.61, 1)
-roughness = 0.92
-
-[sub_resource type="BoxMesh" id="BoxMesh_sugp2"]
-material = SubResource("StandardMaterial3D_0qdo4")
-size = Vector3(8.2, 0.02, 12.46)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_00xd8"]
-albedo_color = Color(0.38, 0.39, 0.41, 1)
-metallic = 0.4
-roughness = 0.65
-
-[sub_resource type="BoxMesh" id="BoxMesh_jyhfs"]
-material = SubResource("StandardMaterial3D_00xd8")
-size = Vector3(8.55, 0.14, 12.76)
-
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_tbgi4"]
 albedo_color = Color(0.2, 0.12, 0.07, 1)
 roughness = 0.52
@@ -3701,18 +3684,6 @@ transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 38.5
 
 [node name="Refrigerator" parent="HouseFurniture/Room16_Kitchen" parent_id_path=PackedInt32Array(1567915510, 702051113) index="4" unique_id=42965190]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 30.965908, 0.64, 14.813105)
-
-[node name="@MeshInstance3D@331" parent="HouseFurniture/Exterior_RoofedGarage" parent_id_path=PackedInt32Array(1567915510, 692968939) index="0" unique_id=731236751]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.46, 0.005, -9.77)
-cast_shadow = 0
-mesh = SubResource("BoxMesh_sugp2")
-
-[node name="@MeshInstance3D@343" parent="HouseFurniture/Exterior_RoofedGarage" parent_id_path=PackedInt32Array(1567915510, 692968939) index="7" unique_id=51207096]
-transform = Transform3D(0.9980267, -0.06279051, 0, 0.06279051, 0.9980267, 0, 0, 0, 1, 42.605, 3.15, -9.91)
-mesh = SubResource("BoxMesh_jyhfs")
-
-[node name="GarageStorageShelves" parent="HouseFurniture/Exterior_RoofedGarage" parent_id_path=PackedInt32Array(1567915510, 692968939) index="9" unique_id=1348569329]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45.6, 0, -7.111249)
 
 [node name="InteriorMazeFurnishings" type="Node3D" parent="." unique_id=1208953992]
 

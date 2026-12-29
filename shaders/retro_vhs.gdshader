@@ -11,6 +11,7 @@ uniform float chromatic_aberration : hint_range(0.0, 0.005) = 0.0014;
 uniform float scanline_strength : hint_range(0.0, 0.25) = 0.06;
 uniform float noise_strength : hint_range(0.0, 0.1) = 0.022;
 uniform float vignette_strength : hint_range(0.0, 0.8) = 0.26;
+uniform float decay_dropout : hint_range(0.0, 1.0) = 0.0;
 
 float bayer4x4(vec2 p) {
 	int x = int(mod(p.x, 4.0));
@@ -38,10 +39,21 @@ void fragment() {
 	vec2 sample_uv = enable_pixel_snap ? ((pix_coord + 0.5) / virt_res) : SCREEN_UV;
 
 	vec3 col;
+	float d = clamp(decay_dropout, 0.0, 1.0);
 	if (enable_vhs_fx) {
+		float band_mask = 0.0;
+		if (d > 0.001) {
+			float band_y = fract(TIME * 3.7);
+			band_mask = smoothstep(0.18, 0.0, abs(sample_uv.y - band_y));
+			float row_rnd = hash12(vec2(floor(sample_uv.y * 96.0), floor(TIME * 36.0))) - 0.5;
+			sample_uv.x = clamp(sample_uv.x + row_rnd * (0.04 + 0.14 * band_mask) * d, 0.0, 1.0);
+		}
 		vec2 centered = sample_uv - vec2(0.5);
 		float edge_weight = dot(centered, centered) * 2.4;
 		float ca = chromatic_aberration * edge_weight;
+		if (d > 0.001) {
+			ca += 0.018 * d;
+		}
 
 		float r = texture(screen_tex, clamp(sample_uv + vec2(ca, 0.0), vec2(0.0), vec2(1.0))).r;
 		float g = texture(screen_tex, clamp(sample_uv, vec2(0.0), vec2(1.0))).g;
@@ -65,8 +77,20 @@ void fragment() {
 		// Soft edge vignette
 		float vig = 1.0 - dot(centered, centered) * vignette_strength * 2.0;
 		col *= clamp(vig, 0.45, 1.0);
+
+		if (d > 0.001) {
+			float snow = hash12(pix_coord + vec2(floor(TIME * 48.0) * 19.0, floor(TIME * 37.0) * 29.0));
+			float snow_mix = clamp(d * 0.55 + band_mask * d * 0.35, 0.0, 0.85);
+			col = mix(col, vec3(snow * 0.55), snow_mix);
+			col += vec3(0.35, 0.34, 0.32) * band_mask * d * (1.0 - smoothstep(0.62, 0.92, d));
+			float blackout = smoothstep(0.52, 0.90, d);
+			col *= (1.0 - blackout * 0.96);
+		}
 	} else {
 		col = texture(screen_tex, clamp(sample_uv, vec2(0.0), vec2(1.0))).rgb;
+		if (d > 0.001) {
+			col *= (1.0 - smoothstep(0.35, 0.88, d) * 0.97);
+		}
 	}
 
 	COLOR = vec4(col, 1.0);

@@ -594,9 +594,9 @@ func _upgrade_living_and_art(furn: Node3D) -> void:
 		# Utility wall details snapped flush to real walls
 		{"origin": Vector3(10.5, 1.48, 2.0), "dir": Vector3(0, 0, 1), "max_dist": 10.0, "kind": "prop", "glb": "utility/thermostat.glb", "depth_offset": 0.020, "scale": Vector3(1.25, 1.25, 1.25)},
 		{"origin": Vector3(12.2, 2.40, 2.0), "dir": Vector3(0, 0, 1), "max_dist": 10.0, "kind": "prop", "glb": "utility/junction_box.glb", "depth_offset": 0.022, "scale": Vector3(1.35, 1.35, 1.35)},
-		{"origin": Vector3(44.5, 1.45, -14.2), "dir": Vector3(1, 0, 0), "max_dist": 8.0, "kind": "prop", "glb": "utility/circuit_breaker.glb", "depth_offset": 0.06, "scale": Vector3(1.0, 1.0, 1.0), "rot_offset": Vector3(0.0, 90.0, 0.0)},
-		{"origin": Vector3(44.5, 1.35, -13.3), "dir": Vector3(1, 0, 0), "max_dist": 8.0, "kind": "prop", "glb": "utility/wall_switch.glb", "depth_offset": 0.03, "scale": Vector3(0.022, 0.022, 0.022)},
-		{"origin": Vector3(44.5, 1.85, -14.2), "dir": Vector3(1, 0, 0), "max_dist": 8.0, "kind": "prop", "glb": "utility/sign_chemical_rusty.glb", "depth_offset": 0.022, "scale": Vector3(0.16, 0.16, 0.16)},
+		{"origin": Vector3(41.5, 1.48, -8.25), "dir": Vector3(-1, 0, 0), "max_dist": 4.0, "kind": "prop", "glb": "utility/circuit_breaker.glb", "depth_offset": 0.06, "scale": Vector3(1.0, 1.0, 1.0), "rot_offset": Vector3(0.0, 90.0, 0.0)},
+		{"origin": Vector3(41.5, 1.35, -7.45), "dir": Vector3(-1, 0, 0), "max_dist": 4.0, "kind": "prop", "glb": "utility/wall_switch.glb", "depth_offset": 0.03, "scale": Vector3(0.022, 0.022, 0.022)},
+		{"origin": Vector3(41.5, 1.88, -8.25), "dir": Vector3(-1, 0, 0), "max_dist": 4.0, "kind": "prop", "glb": "utility/sign_chemical_rusty.glb", "depth_offset": 0.022, "scale": Vector3(0.16, 0.16, 0.16)},
 		# Eye-level dripping mold/moss seepage wall decals (State 1 & State 2)
 		{"origin": Vector3(8.5, 2.75, -2.5), "dir": Vector3(-1, 0, 0), "max_dist": 9.0, "kind": "drip_s1", "tex": "stain_drip_1.png", "size": Vector2(3.8, 2.2), "tint": Color(0.56, 0.57, 0.49, 0.82)},
 		{"origin": Vector3(12.5, 2.75, -2.5), "dir": Vector3(1, 0, 0), "max_dist": 9.0, "kind": "drip_s1", "tex": "stain_drip_1.png", "size": Vector2(3.8, 2.2), "tint": Color(0.56, 0.57, 0.49, 0.82)},
@@ -629,10 +629,11 @@ func _dress_garage_and_barn(furn: Node3D) -> void:
 	# Garage locker, rolling tool chest, bucket & shovel near workbench (clear of car!)
 	var garage: Node3D = furn.get_node_or_null("Exterior_RoofedGarage") as Node3D if furn else null
 	if garage:
-		_spawn_prop(garage, "retro/MetalLockerStorage.fbx", Vector3(45.55, 0.015, -12.35), Vector3(0.0, 90.0, 0.0), Vector3(0.92, 0.92, 0.92), "retro/MetalLockerStorage.png", "PsxGarageLocker")
-		_spawn_prop(garage, "retro/Bucket.fbx", Vector3(44.95, 0.015, -13.35), Vector3.ZERO, Vector3(0.90, 0.90, 0.90), "retro/Bucket.png", "PsxGarageBucket")
-		_spawn_prop(garage, "retro/Shovel.fbx", Vector3(45.85, 0.015, -15.35), Vector3(8.0, -90.0, 0.0), Vector3(0.95, 0.95, 0.95), "retro/Shovel.png", "PsxGarageShovel")
-		_spawn_prop(garage, "utility/rolling_tool_chest.glb", Vector3(45.55, 0.375, -10.85), Vector3(0.0, -90.0, 0.0), Vector3(0.18, 0.18, 0.18), "", "PsxRollingToolChest")
+		var gx: float = garage.position.x
+		_spawn_prop(garage, "retro/MetalLockerStorage.fbx", Vector3(40.35 - gx, 0.015, -11.95), Vector3(0.0, 90.0, 0.0), Vector3(0.92, 0.92, 0.92), "retro/MetalLockerStorage.png", "PsxGarageLocker")
+		_spawn_prop(garage, "retro/Bucket.fbx", Vector3(40.42 - gx, 0.015, -10.85), Vector3.ZERO, Vector3(0.90, 0.90, 0.90), "retro/Bucket.png", "PsxGarageBucket")
+		_spawn_prop(garage, "retro/Shovel.fbx", Vector3(40.28 - gx, 0.015, -12.42), Vector3(8.0, 90.0, 0.0), Vector3(0.95, 0.95, 0.95), "retro/Shovel.png", "PsxGarageShovel")
+		_spawn_prop(garage, "utility/rolling_tool_chest.glb", Vector3(44.55 - gx, 0.375, -7.25), Vector3(0.0, -90.0, 0.0), Vector3(0.18, 0.18, 0.18), "", "PsxRollingToolChest")
 
 	# Exterior Dumpster & Power Transformer tucked neatly INSIDE right brick wall (WALL_RIGHT_X = 50.0)
 	_spawn_prop(_static_root, "urban/dumpster_closed.glb", Vector3(48.95, 0.0, -18.5), Vector3(0.0, -90.0, 0.0), Vector3(0.95, 0.95, 0.95), "", "PsxDumpster")
@@ -913,7 +914,7 @@ func _populate_decay_layers() -> void:
 		["Can_1_Crushed", Vector3(10.5, 4.86, 3.2), Vector3(0, 50, 0), Vector3.ONE * 0.90],
 		# Garage Back Shack (concrete Y = 0.015)
 		["Sheet_Metal_1", Vector3(43.2, 0.55, 0.4), Vector3(-16, 15, 0), Vector3.ONE * 0.75],
-		["Concrete_Debris_1", Vector3(46.8, 0.12, -1.2), Vector3(-90, 28, 0), Vector3.ONE * 0.70],
+		["Concrete_Debris_1", Vector3(46.8, 0.06, -2.35), Vector3(-90, 28, 0), Vector3.ONE * 0.70],
 	]
 	for s in perm_specs:
 		_spawn_debris(_perm_grime, s[0], s[1], s[2], s[3])

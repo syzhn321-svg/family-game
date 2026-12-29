@@ -618,6 +618,20 @@ func apply_blackout_state(state: int) -> void:
 		mat_bulb_glow.emission_energy_multiplier = 0.0
 
 
+func apply_blackout_flicker_mult(mult: float) -> void:
+	if mat_bulb_glow == null:
+		return
+	var k: float = maxf(0.0, mult)
+	var em_e: float = 1.6 * k
+	mat_bulb_glow.emission_enabled = (em_e > 0.02)
+	mat_bulb_glow.emission_energy_multiplier = em_e
+	if mat_bulb_glow.emission_enabled:
+		mat_bulb_glow.albedo_color = Color(0.24, 0.24, 0.22).lerp(Color(1.0, 0.92, 0.72), clampf(k, 0.0, 1.0))
+		mat_bulb_glow.emission = Color(0.92, 0.62, 0.28).lerp(Color(0.96, 0.78, 0.46), clampf(k, 0.0, 1.0))
+	else:
+		mat_bulb_glow.albedo_color = Color(0.24, 0.24, 0.22)
+
+
 func _make_group(p_name: String) -> Node3D:
 	var n := Node3D.new()
 	n.name = p_name

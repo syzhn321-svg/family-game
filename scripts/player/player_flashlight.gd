@@ -110,14 +110,14 @@ func apply_role_profile() -> void:
 func apply_flashlight_energy(energy: float) -> void:
 	if p == null:
 		return
-	var eff_energy: float = energy * p._haunt_light_mult
+	var eff_energy: float = energy * p._haunt_light_mult * p._surge_light_mult
 	var is_lit: bool = p.flashlight_is_on and p.flashlight_enabled_by_host and (eff_energy > 0.05)
 	var active_model: Node3D = p.fp_item_model if (p.fp_item_model and is_instance_valid(p.fp_item_model)) else (p.retro_skeleton.held_item_model if (p.retro_skeleton and is_instance_valid(p.retro_skeleton) and p.retro_skeleton.held_item_model) else null)
 	if p.flashlight_mode == "lantern" and active_model and is_instance_valid(active_model):
 		var flame_fx = active_model.get_meta("flame_fx", null) if active_model.has_meta("flame_fx") else null
 		if flame_fx and is_instance_valid(flame_fx):
 			if flame_fx.has_method("set_haunt_intensity"):
-				flame_fx.call("set_haunt_intensity", clampf(1.0 - p._haunt_light_mult, 0.0, 1.0))
+				flame_fx.call("set_haunt_intensity", clampf(maxf(1.0 - p._haunt_light_mult, 1.0 - p._surge_light_mult), 0.0, 1.0))
 			if is_lit and flame_fx.has_method("get_flicker_energy_mult"):
 				eff_energy *= float(flame_fx.call("get_flicker_energy_mult"))
 	if p.flashlight:

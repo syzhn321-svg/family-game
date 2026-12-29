@@ -1275,8 +1275,8 @@ func _check_flashlight_roles() -> void:
 
 func _check_match_loot_spawns() -> void:
 	var containers := get_nodes_in_group("searchable_containers")
-	if containers.size() != 64:
-		_failures.append("Expected 64 searchable_containers in main.tscn, found %d" % containers.size())
+	if containers.size() != 67:
+		_failures.append("Expected 67 searchable_containers in main.tscn, found %d" % containers.size())
 
 	var main_consts: Dictionary = (_main_inst.get_script() as Script).get_script_constant_map()
 	var expected_items := _get_expected_escape_items(main_consts, false)
@@ -1411,6 +1411,11 @@ func _check_match_loot_spawns() -> void:
 		var roll_errors: Array[String] = []
 		var item_counts: Dictionary = {}
 		var pill_count := 0
+		var indoor_grille_keys := 0
+		var outdoor_escape_items := 0
+		var outer_cids: Array = main_consts.get("OUTER_CONTAINER_IDS", ["garage_workbench"])
+		var min_indoor_keys: int = int(main_consts.get("MIN_INDOOR_GRILLE_KEYS", 2))
+		var min_outdoor_loot: int = int(main_consts.get("OUTDOOR_LOOT_MIN", 4))
 		var surface_entries: Array[Dictionary] = []
 
 		for child in _main_inst.get_children():
@@ -1420,8 +1425,10 @@ func _check_match_loot_spawns() -> void:
 				var pos := (child as Node3D).global_position
 				item_counts[iid] = int(item_counts.get(iid, 0)) + 1
 				surface_entries.append({"name": nm, "pos": pos})
-				if iid in INDOOR_GRILLE_KEYS and (pos.x > 40.0 or pos.z > 24.0):
-					roll_errors.append("Indoor grille key '%s' spawned outdoors at %s" % [iid, str(pos)])
+				if pos.x > 40.0 or pos.z > 24.0:
+					outdoor_escape_items += 1
+				elif iid in INDOOR_GRILLE_KEYS:
+					indoor_grille_keys += 1
 			elif nm.begins_with("SanityPills_") and child is Node3D:
 				pill_count += 1
 				surface_entries.append({"name": nm, "pos": (child as Node3D).global_position})
@@ -1435,8 +1442,10 @@ func _check_match_loot_spawns() -> void:
 				pill_count += 1
 			elif not sid.is_empty():
 				item_counts[sid] = int(item_counts.get(sid, 0)) + 1
-				if sid in INDOOR_GRILLE_KEYS and cid == "garage_workbench":
-					roll_errors.append("Indoor grille key '%s' spawned in garage_workbench" % sid)
+				if cid in outer_cids:
+					outdoor_escape_items += 1
+				elif sid in INDOOR_GRILLE_KEYS:
+					indoor_grille_keys += 1
 				if sid in BULKY_ESCAPE_ITEMS and not bool(sc.get("is_large")):
 					roll_errors.append("Bulky item '%s' spawned in small container '%s'" % [sid, cid])
 
@@ -1444,10 +1453,13 @@ func _check_match_loot_spawns() -> void:
 			var wid := str(well.get("stored_item_id"))
 			if wid == "well_crank":
 				roll_errors.append("StoneWellCrank must not store 'well_crank' inside itself")
-			elif wid in INDOOR_GRILLE_KEYS:
-				roll_errors.append("StoneWellCrank must not store indoor grille key '%s'" % wid)
 			elif not wid.is_empty():
 				item_counts[wid] = int(item_counts.get(wid, 0)) + 1
+
+		if indoor_grille_keys < min_indoor_keys:
+			roll_errors.append("Only %d indoor grille key(s) spawned inside the house, expected at least %d" % [indoor_grille_keys, min_indoor_keys])
+		if outdoor_escape_items < min_outdoor_loot:
+			roll_errors.append("Only %d escape item(s) spawned outdoors, expected at least %d" % [outdoor_escape_items, min_outdoor_loot])
 
 		for req_id in expected_items:
 			var c := int(item_counts.get(req_id, 0))
@@ -2248,10 +2260,106 @@ func _check_mobile_perf_and_shadow_layers() -> void:
 		_main_inst.call("set_house_decay_state", 2, true)
 		if lt_liv.visible or lt_hall.visible or lt_attic_st.visible or m_s1.emission_enabled or m_s2.emission_enabled:
 			_failures.append("Blackout state 2 should kill all indoor lights and bulb emissions")
+		var lt_barn := _main_inst.get_node_or_null("RaisedAnimalBarn/BarnUpperLanternLight") as OmniLight3D
+		var lt_shack := _main_inst.get_node_or_null("GarageBackShack/ShackCeilingLight") as OmniLight3D
+		var lt_tunnel := _main_inst.get_node_or_null("UndergroundTunnel/TunnelLight_1") as OmniLight3D
+		var lt_zoo := _main_inst.get_node_or_null("ExteriorSideYards/MiniZoo/MiniZooLight") as OmniLight3D
+		var lt_cellar := _main_inst.get_node_or_null("BasementCellar/CellarCorridorLight") as OmniLight3D
+		var lt_secret := _main_inst.get_node_or_null("BasementCellar/SecretCellarLight") as OmniLight3D
+		if lt_barn == null or lt_shack == null or lt_tunnel == null or lt_zoo == null or lt_cellar == null or lt_secret == null:
+			_failures.append("Compound blackout verification missing one or more expected lights")
+		else:
+			if lt_barn.visible or lt_shack.visible or lt_tunnel.visible or lt_zoo.visible:
+				_failures.append("Blackout state 2 should turn off barn, shack, tunnel, and mini zoo lights")
+			var cellar_found := false
+			var secret_found := false
+			for e in managed_list:
+				var en = e.get("node")
+				if en == lt_cellar:
+					cellar_found = true
+					if bool(e.get("blackout_off", false)) or float(e.get("base_energy", 0.0)) <= 0.1:
+						_failures.append("Blackout state 2 must keep CellarCorridorLight dimmed (base_energy > 0.1, not off), got %.3f" % float(e.get("base_energy", 0.0)))
+				elif en == lt_secret:
+					secret_found = true
+					if not is_equal_approx(float(e.get("base_energy", -1.0)), float(e.get("orig_base_energy", -2.0))):
+						_failures.append("Blackout state 2 must leave SecretCellarLight candles untouched (%.3f vs %.3f)" % [float(e.get("base_energy", -1.0)), float(e.get("orig_base_energy", -2.0))])
+			if not cellar_found or not secret_found:
+				_failures.append("CellarCorridorLight or SecretCellarLight missing from _managed_static_omnis")
 		_main_inst.call("set_house_decay_state", 0, true)
 		if not m_s1.emission_enabled or not m_s2.emission_enabled:
 			_failures.append("Blackout restore to state 0 should re-enable indoor lamp bulb emissions")
-		print("[CI] Progressive blackout verified (State 0 ON -> State 1 partial/dim hall=%.2f -> State 2 total indoor blackout -> State 0 restored)." % hall_base_e)
+		print("[CI] Progressive blackout verified (State 0 ON -> State 1 partial/dim hall=%.2f -> State 2 total indoor/compound blackout, cellar dimmed, candles untouched -> State 0 restored)." % hall_base_e)
+
+	# Verify world-state sync helpers, State 2 via _apply_unlock, and cell flashlight idempotency
+	for req_method in ["_sync_world_state_to_peer", "_rpc_sync_house_decay_state", "_rpc_sync_enemy_revealed"]:
+		if not _main_inst.has_method(req_method):
+			_failures.append("main.gd missing required multiplayer sync method: %s" % req_method)
+	var secret_door := _main_inst.get_node_or_null("BasementCellar/SecretCellarDoor")
+	if secret_door != null and secret_door.has_method("_apply_unlock") and m_s1 != null and m_s2 != null and _main_inst.has_method("set_house_decay_state"):
+		var prev_intro: bool = bool(_main_inst.get("intro_active"))
+		_main_inst.set("intro_active", false)
+		_main_inst.call("set_house_decay_state", 0, true)
+		secret_door.call("_apply_unlock")
+		var ds2_chk: Node3D = pwd.get_node_or_null("PsxDynamicDecay/DecayState2") as Node3D if pwd != null else null
+		var retro_rect := _main_inst.get("_retro_rect") as ColorRect
+		var retro_mat := retro_rect.material as ShaderMaterial if retro_rect != null else null
+		if not bool(_main_inst.get("_decay_transition_active")) or int(_main_inst.get("_current_house_decay_state")) != 2:
+			_failures.append("SecretCellarDoor._apply_unlock() must start animated transition to house decay State 2")
+		_main_inst.call("_step_decay_transition", 0.25)
+		if ds2_chk != null and ds2_chk.visible:
+			_failures.append("DecayState2 must remain hidden during Beat 1 electrical surge before blackout cut")
+		_main_inst.call("_step_decay_transition", 0.32)
+		var mid_dropout: float = float(retro_mat.get_shader_parameter("decay_dropout")) if retro_mat != null else 0.0
+		if mid_dropout < 0.90:
+			_failures.append("Expected peak VHS blackout dropout >= 0.90 at swap time (t=0.57), got %.3f" % mid_dropout)
+		if ds2_chk != null and not ds2_chk.visible:
+			_failures.append("DecayState2 must become visible during Beat 2 peak blackout cut (t=0.57)")
+		_main_inst.call("_step_decay_transition", 0.60)
+		var end_dropout: float = float(retro_mat.get_shader_parameter("decay_dropout")) if retro_mat != null else 1.0
+		if bool(_main_inst.get("_decay_transition_active")) or end_dropout > 0.001 or m_s1.emission_enabled or m_s2.emission_enabled:
+			_failures.append("Animated decay transition did not finish cleanly to State 2 blackout (active=%s, dropout=%.3f)" % [str(_main_inst.get("_decay_transition_active")), end_dropout])
+		_main_inst.call("set_house_decay_state", 0, true)
+		_main_inst.set("intro_active", prev_intro)
+	var cellar_node := _main_inst.get_node_or_null("BasementCellar")
+	if cellar_node != null and _main_inst.has_method("_spawn_cell_flashlight_local"):
+		var had_cell0 := cellar_node.has_node("CellFlashlight_0")
+		var count_before := cellar_node.get_child_count()
+		_main_inst.call("_spawn_cell_flashlight_local", 0, "battery", 1)
+		var count_after_first := cellar_node.get_child_count()
+		_main_inst.call("_spawn_cell_flashlight_local", 0, "battery", 1)
+		var count_after_second := cellar_node.get_child_count()
+		if not cellar_node.has_node("CellFlashlight_0"):
+			_failures.append("_spawn_cell_flashlight_local did not keep exact node name CellFlashlight_0 on re-sync")
+		if count_after_second != count_after_first:
+			_failures.append("_spawn_cell_flashlight_local duplicated node on re-sync (%d -> %d)" % [count_after_first, count_after_second])
+		if not had_cell0:
+			var spawned_f := cellar_node.get_node_or_null("CellFlashlight_0")
+			if spawned_f != null:
+				cellar_node.remove_child(spawned_f)
+				spawned_f.free()
+			if cellar_node.get_child_count() != count_before:
+				_failures.append("CellFlashlight_0 idempotency cleanup left unexpected cellar child count")
+		print("[CI] World-state sync & cell flashlight idempotency checks passed.")
+
+	# Verify GarageBackShack outward East backyard door
+	var shack_east_leaf := _main_inst.get_node_or_null("GarageBackShack/Shack_EastDoor/Shack_EastDoor_Leaf") as Node3D
+	if shack_east_leaf == null:
+		_failures.append("GarageBackShack/Shack_EastDoor/Shack_EastDoor_Leaf missing")
+	else:
+		if bool(shack_east_leaf.get("is_locked")):
+			_failures.append("Shack_EastDoor_Leaf must start unlocked")
+		if not is_equal_approx(float(shack_east_leaf.get("swing_dir")), 1.0):
+			_failures.append("Shack_EastDoor_Leaf swing_dir must be +1.0 to swing outward East (+X)")
+		if _main_inst.get_node_or_null("GarageBackShack/ShackStorageCabinet") == null:
+			_failures.append("GarageBackShack/ShackStorageCabinet missing in extended L-shaped wing")
+		if _main_inst.get_node_or_null("GarageBackShack/ShackToolDresser") == null:
+			_failures.append("GarageBackShack/ShackToolDresser missing in extended L-shaped wing")
+		if _main_inst.get_node_or_null("GarageBackShack/ShackHidingWardrobe") == null:
+			_failures.append("GarageBackShack/ShackHidingWardrobe missing in extended L-shaped wing")
+		var pa_scr_wing := ResourceLoader.load("res://scripts/player/player_audio.gd") as Script
+		if pa_scr_wing != null and str(pa_scr_wing.call("detect_surface", Vector3(47.5, 0.2, -2.3))) != "concrete":
+			_failures.append("Extended GarageBackShack wing floor must detect as 'concrete' footsteps")
+		print("[CI] Shack_EastDoor & extended L-shaped storeroom wing verified.")
 
 
 func _check_enemy_pathfinding_and_stealth() -> void:
@@ -3161,8 +3269,8 @@ func _check_hiding_spots_and_wardrobe_drawers() -> void:
 
 	if beds.size() != 4:
 		_failures.append("Expected 4 under-bed hiding spots, found %d" % beds.size())
-	if wardrobes.size() != 7:
-		_failures.append("Expected 7 wardrobe hiding spots, found %d" % wardrobes.size())
+	if wardrobes.size() != 8:
+		_failures.append("Expected 8 wardrobe hiding spots, found %d" % wardrobes.size())
 
 	# 1. Under-bed 1-person occupancy lock
 	if not beds.is_empty():
@@ -3285,7 +3393,25 @@ func _check_new_day_reset() -> void:
 		_main_inst.remove_child(still_drop)
 		still_drop.free()
 
-	print("[CI] New-day reset verified (dropped item kept, hatch/bed/wardrobe reset, Day-2 pills=%d)." % day2_pills)
+	# Verify house decay state persists across new days (0 -> 0, 1 -> 1, 2 -> 2)
+	if _main_inst.has_method("set_house_decay_state") and _main_inst.has_method("_finish_decay_transition_now"):
+		var prev_intro_day: bool = bool(_main_inst.get("intro_active"))
+		_main_inst.set("intro_active", false)
+		for test_state in [0, 1, 2]:
+			_main_inst.call("set_house_decay_state", test_state, true)
+			_main_inst.call("_close_doors_for_new_day", _main_inst)
+			_main_inst.call("_apply_blackout_to_managed_omnis", int(_main_inst.get("_current_house_decay_state")))
+			if int(_main_inst.get("_current_house_decay_state")) != test_state:
+				_failures.append("New-day reset changed house decay state %d -> %d" % [test_state, int(_main_inst.get("_current_house_decay_state"))])
+		_main_inst.call("set_house_decay_state", 0, true)
+		_main_inst.call("set_house_decay_state", 1, false, true)
+		_main_inst.call("_finish_decay_transition_now")
+		if int(_main_inst.get("_current_house_decay_state")) != 1 or bool(_main_inst.get("_decay_transition_active")):
+			_failures.append("_finish_decay_transition_now() did not commit pending State 1 transition cleanly")
+		_main_inst.call("set_house_decay_state", 0, true)
+		_main_inst.set("intro_active", prev_intro_day)
+
+	print("[CI] New-day reset verified (dropped item kept, hatch/bed/wardrobe reset, decay states 0/1/2 persisted, Day-2 pills=%d)." % day2_pills)
 
 
 func _check_voice_and_signaling_unit() -> void:

@@ -328,6 +328,7 @@ func _build_west_mini_zoo(parent: Node3D) -> void:
 	_add_box(zoo, Vector3(0.14, 0.06, 0.14), mat_iron_wire, Vector3(-13.2, 2.40, cz), false, false)
 	var bulb := OmniLight3D.new()
 	bulb.name = "MiniZooLight"
+	bulb.set_meta("blackout_role", "indoor_s2_out")
 	bulb.position = Vector3(-13.2, 2.30, cz)
 	bulb.light_color = Color(1.0, 0.86, 0.62)
 	bulb.light_energy = 0.85
@@ -600,7 +601,10 @@ func _build_east_yard_props(parent: Node3D) -> void:
 	_add_cyl(ey, 0.31, 0.30, 0.88, mat_zinc_roof, Vector3(47.6, 0.44, 16.5), true, true, 12)
 	_add_cyl(ey, 0.28, 0.28, 0.06, mat_iron_wire, Vector3(47.6, 0.86, 16.5), false, false, 12)
 
-	# Concrete service stepping slabs connecting GarageBackShack -> RaisedAnimalBarn
+	# Concrete service stepping slabs connecting Shack_EastDoor -> RaisedAnimalBarn
+	_add_box(ey, Vector3(0.52, 0.035, 0.84), mat_cement_brick, Vector3(46.05, 0.018, -0.38), false, false)
+	_add_box(ey, Vector3(0.84, 0.035, 0.52), mat_cement_brick, Vector3(46.20, 0.018, 0.65), false, false)
+	_add_box(ey, Vector3(0.84, 0.035, 0.52), mat_cement_brick, Vector3(45.45, 0.018, 1.65), false, false)
 	var ez := 2.5
 	var ei := 0
 	while ez <= 25.0:

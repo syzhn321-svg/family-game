@@ -1143,7 +1143,7 @@ roughness = 0.92
 
 [sub_resource type="BoxMesh" id="BoxMesh_q8ha6"]
 material = SubResource("StandardMaterial3D_0qdo4")
-size = Vector3(8.24, 0.02, 12.5)
+size = Vector3(5.2, 0.02, 9.2)
 
 [sub_resource type="BoxMesh" id="BoxMesh_ou43h"]
 material = SubResource("StandardMaterial3D_0qdo4")
@@ -1173,7 +1173,7 @@ roughness = 0.65
 
 [sub_resource type="BoxMesh" id="BoxMesh_7el5f"]
 material = SubResource("StandardMaterial3D_00xd8")
-size = Vector3(10.1, 0.14, 13.1)
+size = Vector3(5.65, 0.14, 9.65)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kpxf1"]
 albedo_color = Color(0.36, 0.28, 0.2, 1)
@@ -2810,45 +2810,45 @@ shape = SubResource("BoxShape3D_lwjd4")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0, 0)
 
 [node name="@MeshInstance3D@331" type="MeshInstance3D" parent="Exterior_RoofedGarage" unique_id=731236751]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.43, 0.005, -9.75)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40.85, 0.005, -8.1)
 mesh = SubResource("BoxMesh_q8ha6")
 
 [node name="@MeshInstance3D@334" type="MeshInstance3D" parent="Exterior_RoofedGarage" unique_id=1013792356]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.2, 1.6, -15.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.25, 1.6, -12.4)
 mesh = SubResource("BoxMesh_ou43h")
 
 [node name="@StaticBody3D@335" type="StaticBody3D" parent="Exterior_RoofedGarage" unique_id=1542178001]
 
 [node name="@CollisionShape3D@336" type="CollisionShape3D" parent="Exterior_RoofedGarage/@StaticBody3D@335" unique_id=1013626567]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.2, 1.6, -15.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.25, 1.6, -12.4)
 shape = SubResource("BoxShape3D_54naa")
 
 [node name="@MeshInstance3D@337" type="MeshInstance3D" parent="Exterior_RoofedGarage" unique_id=864519198]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.2, 1.6, -9.75)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.25, 1.6, -8.1)
 mesh = SubResource("BoxMesh_nrf2v")
 
 [node name="@StaticBody3D@338" type="StaticBody3D" parent="Exterior_RoofedGarage" unique_id=848331991]
 
 [node name="@CollisionShape3D@339" type="CollisionShape3D" parent="Exterior_RoofedGarage/@StaticBody3D@338" unique_id=1133913630]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.2, 1.6, -9.75)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.25, 1.6, -8.1)
 shape = SubResource("BoxShape3D_8e2tt")
 
 [node name="@MeshInstance3D@340" type="MeshInstance3D" parent="Exterior_RoofedGarage" unique_id=48494944]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.2, 1.6, -4)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.25, 1.6, -3.85)
 mesh = SubResource("BoxMesh_yv1wr")
 
 [node name="@StaticBody3D@341" type="StaticBody3D" parent="Exterior_RoofedGarage" unique_id=2105179116]
 
 [node name="@CollisionShape3D@342" type="CollisionShape3D" parent="Exterior_RoofedGarage/@StaticBody3D@341" unique_id=2083133908]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.2, 1.6, -4)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 43.25, 1.6, -3.85)
 shape = SubResource("BoxShape3D_r405w")
 
 [node name="@MeshInstance3D@343" type="MeshInstance3D" parent="Exterior_RoofedGarage" unique_id=51207096]
-transform = Transform3D(0.9980267, -0.06279051, 0, 0.06279051, 0.9980267, 0, 0, 0, 1, 41.75, 3.15, -9.75)
+transform = Transform3D(0.9980267, -0.06279051, 0, 0.06279051, 0.9980267, 0, 0, 0, 1, 41.075, 3.15, -8.225)
 mesh = SubResource("BoxMesh_7el5f")
 
 [node name="GarageWorkbench" type="StaticBody3D" parent="Exterior_RoofedGarage" unique_id=510387649]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45.5, 0, -14.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.75, 0, -11.05)
 metadata/_edit_group_ = true
 
 [node name="Mesh" type="MeshInstance3D" parent="Exterior_RoofedGarage/GarageWorkbench" unique_id=89201590]
@@ -2860,7 +2860,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
 shape = SubResource("BoxShape3D_vkws8")
 
 [node name="GarageStorageShelves" type="StaticBody3D" parent="Exterior_RoofedGarage" unique_id=1348569329]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45.6, 0, -6.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42.82, 0, -5.6)
 metadata/_edit_group_ = true
 
 [node name="Mesh" type="MeshInstance3D" parent="Exterior_RoofedGarage/GarageStorageShelves" unique_id=332430564]

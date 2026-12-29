@@ -19,6 +19,7 @@ const PLACED_LANTERN_SCRIPT := preload("res://scripts/placed_lantern.gd")
 const WORLD_ITEM_PICKUP_SCRIPT := preload("res://scripts/world_item_pickup.gd")
 const DROPPED_ITEM_PHYSICS_SCRIPT := preload("res://scripts/dropped_item_physics.gd")
 const RETRO_VHS_SHADER := preload("res://shaders/retro_vhs.gdshader")
+const AUDIO_BANK := preload("res://scripts/audio_bank.gd")
 
 signal enemy_revealed_changed(revealed: bool, reason: String)
 
@@ -72,7 +73,21 @@ const INDOOR_TABLE_SPECS: Array[Dictionary] = [
 
 const GARAGE_TABLE_SPECS: Array[Dictionary] = [
 	{"root": "HouseFurniture", "path": "Exterior_RoofedGarage/GarageWorkbench", "offset": Vector3(0.0, 0.90, 0.35)},
+	{"root": "GarageBackShack", "path": "BackWallShelves", "offset": Vector3(0.0, 0.96, 0.0)},
+	{"root": "GarageBackShack", "path": "ShackStorageCabinet", "offset": Vector3(0.0, 1.09, 0.0)},
+	{"root": "GarageBackShack", "path": "ShackToolDresser", "offset": Vector3(0.0, 0.87, 0.0)},
 ]
+
+const OUTER_CONTAINER_IDS: Array[String] = [
+	"garage_workbench",
+	"shack_cabinet",
+	"shack_tool_drawer",
+	"ward_drawer_garagebackshack_shackhidingwardrobe",
+]
+
+const MIN_INDOOR_GRILLE_KEYS: int = 2
+const OUTDOOR_LOOT_MIN: int = 4
+const OUTDOOR_LOOT_MAX: int = 5
 
 const BARN_PEN_SPECS: Array[Dictionary] = [
 	{"root": "RaisedAnimalBarn", "path": "Cage_Left_1", "offset": Vector3(40.08, 2.32, 27.64)},
@@ -113,6 +128,16 @@ var intro_cutscene: Node3D = null
 var intro_active: bool = true
 var enemy_reveal_mode: String = "triggered"
 var enemy_revealed: bool = false
+var _current_house_decay_state: int = 0
+const DECAY_TRANSITION_DURATION: float = 1.10
+const DECAY_SWAP_TIME: float = 0.56
+var _decay_transition_active: bool = false
+var _decay_transition_time: float = 0.0
+var _decay_transition_from: int = 0
+var _decay_transition_target: int = 0
+var _decay_transition_swapped: bool = false
+var _decay_sfx_player: AudioStreamPlayer = null
+static var _decay_sfx_cache: Dictionary = {}
 var _enemy_reveal_timer: Timer = null
 var _spawn_slot: int = 0
 var _shuffled_cell_indices: Array[int] = [0, 1, 2, 3]
@@ -249,6 +274,7 @@ func _rpc_client_entered_world() -> void:
 	if sender_id <= 0:
 		return
 	_clients_in_world[sender_id] = true
+	_sync_world_state_to_peer(sender_id)
 	if _world_players_spawned:
 		_spawn_player(sender_id)
 	elif _are_all_clients_in_world():
@@ -559,20 +585,280 @@ func reveal_enemy(reason: String = "trigger") -> void:
 		pontianak_node.set_active(true)
 	if pocong_node and pocong_node.has_method("set_active"):
 		pocong_node.set_active(true)
-	set_house_decay_state(1)
+	var animate_decay: bool = (reason != "immediate" and reason != "sync")
+	set_house_decay_state(1, false, animate_decay)
 	enemy_revealed_changed.emit(true, reason)
 
 
-func set_house_decay_state(state: int, force_reset: bool = false) -> void:
-	var target_state: int = clampi(state, 0, 2)
+func set_house_decay_state(state: int, force_reset: bool = false, animate: bool = false) -> void:
+	var clamped: int = clampi(state, 0, 2)
+	var prev_state: int = _current_house_decay_state
 	var dressing := get_node_or_null("PsxWorldDressing")
 	if dressing and dressing.has_method("set_decay_state"):
-		var cur_state: int = int(dressing.get("current_decay_state"))
-		target_state = clampi(state, 0, 2) if force_reset else maxi(cur_state, clampi(state, 0, 2))
+		prev_state = maxi(prev_state, int(dressing.get("current_decay_state")))
+	var target_state: int = clamped if force_reset else maxi(prev_state, clamped)
+	if animate and not force_reset and target_state > prev_state and not intro_active and not _day_transition_active:
+		_current_house_decay_state = target_state
+		if _decay_transition_active:
+			_decay_transition_target = maxi(_decay_transition_target, target_state)
+			_decay_transition_swapped = false
+			_decay_transition_time = minf(_decay_transition_time, 0.40)
+		else:
+			_decay_transition_active = true
+			_decay_transition_time = 0.0
+			_decay_transition_from = prev_state
+			_decay_transition_target = target_state
+			_decay_transition_swapped = false
+		if _retro_layer and is_instance_valid(_retro_layer):
+			_retro_layer.visible = true
+		_play_decay_transition_sfx(target_state)
+		return
+	_cancel_decay_transition_fx()
+	_current_house_decay_state = target_state
+	if dressing and dressing.has_method("set_decay_state"):
 		dressing.call("set_decay_state", target_state)
 	if house_env and house_env.has_method("apply_decay_visual_state"):
 		house_env.call("apply_decay_visual_state", target_state)
 	_apply_blackout_to_managed_omnis(target_state)
+
+
+func _set_decay_dropout_shader(value: float) -> void:
+	if _retro_rect and is_instance_valid(_retro_rect):
+		var mat := _retro_rect.material as ShaderMaterial
+		if mat:
+			mat.set_shader_parameter("decay_dropout", clampf(value, 0.0, 1.0))
+
+
+func _set_players_power_surge_mult(elec_mult: float, lantern_mult: float) -> void:
+	if not is_inside_tree():
+		return
+	for p in get_tree().get_nodes_in_group("players"):
+		if not is_instance_valid(p) or p.is_queued_for_deletion():
+			continue
+		if p.has_method("set_power_surge_mult"):
+			var is_lantern: bool = (str(p.get("flashlight_mode")) == "lantern")
+			p.call("set_power_surge_mult", lantern_mult if is_lantern else elec_mult)
+
+
+func _cancel_decay_transition_fx() -> void:
+	_decay_transition_active = false
+	_decay_transition_time = 0.0
+	_decay_transition_swapped = false
+	_set_decay_dropout_shader(0.0)
+	_apply_visual_presets()
+	_set_players_power_surge_mult(1.0, 1.0)
+
+
+func _finish_decay_transition_now() -> void:
+	if not _decay_transition_active:
+		return
+	var final_s: int = _decay_transition_target
+	_cancel_decay_transition_fx()
+	_current_house_decay_state = final_s
+	var dressing := get_node_or_null("PsxWorldDressing")
+	if dressing and dressing.has_method("set_decay_state"):
+		dressing.call("set_decay_state", final_s)
+	if house_env and house_env.has_method("apply_decay_visual_state"):
+		house_env.call("apply_decay_visual_state", final_s)
+	_apply_blackout_to_managed_omnis(final_s)
+
+
+func _apply_decay_flicker_to_managed_omnis(mult_s1: float, mult_s2: float, mult_porch: float) -> void:
+	for entry in _managed_static_omnis:
+		var raw_lt: Variant = entry.get("node")
+		if not is_instance_valid(raw_lt) or not (raw_lt is OmniLight3D):
+			continue
+		var lt := raw_lt as OmniLight3D
+		if not lt.is_inside_tree() or lt.is_queued_for_deletion():
+			continue
+		var role: String = str(entry.get("blackout_role", ""))
+		if role.is_empty():
+			role = str(lt.get_meta("blackout_role", ""))
+			entry["blackout_role"] = role
+		var role_mult: float = -1.0
+		match role:
+			"indoor_s1_out":
+				role_mult = mult_s1
+			"indoor_s2_out":
+				role_mult = mult_s2
+			"porch":
+				role_mult = mult_porch
+		if role_mult < 0.0:
+			continue
+		var orig_e: float = float(entry.get("orig_base_energy", entry.get("base_energy", lt.light_energy)))
+		var e: float = maxf(0.0, orig_e * role_mult)
+		lt.light_energy = e
+		# Never exceed Forward Mobile's 8-light-per-mesh budget by turning on non-desired lights.
+		if bool(entry.get("desired", false)) or lt.visible:
+			lt.visible = (e > 0.01)
+
+
+func _step_decay_transition(delta: float) -> void:
+	if not _decay_transition_active:
+		return
+	_decay_transition_time += maxf(delta, 0.0)
+	var t: float = _decay_transition_time
+	var from_s: int = _decay_transition_from
+	var to_s: int = _decay_transition_target
+
+	var s1: float = 0.0
+	var s2: float = 0.0
+	var porch: float = 0.0
+	var dropout: float = 0.0
+	var p_elec_mult: float = 1.0
+	var p_lantern_mult: float = 1.0
+
+	if t < 0.46:
+		# Beat 1: Electrical surge / stutter before the breaker blows
+		var surge: float = 0.08
+		if t < 0.08:
+			surge = 0.12
+		elif t < 0.15:
+			surge = 1.38
+		elif t < 0.21:
+			surge = 0.06
+		elif t < 0.28:
+			surge = 1.15
+		elif t < 0.35:
+			surge = 0.04
+		elif t < 0.41:
+			surge = 1.30
+		s1 = surge if from_s == 0 else 0.0
+		s2 = surge * (1.0 if from_s == 0 else 0.30)
+		porch = surge * (1.0 if from_s == 0 else 0.45)
+		dropout = clampf((t / 0.46) * 0.26 + (0.12 if surge < 0.2 else 0.0), 0.0, 0.38)
+		var sc: float = clampf(surge, 0.0, 1.0)
+		p_elec_mult = lerpf(0.18, 0.90, sc)
+		p_lantern_mult = lerpf(0.32, 0.85, sc)
+	elif t < 0.68:
+		# Beat 2: Blackout cut + peak VHS tape dropout hiding the 3D swap
+		s1 = 0.0
+		s2 = 0.0
+		porch = 0.0
+		if t < 0.53:
+			dropout = lerpf(0.38, 1.0, (t - 0.46) / 0.07)
+		elif t <= 0.61:
+			dropout = 1.0
+		else:
+			dropout = lerpf(1.0, 0.32, (t - 0.61) / 0.07)
+		p_elec_mult = 0.05
+		p_lantern_mult = 0.15
+		if t >= DECAY_SWAP_TIME and not _decay_transition_swapped:
+			_decay_transition_swapped = true
+			var dressing := get_node_or_null("PsxWorldDressing")
+			if dressing and dressing.has_method("set_decay_state"):
+				dressing.call("set_decay_state", to_s)
+			if house_env and house_env.has_method("apply_decay_visual_state"):
+				house_env.call("apply_decay_visual_state", to_s)
+			_apply_blackout_to_managed_omnis(to_s)
+	elif t < DECAY_TRANSITION_DURATION:
+		# Beat 3: Recovery / dying aftermath
+		var u: float = (t - 0.68) / (DECAY_TRANSITION_DURATION - 0.68)
+		dropout = maxf(0.0, (1.0 - clampf(u * 2.4, 0.0, 1.0)) * 0.32 + (0.14 if (t >= 0.76 and t <= 0.81) else 0.0))
+		var rec_p: float = lerpf(0.25, 1.0, clampf((t - 0.68) / 0.16, 0.0, 1.0))
+		p_elec_mult = rec_p
+		p_lantern_mult = rec_p
+		s1 = 0.0
+		if to_s == 1:
+			var k_rec: float = 1.0
+			if t < 0.74:
+				k_rec = 0.10
+			elif t < 0.80:
+				k_rec = 0.55
+			elif t < 0.87:
+				k_rec = 0.14
+			elif t < 0.95:
+				k_rec = 0.88
+			s2 = 0.30 * k_rec
+			porch = 0.45 * k_rec
+		else:
+			s2 = 0.42 if t < 0.75 else 0.0
+			porch = 0.25
+	else:
+		_finish_decay_transition_now()
+		return
+
+	_set_decay_dropout_shader(dropout)
+	if house_env and house_env.has_method("apply_blackout_flicker_mult"):
+		house_env.call("apply_blackout_flicker_mult", s1, s2, porch)
+	_apply_decay_flicker_to_managed_omnis(s1, s2, porch)
+	_set_players_power_surge_mult(p_elec_mult, p_lantern_mult)
+
+
+static func _get_decay_transition_sfx(target_state: int) -> AudioStreamWAV:
+	var key: int = 2 if target_state >= 2 else 1
+	if _decay_sfx_cache.has(key):
+		return _decay_sfx_cache[key] as AudioStreamWAV
+	var mix_rate: int = 22050
+	var dur: float = 1.08
+	var total_samples: int = int(roundf(dur * float(mix_rate)))
+	var buf := PackedByteArray()
+	buf.resize(total_samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41007 + key * 97
+	var sub_phase: float = 0.0
+	var whine_phase: float = 0.0
+	for i in range(total_samples):
+		var t: float = float(i) / float(mix_rate)
+		var sample: float = 0.0
+		if t < 0.46:
+			# 50 Hz mains hum + 150 Hz harmonic + crackling arc bursts aligned with surge dips
+			var hum: float = sin(t * TAU * 50.0) * 0.24 + sin(t * TAU * 150.0) * 0.14
+			var in_dip: bool = (t < 0.08) or (t >= 0.15 and t < 0.21) or (t >= 0.28 and t < 0.35) or (t >= 0.41)
+			var env: float = (0.35 if in_dip else 0.95) * clampf(t / 0.03, 0.0, 1.0)
+			var arc: float = rng.randf_range(-1.0, 1.0) * (0.34 if in_dip else 0.10)
+			if not in_dip and rng.randf() < 0.04:
+				arc *= 2.4
+			sample = hum * env + arc
+		elif t < 0.66:
+			# Sharp breaker clack + harsh VHS tape static hiss + deep sub-bass drop
+			var u: float = (t - 0.46) / 0.20
+			var clack: float = exp(-(t - 0.46) * 90.0) * (0.65 * rng.randf_range(-1.0, 1.0) + 0.35 * sin((t - 0.46) * TAU * 190.0))
+			var hiss_env: float = sin(clampf(u, 0.0, 1.0) * PI)
+			var hiss: float = rng.randf_range(-1.0, 1.0) * 0.42 * hiss_env
+			var sub_freq: float = lerpf(58.0, 26.0, u)
+			sub_phase += (TAU * sub_freq) / float(mix_rate)
+			var sub_amp: float = (0.60 if key >= 2 else 0.42) * (1.0 - u * 0.35)
+			sample = clack + hiss + sin(sub_phase) * sub_amp
+		else:
+			# Capacitor power-down decay whine
+			var u2: float = clampf((t - 0.66) / (dur - 0.66), 0.0, 1.0)
+			var wf: float = lerpf(220.0, 55.0, u2)
+			whine_phase += (TAU * wf) / float(mix_rate)
+			var tail_env: float = pow(1.0 - u2, 2.1)
+			sample = sin(whine_phase) * 0.24 * tail_env + sin(t * TAU * 50.0) * 0.06 * tail_env
+		var pcm: int = clampi(int(roundf(clampf(sample, -0.96, 0.96) * 32767.0)), -32768, 32767)
+		buf.encode_s16(i * 2, pcm)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = mix_rate
+	wav.stereo = false
+	wav.data = buf
+	_decay_sfx_cache[key] = wav
+	return wav
+
+
+func _play_decay_transition_sfx(target_state: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if _decay_sfx_player == null or not is_instance_valid(_decay_sfx_player):
+		_decay_sfx_player = AudioStreamPlayer.new()
+		_decay_sfx_player.name = "DecayTransitionSFX"
+		_decay_sfx_player.bus = AUDIO_BANK.resolve_bus(&"SFX")
+		add_child(_decay_sfx_player)
+	_decay_sfx_player.stream = _get_decay_transition_sfx(target_state)
+	_decay_sfx_player.volume_db = -3.5 if target_state >= 2 else -5.0
+	_decay_sfx_player.play()
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_sync_house_decay_state(state: int, force_reset: bool = false) -> void:
+	set_house_decay_state(state, force_reset)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_sync_enemy_revealed(reason: String = "sync") -> void:
+	reveal_enemy(reason)
 
 
 func _apply_blackout_to_managed_omnis(state: int) -> void:
@@ -625,7 +911,9 @@ func _spawn_enemies() -> void:
 		)
 
 
-func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
+func _sync_world_state_to_peer(peer_id: int) -> void:
+	if peer_id <= 1 or multiplayer == null or multiplayer.multiplayer_peer == null or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer) or not multiplayer.is_server():
+		return
 	for c_idx in _cell_pickups.keys():
 		var cellar_node := get_node_or_null("BasementCellar")
 		if cellar_node and cellar_node.has_node("CellFlashlight_%d" % int(c_idx)):
@@ -636,8 +924,25 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 		var n_name := str(entry.get("name", ""))
 		if not n_name.is_empty() and get_node_or_null(n_name) != null:
 			active_items.append(entry)
-	if not active_items.is_empty() or not _container_item_map.is_empty() or not _well_item_id.is_empty():
-		_rpc_spawn_escape_items.rpc_id(peer_id, active_items, _container_item_map, _well_item_id)
+	var active_container_map: Dictionary = {}
+	if not _container_item_map.is_empty():
+		var sc_by_id: Dictionary = {}
+		for sc in get_tree().get_nodes_in_group("searchable_containers"):
+			if is_instance_valid(sc) and sc.get("container_id") != null:
+				sc_by_id[str(sc.get("container_id"))] = sc
+		for cid_key in _container_item_map.keys():
+			var cid := str(cid_key)
+			var item_id := str(_container_item_map[cid_key])
+			var sc: Node = sc_by_id.get(cid, null)
+			if sc != null and str(sc.get("stored_item_id")) == item_id and is_instance_valid(sc.get("_pickup_node")):
+				active_container_map[cid] = item_id
+	var active_well_id := ""
+	if not _well_item_id.is_empty():
+		var well_check := get_node_or_null("StoneWellCrank")
+		if well_check and not str(well_check.get("stored_item_id")).is_empty():
+			active_well_id = _well_item_id
+	if not active_items.is_empty() or not active_container_map.is_empty() or not active_well_id.is_empty():
+		_rpc_spawn_escape_items.rpc_id(peer_id, active_items, active_container_map, active_well_id)
 	var active_pills: Array = []
 	for entry in _sanity_pills_entries:
 		var p_name := str(entry.get("name", ""))
@@ -685,6 +990,14 @@ func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
 	var sc_states := _collect_searchable_container_states()
 	if not sc_states.is_empty():
 		_rpc_sync_searchable_containers.rpc_id(peer_id, sc_states)
+	if enemy_revealed:
+		_rpc_sync_enemy_revealed.rpc_id(peer_id, "sync")
+	if _current_house_decay_state > 0:
+		_rpc_sync_house_decay_state.rpc_id(peer_id, _current_house_decay_state, false)
+
+
+func _on_player_connected(peer_id: int, _info: Dictionary) -> void:
+	_sync_world_state_to_peer(peer_id)
 	_spawn_player(peer_id)
 
 
@@ -872,6 +1185,7 @@ func _spawn_cell_flashlight_local(cell_idx: int, mode: String, owner_id: int) ->
 	var pickup_name := "CellFlashlight_%d" % cell_idx
 	var old_pickup := cellar_node.get_node_or_null(pickup_name)
 	if old_pickup and is_instance_valid(old_pickup):
+		cellar_node.remove_child(old_pickup)
 		old_pickup.queue_free()
 
 	var pickup := FLASHLIGHT_PICKUP_SCRIPT.new()
@@ -1224,15 +1538,16 @@ func _spawn_escape_items() -> void:
 	inside_keys.shuffle()
 
 	var indoor_slots: Array[Dictionary] = []
-	var has_garage_workbench := false
+	var outer_containers: Array[Dictionary] = []
 	for sc in get_tree().get_nodes_in_group("searchable_containers"):
 		if is_instance_valid(sc) and sc.get("container_id") != null:
 			var cid := str(sc.get("container_id"))
 			if not cid.is_empty():
-				if cid == "garage_workbench":
-					has_garage_workbench = true
+				var c_slot := {"type": "container", "cid": cid, "is_large": bool(sc.get("is_large"))}
+				if cid in OUTER_CONTAINER_IDS:
+					outer_containers.append(c_slot)
 				else:
-					indoor_slots.append({"type": "container", "cid": cid, "is_large": bool(sc.get("is_large"))})
+					indoor_slots.append(c_slot)
 	for pos in indoor_tables:
 		indoor_slots.append({"type": "surface", "pos": pos})
 	indoor_slots.shuffle()
@@ -1240,10 +1555,12 @@ func _spawn_escape_items() -> void:
 	var container_map: Dictionary = {}
 	var entries: Array = []
 
+	var guaranteed_count: int = mini(MIN_INDOOR_GRILLE_KEYS, inside_keys.size())
 	var key_slot_idx := 0
-	for key_id in inside_keys:
+	for ki in range(guaranteed_count):
 		if key_slot_idx >= indoor_slots.size():
 			break
+		var key_id: String = inside_keys[ki]
 		var slot: Dictionary = indoor_slots[key_slot_idx]
 		key_slot_idx += 1
 		if str(slot["type"]) == "container":
@@ -1255,16 +1572,14 @@ func _spawn_escape_items() -> void:
 				"pos": slot["pos"],
 			})
 
-	var outer_slots: Array[Dictionary] = []
-	for rem_i in range(key_slot_idx, indoor_slots.size()):
-		outer_slots.append(indoor_slots[rem_i])
-	if has_garage_workbench:
-		outer_slots.append({"type": "container", "cid": "garage_workbench", "is_large": false})
+	var outdoor_only_slots: Array[Dictionary] = []
+	for oc in outer_containers:
+		outdoor_only_slots.append(oc)
 	for gp in garage_tables:
-		outer_slots.append({"type": "surface", "pos": gp})
+		outdoor_only_slots.append({"type": "surface", "pos": gp})
 	for bp in barn_pens:
-		outer_slots.append({"type": "surface", "pos": bp})
-	outer_slots.shuffle()
+		outdoor_only_slots.append({"type": "surface", "pos": bp})
+	outdoor_only_slots.shuffle()
 
 	var outer_items: Array[String] = [
 		"bolt_cutter",
@@ -1278,6 +1593,8 @@ func _spawn_escape_items() -> void:
 		"air_gun",
 		"car_key",
 	]
+	for ki in range(guaranteed_count, inside_keys.size()):
+		outer_items.append(inside_keys[ki])
 	outer_items.shuffle()
 
 	var well_id := ""
@@ -1294,14 +1611,61 @@ func _spawn_escape_items() -> void:
 	remaining_outer.shuffle()
 
 	var bulky_items := ["bolt_cutter", "crowbar", "car_battery", "petrol_can"]
-	var used_outer_slots: Dictionary = {}
+
+	# Guarantee OUTDOOR_LOOT_MIN..OUTDOOR_LOOT_MAX escape items strictly in outdoor compound slots
+	var outdoor_target: int = mini(randi_range(OUTDOOR_LOOT_MIN, OUTDOOR_LOOT_MAX), outdoor_only_slots.size())
+	var outdoor_placed: int = 0
+	var used_outdoor_slots: Dictionary = {}
+	var unplaced_outer: Array[String] = []
 	for item_id in remaining_outer:
+		if outdoor_placed >= outdoor_target:
+			unplaced_outer.append(item_id)
+			continue
+		var is_bulky := item_id in bulky_items
+		var chosen_out_idx := -1
+		for si in range(outdoor_only_slots.size()):
+			if used_outdoor_slots.has(si):
+				continue
+			var slot: Dictionary = outdoor_only_slots[si]
+			if str(slot["type"]) == "container":
+				var cid := str(slot["cid"])
+				if container_map.has(cid):
+					continue
+				if is_bulky and not bool(slot.get("is_large", false)):
+					continue
+			chosen_out_idx = si
+			break
+		if chosen_out_idx >= 0:
+			used_outdoor_slots[chosen_out_idx] = true
+			outdoor_placed += 1
+			var chosen_out_slot: Dictionary = outdoor_only_slots[chosen_out_idx]
+			if str(chosen_out_slot["type"]) == "container":
+				container_map[str(chosen_out_slot["cid"])] = item_id
+			else:
+				entries.append({
+					"id": item_id,
+					"name": "EscapeItem_%s" % item_id,
+					"pos": chosen_out_slot["pos"],
+				})
+		else:
+			unplaced_outer.append(item_id)
+
+	var combined_slots: Array[Dictionary] = []
+	for rem_i in range(key_slot_idx, indoor_slots.size()):
+		combined_slots.append(indoor_slots[rem_i])
+	for si in range(outdoor_only_slots.size()):
+		if not used_outdoor_slots.has(si):
+			combined_slots.append(outdoor_only_slots[si])
+	combined_slots.shuffle()
+
+	var used_combined_slots: Dictionary = {}
+	for item_id in unplaced_outer:
 		var is_bulky := item_id in bulky_items
 		var chosen_idx := -1
-		for si in range(outer_slots.size()):
-			if used_outer_slots.has(si):
+		for si in range(combined_slots.size()):
+			if used_combined_slots.has(si):
 				continue
-			var slot: Dictionary = outer_slots[si]
+			var slot: Dictionary = combined_slots[si]
 			if str(slot["type"]) == "container":
 				var cid := str(slot["cid"])
 				if container_map.has(cid):
@@ -1311,8 +1675,8 @@ func _spawn_escape_items() -> void:
 			chosen_idx = si
 			break
 		if chosen_idx >= 0:
-			used_outer_slots[chosen_idx] = true
-			var chosen_slot: Dictionary = outer_slots[chosen_idx]
+			used_combined_slots[chosen_idx] = true
+			var chosen_slot: Dictionary = combined_slots[chosen_idx]
 			if str(chosen_slot["type"]) == "container":
 				container_map[str(chosen_slot["cid"])] = item_id
 			else:
@@ -1520,6 +1884,7 @@ func _claim_free_shuffled_cell(used_cells: Dictionary, peer_id: int) -> int:
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_start_next_day(next_day: int, max_days: int = 3, cell_map: Dictionary = {}) -> void:
+	_finish_decay_transition_now()
 	current_day = next_day
 	_day_transition_active = true
 	var layer := _show_day_banner(_get_day_title(next_day, max_days))
@@ -1555,6 +1920,10 @@ func _rpc_start_next_day(next_day: int, max_days: int = 3, cell_map: Dictionary 
 			old_l.queue_free()
 	_placed_lanterns.clear()
 	_close_doors_for_new_day(self)
+	# Preserve whatever house decay state the previous day ended in (0 -> 0, 1 -> 1, 2 -> 2)
+	if house_env and house_env.has_method("apply_decay_visual_state"):
+		house_env.call("apply_decay_visual_state", _current_house_decay_state)
+	_apply_blackout_to_managed_omnis(_current_house_decay_state)
 	_update_static_omni_culling(true)
 	var is_offline := (multiplayer == null) or (multiplayer.multiplayer_peer == null) or (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	if is_offline or multiplayer.is_server():
@@ -1862,11 +2231,14 @@ func _step_static_omni_fades(delta: float) -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint() or _is_exiting_scene:
 		return
-	_static_omni_cull_accum += delta
-	if _static_omni_cull_accum >= 0.15:
-		_static_omni_cull_accum = 0.0
-		_update_static_omni_culling(false)
-	_step_static_omni_fades(delta)
+	if _decay_transition_active:
+		_step_decay_transition(delta)
+	else:
+		_static_omni_cull_accum += delta
+		if _static_omni_cull_accum >= 0.15:
+			_static_omni_cull_accum = 0.0
+			_update_static_omni_culling(false)
+		_step_static_omni_fades(delta)
 	if _match_ended or _day_transition_active or intro_active:
 		return
 	_match_elapsed_sec += delta

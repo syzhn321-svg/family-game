@@ -65,6 +65,8 @@ var mat_wall: StandardMaterial3D
 var _living_rug_mat: StandardMaterial3D = null
 var _living_rug_orig_color: Color = Color(1.0, 1.0, 1.0)
 var mat_roof: StandardMaterial3D
+var mat_roof_soffit: StandardMaterial3D
+var mat_roof_ridge: StandardMaterial3D
 var mat_grass: StandardMaterial3D
 var mat_metal_dark: StandardMaterial3D
 var mat_wood_trim: StandardMaterial3D
@@ -164,7 +166,7 @@ func build(main_node: Node3D) -> void:
 	if main_node.get_node_or_null("GarageCar") == null:
 		var car := GARAGE_CAR_SCRIPT.new()
 		car.name = "GarageCar"
-		car.position = Vector3(43.9, 0.015, -10.2)
+		car.position = Vector3(42.35, 0.015, -9.35)
 		main_node.add_child(car)
 		car.setup()
 	_attach_slice3_interactables(main_node)
@@ -464,10 +466,25 @@ func _load_textures_and_materials() -> void:
 	mat_wall.roughness = 0.88
 	mat_wall.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 
+	var tex_clay_roof := _get_texture("roof_clay_tiles.jpg")
+	if tex_clay_roof == null:
+		tex_clay_roof = tex_roof
 	mat_roof = StandardMaterial3D.new()
-	mat_roof.albedo_texture = tex_roof
-	mat_roof.uv1_scale = Vector3(4.0, 4.0, 4.0)
+	mat_roof.albedo_texture = tex_clay_roof
+	mat_roof.albedo_color = Color(0.84, 0.78, 0.74)
+	mat_roof.uv1_scale = Vector3.ONE
 	mat_roof.roughness = 0.90
+	mat_roof.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+
+	mat_roof_soffit = StandardMaterial3D.new()
+	mat_roof_soffit.albedo_texture = _get_texture("roof_soffit.jpg")
+	mat_roof_soffit.albedo_color = Color(0.75, 0.70, 0.64)
+	mat_roof_soffit.roughness = 0.92
+	mat_roof_soffit.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+
+	mat_roof_ridge = StandardMaterial3D.new()
+	mat_roof_ridge.albedo_color = Color(0.36, 0.20, 0.14)
+	mat_roof_ridge.roughness = 0.88
 
 	mat_grass = StandardMaterial3D.new()
 	mat_grass.albedo_texture = tex_grass
@@ -1022,6 +1039,34 @@ func _apply_blackout_lamp_materials(state: int) -> void:
 			attic_furn.call("apply_blackout_state", state)
 
 
+func apply_blackout_flicker_mult(mult_s1: float, mult_s2: float, mult_porch: float) -> void:
+	var pairs := [
+		[mat_lamp_indoor_s1, mult_s1],
+		[mat_lamp_indoor_s2, mult_s2],
+		[mat_lamp_porch, mult_porch],
+	]
+	for pair in pairs:
+		var m := pair[0] as StandardMaterial3D
+		var k: float = maxf(0.0, float(pair[1]))
+		if m == null:
+			continue
+		var em_e: float = 2.5 * k
+		m.emission_enabled = (em_e > 0.02)
+		m.emission_energy_multiplier = em_e
+		if m.emission_enabled:
+			m.albedo_color = Color(0.24, 0.24, 0.22).lerp(Color(1.0, 0.90, 0.70), clampf(k, 0.0, 1.0))
+			m.emission = Color(0.95, 0.68, 0.32).lerp(Color(1.0, 0.92, 0.75), clampf(k, 0.0, 1.0))
+			m.roughness = lerpf(0.60, 0.25, clampf(k, 0.0, 1.0))
+		else:
+			m.albedo_color = Color(0.24, 0.24, 0.22)
+			m.roughness = 0.65
+	var host := get_parent()
+	if host:
+		var attic_furn := host.get_node_or_null("HouseAttic/AtticFurnishings")
+		if attic_furn and attic_furn.has_method("apply_blackout_flicker_mult"):
+			attic_furn.call("apply_blackout_flicker_mult", mult_s2)
+
+
 func _get_flower_glass_texture() -> Texture2D:
 	if _texture_cache.has("flower_glass"):
 		return _texture_cache["flower_glass"]
@@ -1156,39 +1201,7 @@ func _fix_house_structure(home_node: Node3D) -> void:
 	roof_node.add_child(_create_box(Vector3(f_w, 0.8, f_thick), mat_wood_trim, Vector3(35.7, 12.55, 8.7 + f_d * 0.5 - f_thick * 0.5)))
 	roof_node.add_child(_create_box(Vector3(f_thick, 0.8, f_d), mat_wood_trim, Vector3(35.7 - f_w * 0.5 + f_thick * 0.5, 12.55, 8.7)))
 	roof_node.add_child(_create_box(Vector3(f_thick, 0.8, f_d), mat_wood_trim, Vector3(35.7 + f_w * 0.5 - f_thick * 0.5, 12.55, 8.7)))
-
-	# Exterior Hipped Clay Shingle Roof Structure (raised above attic ceiling at local Y = 19.0+)
-	var r_tier1 := MeshInstance3D.new()
-	var b_tier1 := BoxMesh.new()
-	b_tier1.size = Vector3(110.0, 1.4, 90.0)
-	b_tier1.material = mat_roof
-	r_tier1.mesh = b_tier1
-	r_tier1.position = Vector3(35.7, 19.0, 8.7)
-	roof_node.add_child(r_tier1)
-
-	var r_tier2 := MeshInstance3D.new()
-	var b_tier2 := BoxMesh.new()
-	b_tier2.size = Vector3(92.0, 1.8, 72.0)
-	b_tier2.material = mat_roof
-	r_tier2.mesh = b_tier2
-	r_tier2.position = Vector3(35.7, 20.4, 8.7)
-	roof_node.add_child(r_tier2)
-
-	var r_ridge := MeshInstance3D.new()
-	var b_ridge := BoxMesh.new()
-	b_ridge.size = Vector3(70.0, 1.6, 50.0)
-	b_ridge.material = mat_roof
-	r_ridge.mesh = b_ridge
-	r_ridge.position = Vector3(35.7, 21.9, 8.7)
-	roof_node.add_child(r_ridge)
-
-	var r_peak := MeshInstance3D.new()
-	var b_peak := BoxMesh.new()
-	b_peak.size = Vector3(48.0, 0.9, 28.0)
-	b_peak.material = mat_roof
-	r_peak.mesh = b_peak
-	r_peak.position = Vector3(35.7, 23.0, 8.7)
-	roof_node.add_child(r_peak)
+	# Proper hollow pitched Malaysian hipped clay-tile roof (bumbung limas) is built in world space under HouseAttic.
 
 	# --- Interior Room Lighting ---
 	# In world coordinates (scale 0.45 applied)
@@ -1927,6 +1940,7 @@ func _build_basement_cellar(parent: Node3D) -> void:
 	# Dim eerie cellar bulb in the corridor
 	var cellar_light := OmniLight3D.new()
 	cellar_light.name = "CellarCorridorLight"
+	cellar_light.set_meta("blackout_role", "porch")
 	cellar_light.light_color = Color(0.85, 0.65, 0.42)
 	cellar_light.light_energy = 0.60
 	cellar_light.omni_range = 9.0
@@ -1937,6 +1951,169 @@ func _build_basement_cellar(parent: Node3D) -> void:
 	cellar_light.distance_fade_length = 4.0
 	cellar_light.position = Vector3(6.2, floor_y + 2.55, 14.2)
 	cellar.add_child(cellar_light)
+
+
+func _add_oriented_tri(
+	st: SurfaceTool,
+	a: Vector3,
+	b: Vector3,
+	c: Vector3,
+	out_hint: Vector3,
+	ua: Vector2,
+	ub: Vector2,
+	uc: Vector2
+) -> void:
+	# Godot 4 SurfaceTool CULL_BACK uses CW front-face winding when viewed from outside:
+	# (c - a).cross(b - a) points outward.
+	var p_b := b
+	var p_c := c
+	var u_b := ub
+	var u_c := uc
+	if (p_c - a).cross(p_b - a).dot(out_hint) < 0.0:
+		p_b = c
+		p_c = b
+		u_b = uc
+		u_c = ub
+	var n := (p_c - a).cross(p_b - a).normalized()
+	st.set_normal(n)
+	st.set_uv(ua)
+	st.add_vertex(a)
+	st.set_normal(n)
+	st.set_uv(u_b)
+	st.add_vertex(p_b)
+	st.set_normal(n)
+	st.set_uv(u_c)
+	st.add_vertex(p_c)
+
+
+func _add_roof_cap_beam(parent: Node3D, p0: Vector3, p1: Vector3, mat: Material, width: float = 0.26, height: float = 0.16) -> void:
+	var seg := p1 - p0
+	var seg_len := seg.length()
+	if seg_len < 0.01:
+		return
+	var z_axis := seg / seg_len
+	var x_axis := Vector3.UP.cross(z_axis).normalized()
+	var y_axis := z_axis.cross(x_axis).normalized()
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(width, height, seg_len + 0.12)
+	bm.material = mat
+	mi.mesh = bm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.transform = Transform3D(Basis(x_axis, y_axis, z_axis), (p0 + p1) * 0.5 + y_axis * (height * 0.35))
+	parent.add_child(mi)
+
+
+func _build_pitched_hipped_roof(parent: Node3D) -> void:
+	var roof_root := Node3D.new()
+	roof_root.name = "HousePitchedRoof"
+	parent.add_child(roof_root)
+
+	# World eaves & ridge bounds (clears HouseAttic X=0.85..33.15, Z=-3.15..18.15, Y_top=7.87 by >=0.27m)
+	var x0 := -10.20
+	var x1 := 42.20
+	var z0 := -17.80
+	var z1 := 25.60
+	var y_eave := 5.02
+
+	var rx0 := 1.0
+	var rx1 := 33.0
+	var rz := 7.5
+	var y_ridge := 12.60
+
+	var c_nw := Vector3(x0, y_eave, z0)
+	var c_ne := Vector3(x1, y_eave, z0)
+	var c_sw := Vector3(x0, y_eave, z1)
+	var c_se := Vector3(x1, y_eave, z1)
+	var r_w := Vector3(rx0, y_ridge, rz)
+	var r_e := Vector3(rx1, y_ridge, rz)
+
+	var tile_scale := 1.0 / 2.2
+	var st_tiles := SurfaceTool.new()
+	st_tiles.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# North Trapezoid (slope-aligned UVs so barrel tile channels run straight down the slope)
+	var n_slope := Vector3(0.0, y_ridge - y_eave, rz - z0).normalized()
+	var n_out := Vector3(0.0, 1.0, -1.0)
+	var uv_n_nw := Vector2(0.0, 0.0)
+	var uv_n_ne := Vector2((x1 - x0) * tile_scale, 0.0)
+	var uv_n_re := Vector2((rx1 - x0) * tile_scale, (r_e - c_nw).dot(n_slope) * tile_scale)
+	var uv_n_rw := Vector2((rx0 - x0) * tile_scale, (r_w - c_nw).dot(n_slope) * tile_scale)
+	_add_oriented_tri(st_tiles, c_nw, c_ne, r_e, n_out, uv_n_nw, uv_n_ne, uv_n_re)
+	_add_oriented_tri(st_tiles, c_nw, r_e, r_w, n_out, uv_n_nw, uv_n_re, uv_n_rw)
+
+	# South Trapezoid
+	var s_slope := Vector3(0.0, y_ridge - y_eave, rz - z1).normalized()
+	var s_out := Vector3(0.0, 1.0, 1.0)
+	var uv_s_se := Vector2(0.0, 0.0)
+	var uv_s_sw := Vector2((x1 - x0) * tile_scale, 0.0)
+	var uv_s_rw := Vector2((x1 - rx0) * tile_scale, (r_w - c_sw).dot(s_slope) * tile_scale)
+	var uv_s_re := Vector2((x1 - rx1) * tile_scale, (r_e - c_sw).dot(s_slope) * tile_scale)
+	_add_oriented_tri(st_tiles, c_se, c_sw, r_w, s_out, uv_s_se, uv_s_sw, uv_s_rw)
+	_add_oriented_tri(st_tiles, c_se, r_w, r_e, s_out, uv_s_se, uv_s_rw, uv_s_re)
+
+	# West Hip Triangle
+	var w_slope := Vector3(rx0 - x0, y_ridge - y_eave, 0.0).normalized()
+	var w_out := Vector3(-1.0, 1.0, 0.0)
+	_add_oriented_tri(
+		st_tiles, c_sw, c_nw, r_w, w_out,
+		Vector2(0.0, 0.0),
+		Vector2((z1 - z0) * tile_scale, 0.0),
+		Vector2((z1 - rz) * tile_scale, (r_w - c_nw).dot(w_slope) * tile_scale)
+	)
+
+	# East Hip Triangle
+	var e_slope := Vector3(rx1 - x1, y_ridge - y_eave, 0.0).normalized()
+	var e_out := Vector3(1.0, 1.0, 0.0)
+	_add_oriented_tri(
+		st_tiles, c_ne, c_se, r_e, e_out,
+		Vector2(0.0, 0.0),
+		Vector2((z1 - z0) * tile_scale, 0.0),
+		Vector2((rz - z0) * tile_scale, (r_e - c_ne).dot(e_slope) * tile_scale)
+	)
+
+	var tiles_mi := MeshInstance3D.new()
+	tiles_mi.name = "PitchedRoofTilesMesh"
+	tiles_mi.mesh = st_tiles.commit()
+	tiles_mi.material_override = mat_roof
+	tiles_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	roof_root.add_child(tiles_mi)
+
+	# Downward-facing vented eaves soffit sealing the overhang strips outside HouseAttic ceil_slabs
+	var st_sof := SurfaceTool.new()
+	st_sof.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sof_y := 4.96
+	var sof_scale := 1.0 / 1.8
+	var sof_rects := [
+		Rect2(x0, z0, x1 - x0, -13.00 - z0),      # Front Car Porch ceiling overhang
+		Rect2(x0, 25.00, x1 - x0, z1 - 25.00),    # Rear overhang strip
+		Rect2(41.00, -13.00, x1 - 41.00, 38.00),  # East overhang strip
+	]
+	for rc: Rect2 in sof_rects:
+		var p_nw := Vector3(rc.position.x, sof_y, rc.position.y)
+		var p_ne := Vector3(rc.end.x, sof_y, rc.position.y)
+		var p_se := Vector3(rc.end.x, sof_y, rc.end.y)
+		var p_sw := Vector3(rc.position.x, sof_y, rc.end.y)
+		var u_nw := Vector2(rc.position.x * sof_scale, rc.position.y * sof_scale)
+		var u_ne := Vector2(rc.end.x * sof_scale, rc.position.y * sof_scale)
+		var u_se := Vector2(rc.end.x * sof_scale, rc.end.y * sof_scale)
+		var u_sw := Vector2(rc.position.x * sof_scale, rc.end.y * sof_scale)
+		_add_oriented_tri(st_sof, p_nw, p_sw, p_se, Vector3.DOWN, u_nw, u_sw, u_se)
+		_add_oriented_tri(st_sof, p_nw, p_se, p_ne, Vector3.DOWN, u_nw, u_se, u_ne)
+
+	var sof_mi := MeshInstance3D.new()
+	sof_mi.name = "PitchedRoofSoffitMesh"
+	sof_mi.mesh = st_sof.commit()
+	sof_mi.material_override = mat_roof_soffit
+	sof_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	roof_root.add_child(sof_mi)
+
+	# 5 dark terracotta ridge & hip cap beams (auto-batched into 1 draw call by _batch_static_meshes)
+	_add_roof_cap_beam(roof_root, r_w, r_e, mat_roof_ridge, 0.30, 0.18)
+	_add_roof_cap_beam(roof_root, c_nw, r_w, mat_roof_ridge, 0.24, 0.15)
+	_add_roof_cap_beam(roof_root, c_sw, r_w, mat_roof_ridge, 0.24, 0.15)
+	_add_roof_cap_beam(roof_root, c_ne, r_e, mat_roof_ridge, 0.24, 0.15)
+	_add_roof_cap_beam(roof_root, c_se, r_e, mat_roof_ridge, 0.24, 0.15)
 
 
 func _build_attic_and_stairs(parent: Node3D) -> void:
@@ -2133,6 +2310,8 @@ func _build_attic_and_stairs(parent: Node3D) -> void:
 	_add_solid_box(attic, Vector3(31.70, attic_h, 0.30), mat_wood_trim, Vector3(17.0, attic_cy, 18.0))
 	# Attic ceiling / underside of roof
 	_add_solid_box(attic, Vector3(32.4, 0.25, 21.4), mat_wood, Vector3(17.0, attic_y + attic_h + 0.125, 7.5))
+	# Proper hollow pitched Malaysian hipped clay-tile roof enclosing HouseAttic down to eaves fascia
+	_build_pitched_hipped_roof(attic)
 
 	# 3b. Open Attic Stairwell Rim Trim & 3-Sided Dark-Teak Balustrade (X = 22.00..27.60, Z = 10.04..11.42)
 	# West edge (X = 22.00) stays completely open for stepping smoothly onto/off Flight 2.
@@ -2748,18 +2927,18 @@ func _build_house_doors(parent: Node3D) -> void:
 						var r_mi := ch as MeshInstance3D
 						if r_mi.mesh is BoxMesh and r_mi.position.y > 2.5:
 							var bm := (r_mi.mesh as BoxMesh).duplicate() as BoxMesh
-							bm.size.x = 8.55
-							bm.size.z = 12.76
+							bm.size.x = 5.65
+							bm.size.z = 9.65
 							r_mi.mesh = bm
-							r_mi.position.x = 44.405 - gar.position.x
-							r_mi.position.z = -9.91 - gar.position.z
-						elif r_mi.mesh is BoxMesh and r_mi.position.y < 0.1 and (r_mi.mesh as BoxMesh).size.z > 8.0:
+							r_mi.position.x = 42.875 - gar.position.x
+							r_mi.position.z = -8.225 - gar.position.z
+						elif r_mi.mesh is BoxMesh and r_mi.position.y < 0.1 and (r_mi.mesh as BoxMesh).size.z > 6.0:
 							var fm := (r_mi.mesh as BoxMesh).duplicate() as BoxMesh
-							fm.size.x = 8.20
-							fm.size.z = 12.46
+							fm.size.x = 5.20
+							fm.size.z = 9.20
 							r_mi.mesh = fm
-							r_mi.position.x = 44.26 - gar.position.x
-							r_mi.position.z = -9.77 - gar.position.z
+							r_mi.position.x = 42.65 - gar.position.x
+							r_mi.position.z = -8.10 - gar.position.z
 
 	var doors_root := Node3D.new()
 	doors_root.name = "HouseDoors"
@@ -3186,6 +3365,8 @@ func _build_garage_back_shack(parent: Node3D) -> void:
 	_add_solid_box(shack, Vector3(1.60, 0.10, 4.80), mat_shack_cement_floor, Vector3(44.45,  -0.02, -1.10))
 	_add_solid_box(shack, Vector3(2.85, 0.10, 1.70), mat_shack_cement_floor, Vector3(42.225, -0.02, -2.65))
 	_add_solid_box(shack, Vector3(2.85, 0.10, 1.70), mat_shack_cement_floor, Vector3(42.225, -0.02,  0.45))
+	# Extended North-East Wing floor slab (X: 45.25..49.85, Z: -3.50..-1.10, top flush at Y = 0.03)
+	_add_solid_box(shack, Vector3(4.60, 0.10, 2.40), mat_shack_cement_floor, Vector3(47.55, -0.02, -2.30))
 
 	# North Front Wall facing Garage (Z centered at -3.38, thickness 0.24, seated above floor Y = 0.03)
 	# Left pier (X: 40.05..41.85), Doorway (X: 41.85..43.35), Right pier + Barred Window (X: 43.35..45.25)
@@ -3203,28 +3384,50 @@ func _build_garage_back_shack(parent: Node3D) -> void:
 	for bx in [43.92, 44.11, 44.30, 44.49, 44.68]:
 		_add_solid_box(shack, Vector3(0.026, 0.70, 0.026), mat_shack_grille_rusty, Vector3(bx, 1.76, -3.38))
 
-	# South, East, and West interior cement lining walls (trimmed cleanly between N/S corners & above floor Y=0.03)
+	# Extended North Wing Wall (X: 45.25..49.85, Z = -3.38) with matching barred utility window (X: 47.05..48.05)
+	_add_solid_box(shack, Vector3(1.80, 2.82, 0.24), mat_shack_cement, Vector3(46.15, 1.44, -3.38))
+	_add_solid_box(shack, Vector3(1.80, 2.82, 0.24), mat_shack_cement, Vector3(48.95, 1.44, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 1.35, 0.24), mat_shack_cement, Vector3(47.55, 0.705, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 0.71, 0.24), mat_shack_cement, Vector3(47.55, 2.495, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 0.04, 0.05), mat_shack_grille_rusty, Vector3(47.55, 1.40, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 0.04, 0.05), mat_shack_grille_rusty, Vector3(47.55, 2.12, -3.38))
+	_add_solid_box(shack, Vector3(1.00, 0.03, 0.03), mat_shack_grille_rusty, Vector3(47.55, 1.76, -3.38))
+	for bx2 in [47.17, 47.36, 47.55, 47.74, 47.93]:
+		_add_solid_box(shack, Vector3(0.026, 0.70, 0.026), mat_shack_grille_rusty, Vector3(bx2, 1.76, -3.38))
+
+	# Main South & West walls + L-shaped Extended Wing walls (open interior passage at X=45.13, Z=-3.26..-1.34)
 	_add_solid_box(shack, Vector3(5.20, 2.82, 0.24), mat_shack_cement, Vector3(42.65, 1.44, 1.18))
-	_add_solid_box(shack, Vector3(0.24, 2.82, 4.32), mat_shack_cement, Vector3(45.13, 1.44, -1.10))
 	_add_solid_box(shack, Vector3(0.16, 2.82, 4.32), mat_shack_cement, Vector3(40.13, 1.44, -1.10))
+	# Extended Wing Far East wall (flush inside perimeter brick wall X=49.85..50.15)
+	_add_solid_box(shack, Vector3(0.24, 2.82, 1.92), mat_shack_cement, Vector3(49.73, 1.44, -2.30))
+	# Extended Wing South wall (Z=-1.22, spanning X=45.01..49.85)
+	_add_solid_box(shack, Vector3(4.84, 2.82, 0.24), mat_shack_cement, Vector3(47.43, 1.44, -1.22))
+	# Step-Back East wall (X=45.13, Z=-1.10..+1.06) framing Shack_EastDoor at Z=-0.98..+0.22
+	_add_solid_box(shack, Vector3(0.24, 2.82, 0.12), mat_shack_cement, Vector3(45.13, 1.44, -1.04))
+	_add_solid_box(shack, Vector3(0.24, 0.47, 1.20), mat_shack_cement, Vector3(45.13, 2.615, -0.38))
+	_add_solid_box(shack, Vector3(0.24, 2.82, 0.84), mat_shack_cement, Vector3(45.13, 1.44, 0.64))
 
-	# Sloped raw cement roof slab seated cleanly above wall tops (Y=2.85)
-	var roof := _create_box(Vector3(5.55, 0.18, 5.15), mat_shack_cement, Vector3(42.75, 2.98, -1.10))
-	roof.rotation_degrees.z = 3.0
-	shack.add_child(roof)
-	var roof_body := StaticBody3D.new()
-	roof_body.position = roof.position
-	roof_body.rotation_degrees.z = 3.0
-	var roof_cs := CollisionShape3D.new()
-	var roof_bs := BoxShape3D.new()
-	roof_bs.size = Vector3(5.55, 0.18, 5.15)
-	roof_cs.shape = roof_bs
-	roof_body.add_child(roof_cs)
-	shack.add_child(roof_body)
-
-	# East cement wing wall closing remaining exterior gap cleanly outside Shack East wall (45.252 .. 50.00)
-	_add_solid_box(shack, Vector3(4.74, 2.70, 0.26), mat_shack_cement, Vector3(47.624, 1.35, -3.38))
-	_add_solid_box(shack, Vector3(4.74, 0.10, 0.34), mat_concrete, Vector3(47.624, 2.75, -3.38))
+	# Two coplanar, non-overlapping South-sloped (1.5 deg) L-shaped roof slabs + colliders
+	var roof_pitch_deg := 1.5
+	var roof_west_sz := Vector3(5.37, 0.18, 5.10)
+	var roof_west_pos := Vector3(42.665, 3.02, -1.10)
+	var roof_east_sz := Vector3(4.60, 0.18, 2.70)
+	var roof_east_pos := Vector3(47.65, 3.02 + 1.20 * sin(deg_to_rad(roof_pitch_deg)), -2.30)
+	for rspec in [[roof_west_sz, roof_west_pos], [roof_east_sz, roof_east_pos]]:
+		var rsz: Vector3 = rspec[0]
+		var rpos: Vector3 = rspec[1]
+		var rmesh := _create_box(rsz, mat_shack_cement, rpos)
+		rmesh.rotation_degrees.x = roof_pitch_deg
+		shack.add_child(rmesh)
+		var rbody := StaticBody3D.new()
+		rbody.position = rpos
+		rbody.rotation_degrees.x = roof_pitch_deg
+		var rcs := CollisionShape3D.new()
+		var rbs := BoxShape3D.new()
+		rbs.size = rsz
+		rcs.shape = rbs
+		rbody.add_child(rcs)
+		shack.add_child(rbody)
 
 	# Interactive White Rusty Security Grille Door (swings outward North into the garage apron)
 	var door_grp := Node3D.new()
@@ -3243,16 +3446,33 @@ func _build_garage_back_shack(parent: Node3D) -> void:
 	door_grp.add_child(grille_door)
 	grille_door.setup_grille_swing(total_w - jamb_w * 2.0, total_h - header_h, 1.0, "Storage Shack Grille", mat_shack_grille_rusty, mat_metal_dark, false)
 
-	# Multi-level wooden shelves lining all three interior walls
+	# Outward-opening rustic wooden utility door on the step-back East wall leading to the backyard
+	var east_door_grp := Node3D.new()
+	east_door_grp.name = "Shack_EastDoor"
+	shack.add_child(east_door_grp)
+	var e_total_w := 1.20
+	var e_total_h := 2.35
+	_add_door_casing(east_door_grp, Vector3(45.13, y_door_floor, -0.98), -PI * 0.5, e_total_w, e_total_h, 0.26, jamb_w, header_h, mat_wood_trim, false)
+	var east_door = HOUSE_DOOR_SCRIPT.new()
+	east_door.name = "Shack_EastDoor_Leaf"
+	east_door.position = Vector3(45.13, y_door_floor, -0.98 + jamb_w)
+	east_door.rotation.y = -PI * 0.5
+	east_door_grp.add_child(east_door)
+	east_door.setup_wood_swing(e_total_w - jamb_w * 2.0, e_total_h - header_h, 1.0, "Backyard Shack Door", mat_wood, mat_wood_trim, mat_metal_dark, false)
+
+	# Multi-level wooden shelves in main bay + interactive containers & hiding cupboard in extended North-East wing
 	_build_shack_shelf_rack(shack, "WestWallShelves", Vector3(40.48, 0.03, -1.25), 3.40, 0.48, PI * 0.5, 1)
-	_build_shack_shelf_rack(shack, "EastWallShelves", Vector3(44.74, 0.03, -1.25), 3.40, 0.48, -PI * 0.5, 2)
-	_build_shack_shelf_rack(shack, "BackWallShelves", Vector3(42.61, 0.03, 0.80), 3.40, 0.48, 0.0, 3)
+	_build_shack_shelf_rack(shack, "BackWallShelves", Vector3(42.61, 0.03, 0.80), 3.40, 0.48, 0.0, 3, true)
+	_build_shack_storage_cabinet(shack, "ShackStorageCabinet", Vector3(46.00, 0.03, -1.64), 180.0, 1.10, 1.08, 0.52, "shack_cabinet", "Storeroom Cabinet")
+	_build_shack_tool_dresser(shack, "ShackToolDresser", Vector3(47.45, 0.03, -1.64), 180.0, 1.15, 0.86, 0.52, "shack_tool_drawer", "Storeroom Tool Drawer")
+	_build_shack_hiding_wardrobe(shack, "ShackHidingWardrobe", Vector3(49.30, 0.03, -2.30), -1.0)
 
 	# Dim caged storeroom ceiling bulb
 	shack.add_child(_create_box(Vector3(0.06, 0.14, 0.06), mat_metal_dark, Vector3(42.65, 2.78, -1.10)))
-	shack.add_child(_create_box(Vector3(0.14, 0.10, 0.14), mat_lamp_glow, Vector3(42.65, 2.66, -1.10)))
+	shack.add_child(_create_box(Vector3(0.14, 0.10, 0.14), mat_lamp_indoor_s2, Vector3(42.65, 2.66, -1.10)))
 	var bulb := OmniLight3D.new()
 	bulb.name = "ShackCeilingLight"
+	bulb.set_meta("blackout_role", "indoor_s2_out")
 	bulb.position = Vector3(42.65, 2.58, -1.10)
 	bulb.light_color = Color(1.0, 0.84, 0.62)
 	bulb.light_energy = 0.72
@@ -3264,7 +3484,134 @@ func _build_garage_back_shack(parent: Node3D) -> void:
 	shack.add_child(bulb)
 
 
-func _build_shack_shelf_rack(parent: Node3D, rack_name: String, base_pos: Vector3, length: float, depth: float, rot_y: float, seed_id: int) -> void:
+func _build_shack_storage_cabinet(
+	parent: Node3D,
+	p_name: String,
+	pos: Vector3,
+	rot_deg: float,
+	w: float,
+	h: float,
+	d: float,
+	cid: String,
+	clabel: String
+) -> void:
+	var body := StaticBody3D.new()
+	body.name = p_name
+	body.position = pos
+	body.rotation_degrees.y = rot_deg
+	body.collision_layer = 1
+	body.collision_mask = 0
+	parent.add_child(body)
+
+	var t := 0.045
+	# Hollow carcass (plinth, back, sides, top crown - non-overlapping)
+	_add_solid_box(body, Vector3(w, 0.06, d), mat_shack_shelf_wood, Vector3(0.0, 0.03, 0.0))
+	_add_solid_box(body, Vector3(w, h - 0.12, t), mat_shack_shelf_wood, Vector3(0.0, 0.06 + (h - 0.12) * 0.5, -d * 0.5 + t * 0.5))
+	_add_solid_box(body, Vector3(t, h - 0.12, d - t), mat_shack_shelf_wood, Vector3(-w * 0.5 + t * 0.5, 0.06 + (h - 0.12) * 0.5, t * 0.5))
+	_add_solid_box(body, Vector3(t, h - 0.12, d - t), mat_shack_shelf_wood, Vector3(w * 0.5 - t * 0.5, 0.06 + (h - 0.12) * 0.5, t * 0.5))
+	_add_solid_box(body, Vector3(w + 0.06, 0.06, d + 0.05), mat_wood_trim, Vector3(0.0, h - 0.03, 0.0))
+
+	var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
+	sc.name = "SearchableContainer"
+	body.add_child(sc)
+	sc.setup_container({
+		"id": cid,
+		"label": clabel,
+		"kind": SearchableContainer.ContainerKind.DOUBLE_CABINET,
+		"front_dir": Vector3(0.0, 0.0, 1.0),
+		"is_large": true,
+		"replace_parent_mesh": false,
+		"bay_center": Vector3(0.0, 0.06 + (h - 0.12) * 0.5, 0.02),
+		"bay_size": Vector3(w - t * 2.0, h - 0.14, d - t - 0.02),
+		"wood_mat": mat_shack_shelf_wood,
+		"trim_mat": mat_wood_trim,
+		"glass_doors": false,
+	})
+
+
+func _build_shack_tool_dresser(
+	parent: Node3D,
+	p_name: String,
+	pos: Vector3,
+	rot_deg: float,
+	w: float,
+	h: float,
+	d: float,
+	cid: String,
+	clabel: String
+) -> void:
+	var body := StaticBody3D.new()
+	body.name = p_name
+	body.position = pos
+	body.rotation_degrees.y = rot_deg
+	body.collision_layer = 1
+	body.collision_mask = 0
+	parent.add_child(body)
+
+	var t := 0.045
+	# Lower frame + tabletop + side/back carcass leaving upper front drawer bay hollow
+	_add_solid_box(body, Vector3(w + 0.06, 0.05, d + 0.06), mat_wood_trim, Vector3(0.0, h - 0.025, 0.0))
+	var bay_bot := h - 0.30
+	_add_solid_box(body, Vector3(w, bay_bot, d), mat_shack_shelf_wood, Vector3(0.0, bay_bot * 0.5, 0.0))
+	_add_solid_box(body, Vector3(t, 0.25, d), mat_shack_shelf_wood, Vector3(-w * 0.5 + t * 0.5, bay_bot + 0.125, 0.0))
+	_add_solid_box(body, Vector3(t, 0.25, d), mat_shack_shelf_wood, Vector3(w * 0.5 - t * 0.5, bay_bot + 0.125, 0.0))
+	_add_solid_box(body, Vector3(w - t * 2.0, 0.25, t), mat_shack_shelf_wood, Vector3(0.0, bay_bot + 0.125, -d * 0.5 + t * 0.5))
+
+	var sc := SEARCHABLE_CONTAINER_SCRIPT.new()
+	sc.name = "SearchableContainer"
+	body.add_child(sc)
+	sc.setup_container({
+		"id": cid,
+		"label": clabel,
+		"kind": SearchableContainer.ContainerKind.DRAWER,
+		"front_dir": Vector3(0.0, 0.0, 1.0),
+		"is_large": false,
+		"replace_parent_mesh": false,
+		"bay_center": Vector3(0.0, bay_bot + 0.125, 0.02),
+		"bay_size": Vector3(w - t * 2.0 - 0.02, 0.23, d - t - 0.02),
+		"wood_mat": mat_shack_shelf_wood,
+		"trim_mat": mat_wood_trim,
+	})
+
+
+func _build_shack_hiding_wardrobe(parent: Node3D, p_name: String, pos: Vector3, front_sign: float) -> void:
+	var ward := StaticBody3D.new()
+	ward.name = p_name
+	ward.position = pos
+	ward.collision_layer = 1
+	ward.collision_mask = 0
+	parent.add_child(ward)
+
+	var col := CollisionShape3D.new()
+	col.name = "Collision"
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.60, 2.10, 1.50)
+	col.shape = bs
+	col.position = Vector3(0.0, 1.05, 0.0)
+	ward.add_child(col)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "Mesh"
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.60, 2.10, 1.50)
+	bm.material = mat_shack_shelf_wood
+	mi.mesh = bm
+	mi.position = Vector3(0.0, 1.05, 0.0)
+	ward.add_child(mi)
+
+	var hs := HIDING_SPOT_SCRIPT.new()
+	hs.name = "HidingSpot"
+	ward.add_child(hs)
+	hs.setup(
+		HidingSpot.SpotKind.WARDROBE,
+		"Storeroom Cupboard",
+		Vector3(1.15, 2.0, 1.55),
+		Vector3(front_sign * 0.62, 1.0, 0.0),
+		front_sign
+	)
+
+
+func _build_shack_shelf_rack(parent: Node3D, rack_name: String, base_pos: Vector3, length: float, depth: float, rot_y: float, seed_id: int, clear_center_mid_bay: bool = false) -> void:
 	var rack := Node3D.new()
 	rack.name = rack_name
 	rack.position = base_pos
@@ -3314,6 +3661,8 @@ func _build_shack_shelf_rack(parent: Node3D, rack_name: String, base_pos: Vector
 	for si in range(shelf_ys.size()):
 		var top_y: float = shelf_ys[si] + 0.02
 		for bi in range(bay_centers.size()):
+			if clear_center_mid_bay and si == 1 and bi == 1:
+				continue
 			var pick := (seed_id * 7 + si * 3 + bi * 5) % 4
 			var bx: float = bay_centers[bi]
 			if pick == 0:
@@ -3440,9 +3789,10 @@ func _build_underground_tunnel(parent: Node3D) -> void:
 	]
 	for b_idx in range(bulb_positions.size()):
 		var bpos: Vector3 = bulb_positions[b_idx]
-		tunnel.add_child(_create_box(Vector3(0.10, 0.06, 0.10), mat_lamp_glow, bpos + Vector3(0.0, 0.08, 0.0)))
+		tunnel.add_child(_create_box(Vector3(0.10, 0.06, 0.10), mat_lamp_indoor_s2, bpos + Vector3(0.0, 0.08, 0.0)))
 		var t_bulb := OmniLight3D.new()
 		t_bulb.name = "TunnelLight_%d" % (b_idx + 1)
+		t_bulb.set_meta("blackout_role", "indoor_s2_out")
 		t_bulb.position = bpos
 		t_bulb.light_color = Color(0.95, 0.72, 0.44)
 		t_bulb.light_energy = 0.36
@@ -3881,9 +4231,10 @@ func _build_raised_animal_barn(parent: Node3D) -> void:
 
 	barn.add_child(_create_box(Vector3(0.04, 0.30, 0.04), mat_metal_dark, Vector3(mid_x, 4.50, mid_z)))
 	barn.add_child(_create_box(Vector3(0.22, 0.26, 0.22), mat_metal_dark, Vector3(mid_x, 4.35, mid_z)))
-	barn.add_child(_create_box(Vector3(0.16, 0.18, 0.16), mat_lamp_glow, Vector3(mid_x, 4.35, mid_z)))
+	barn.add_child(_create_box(Vector3(0.16, 0.18, 0.16), mat_lamp_indoor_s2, Vector3(mid_x, 4.35, mid_z)))
 	var upper_lt := OmniLight3D.new()
 	upper_lt.name = "BarnUpperLanternLight"
+	upper_lt.set_meta("blackout_role", "indoor_s2_out")
 	upper_lt.position = Vector3(mid_x, 4.30, mid_z)
 	upper_lt.light_color = Color(1.0, 0.82, 0.55)
 	upper_lt.light_energy = 1.4
@@ -3896,9 +4247,10 @@ func _build_raised_animal_barn(parent: Node3D) -> void:
 	barn.add_child(upper_lt)
 
 	barn.add_child(_create_box(Vector3(0.14, 0.08, 0.14), mat_metal_dark, Vector3(mid_x, 2.16, mid_z)))
-	barn.add_child(_create_box(Vector3(0.10, 0.08, 0.10), mat_lamp_glow, Vector3(mid_x, 2.08, mid_z)))
+	barn.add_child(_create_box(Vector3(0.10, 0.08, 0.10), mat_lamp_indoor_s2, Vector3(mid_x, 2.08, mid_z)))
 	var under_lt := OmniLight3D.new()
 	under_lt.name = "BarnUndercroftLight"
+	under_lt.set_meta("blackout_role", "indoor_s2_out")
 	under_lt.position = Vector3(mid_x, 2.02, mid_z)
 	under_lt.light_color = Color(1.0, 0.84, 0.62)
 	under_lt.light_energy = 0.55
@@ -4046,6 +4398,25 @@ func _batch_rigid_interactable_submeshes(main_node: Node3D) -> void:
 		var scr := n.get_script() as Script
 		var scr_path: String = scr.resource_path if scr != null else ""
 		if scr_path.ends_with("hiding_spot.gd"):
+			var cab_root := n.get_node_or_null("WardrobeCabinetRoot") as Node3D
+			if cab_root != null:
+				var skip_w: Array = []
+				var dp_l := cab_root.get_node_or_null("DoorPivot_L") as Node3D
+				var dp_r := cab_root.get_node_or_null("DoorPivot_R") as Node3D
+				var w_drawer := cab_root.get_node_or_null("WardrobeDrawer") as Node3D
+				if dp_l:
+					skip_w.append(dp_l)
+				if dp_r:
+					skip_w.append(dp_r)
+				if w_drawer:
+					skip_w.append(w_drawer)
+				_batch_static_meshes(cab_root, 64.0, skip_w)
+				if dp_l:
+					_batch_static_meshes(dp_l, 64.0)
+				if dp_r:
+					_batch_static_meshes(dp_r, 64.0)
+				if w_drawer:
+					stack.append(w_drawer)
 			continue
 		if scr_path.ends_with("house_door.gd"):
 			var kind_val = n.get("door_kind")
