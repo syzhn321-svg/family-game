@@ -3587,7 +3587,7 @@ transform = Transform3D(-0.88699496, 0, 0.46177906, 0, 1, 0, -0.46177906, 0, -0.
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5283737, 0.66, -7.9439898)
 
 [node name="TVConsole" parent="HouseFurniture/Room6_LivingRoom" parent_id_path=PackedInt32Array(1567915510, 1344312285) index="2" unique_id=1811140334]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.196944, 1.7367997, 8.074987)
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 13.196944, 1.0931777, 7.7644606)
 
 [node name="@MeshInstance3D@98" parent="HouseFurniture/Room6_LivingRoom/TVConsole" index="3" unique_id=516104300]
 cast_shadow = 0

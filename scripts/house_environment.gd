@@ -168,17 +168,19 @@ func build(main_node: Node3D) -> void:
 		main_node.add_child(car)
 		car.setup()
 	_attach_slice3_interactables(main_node)
-	var interior_furn := HOUSE_INTERIOR_FURNISHINGS_SCRIPT.new()
-	interior_furn.build(main_node)
-	interior_furn.free()
+	if not Engine.is_editor_hint() or main_node.get_node_or_null("InteriorMazeFurnishings") == null:
+		var interior_furn := HOUSE_INTERIOR_FURNISHINGS_SCRIPT.new()
+		interior_furn.build(main_node)
+		interior_furn.free()
 	var old_dressing := main_node.get_node_or_null("PsxWorldDressing")
 	if old_dressing:
 		main_node.remove_child(old_dressing)
 		old_dressing.queue_free()
-	var dressing := PSX_WORLD_DRESSING_SCRIPT.new()
-	dressing.name = "PsxWorldDressing"
-	main_node.add_child(dressing)
-	dressing.build(main_node)
+	if not Engine.is_editor_hint():
+		var dressing := PSX_WORLD_DRESSING_SCRIPT.new()
+		dressing.name = "PsxWorldDressing"
+		main_node.add_child(dressing)
+		dressing.build(main_node)
 	_tune_furniture_lights(main_node)
 	if not Engine.is_editor_hint():
 		for batch_root_name in [
